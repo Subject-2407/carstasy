@@ -168,9 +168,14 @@ const sprite = {
   canvasHeight: SEDAN_CONTRACT.canvasHeight,
   origin: { x: SEDAN_CONTRACT.originX, y: SEDAN_CONTRACT.originY },
   // 4.88 m body at 16 px/m is 78 px; the 2.82 m wheelbase is 45 px.
+  /*
+   * Axle positions measured off the reference: the front axle sits at 0.203 of body
+   * length and the rear at 0.781, which at 16 px/m puts them 45 px apart — the 2.82 m
+   * wheelbase, to the pixel. y is one tyre radius above the ground-contact origin.
+   */
   wheelCentres: [
-    { x: 87, y: 50 },
-    { x: 42, y: 50 },
+    { x: 87, y: 51 },
+    { x: 42, y: 51 },
   ],
   attachmentPoints: {
     frontBumper: { x: 104, y: 48 },
