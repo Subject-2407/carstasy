@@ -11,3 +11,5 @@
 
 export * from './engine.js';
 export * from './driveline.js';
+export * from './tyre.js';
+export * from './chassis.js';

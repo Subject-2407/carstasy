@@ -8,6 +8,7 @@ import {
   lerp,
   metresPerSecondToKph,
   moveTowards,
+  normalizeZero,
   radPerSecondToRpm,
   remapClamped,
   rpmToRadPerSecond,
@@ -118,5 +119,22 @@ describe('approxEqual', () => {
   it('tolerates floating point noise', () => {
     expect(approxEqual(0.1 + 0.2, 0.3)).toBe(true);
     expect(approxEqual(0.1, 0.2)).toBe(false);
+  });
+});
+
+describe('normalizeZero', () => {
+  it('collapses negative zero', () => {
+    expect(Object.is(normalizeZero(-0), 0)).toBe(true);
+    expect(Object.is(normalizeZero(0), 0)).toBe(true);
+  });
+
+  it('leaves every other value alone', () => {
+    for (const value of [-5, -0.001, 1e-12, 3, Number.POSITIVE_INFINITY]) {
+      expect(normalizeZero(value)).toBe(value);
+    }
+  });
+
+  it('passes NaN through rather than pretending it is zero', () => {
+    expect(Number.isNaN(normalizeZero(Number.NaN))).toBe(true);
   });
 });
