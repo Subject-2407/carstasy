@@ -71,6 +71,21 @@ importers:
 
   packages/utilities: {}
 
+  tools/asset-forge:
+    dependencies:
+      '@carstasy/asset-validator':
+        specifier: workspace:*
+        version: link:../asset-validator
+      '@carstasy/game-data':
+        specifier: workspace:*
+        version: link:../../packages/game-data
+      '@carstasy/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
+      '@carstasy/utilities':
+        specifier: workspace:*
+        version: link:../../packages/utilities
+
   tools/asset-validator:
     dependencies:
       '@carstasy/game-data':
