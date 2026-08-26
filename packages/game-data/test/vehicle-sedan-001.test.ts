@@ -206,12 +206,32 @@ describe('computeVehicleRatings', () => {
     expect(half.accelerationMs2).toBeCloseTo(full.accelerationMs2, 9);
   });
 
-  it('raises the braking rating when brakes improve', () => {
-    const better = computeVehicleRatings({
+  it('raises the braking rating when grip improves', () => {
+    const grippier = computeVehicleRatings({
+      ...sedan,
+      tyres: { ...sedan.tyres, peakFrictionCoefficient: sedan.tyres.peakFrictionCoefficient * 1.2 },
+    });
+    expect(grippier.braking).toBeGreaterThan(sedan.ratings.braking);
+  });
+
+  it('correctly ignores extra brake torque once the brakes already exceed grip', () => {
+    /*
+     * Also not an oversight. This car's brakes are deliberately sized past what the
+     * tyres can hold, which is how every road car is built and what makes the pedal a
+     * skill input. Once that is true, deceleration is limited by the tyres, and fitting
+     * bigger brakes cannot shorten a stop — only better tyres can.
+     */
+    const bigger = computeVehicleRatings({
       ...sedan,
       chassis: { ...sedan.chassis, maxBrakeTorqueNm: sedan.chassis.maxBrakeTorqueNm * 1.5 },
     });
-    expect(better.braking).toBeGreaterThan(sedan.ratings.braking);
+    expect(bigger.braking).toBe(sedan.ratings.braking);
+
+    const weaker = computeVehicleRatings({
+      ...sedan,
+      chassis: { ...sedan.chassis, maxBrakeTorqueNm: sedan.chassis.maxBrakeTorqueNm * 0.5 },
+    });
+    expect(weaker.braking).toBeLessThan(sedan.ratings.braking);
   });
 });
 
