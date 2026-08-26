@@ -3,13 +3,16 @@
   "version": "0.0.0",
   "private": true,
   "packageManager": "pnpm@10.34.5",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
     "test": "turbo run test",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
+    "check:arch": "node scripts/check-architecture.mjs",
     "assets:forge": "turbo run forge --filter=@carstasy/asset-forge --filter=@carstasy/audio-forge",
     "assets:validate": "turbo run validate --filter=@carstasy/asset-validator",
     "assets:atlas": "turbo run atlas --filter=@carstasy/sprite-atlas-builder"
