@@ -99,11 +99,23 @@ const engine = {
   idleRpm: 750,
   redlineRpm: 6800,
   maxRpm: 7100,
-  stallRpm: 400,
-  // A light four-cylinder flywheel: revs build quickly, and blipping works.
-  inertiaKgM2: 0.22,
+  stallRpm: 350,
+  /*
+   * Crank, flywheel and clutch assembly. A dual-mass flywheel on a 2.5 litre four is
+   * around here; the original 0.22 was closer to a sports engine. Two things follow
+   * from the extra mass, both wanted: the engine is harder to kill on a clumsy launch,
+   * and it sweeps through the perfect-shift band in about 100 ms rather than 67 ms,
+   * which is the difference between a demanding window and a twitchy one.
+   */
+  inertiaKgM2: 0.35,
   torqueCurve: TORQUE_CURVE,
-  engineBrakingNmPer1000Rpm: 9,
+  /*
+   * Overrun braking. At 9 N*m per 1000 rpm, lifting off in third slowed the car by
+   * 0.34 m/s^2 — barely perceptible, and a free-revving engine took nine seconds to
+   * settle back to idle. At 22 it is about 0.8 m/s^2 and roughly three seconds, so
+   * lifting off is something the player can actually drive with.
+   */
+  engineBrakingNmPer1000Rpm: 22,
   throttleResponseSeconds: 0.08,
   idleGovernorTorqueNm: 45,
 } as const;
