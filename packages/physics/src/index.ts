@@ -1,0 +1,12 @@
+/**
+ * `@carstasy/physics` — the deterministic, headless vehicle simulation.
+ *
+ * This package runs **verbatim** on the client for prediction and on the server for
+ * authority. That is the mechanism by which the two stay in agreement, and it is why
+ * the package may not import Phaser, touch the DOM, use Node-only APIs, call
+ * `Math.random()`, or read a wall clock. `scripts/
+ * check-architecture.mjs` enforces every one of those, and the package's `tsconfig`
+ * omits the DOM lib so a stray `window` will not even compile.
+ */
+
+export * from './engine.js';

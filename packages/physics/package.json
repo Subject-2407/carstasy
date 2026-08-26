@@ -1,0 +1,21 @@
+{
+  "name": "@carstasy/physics",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@carstasy/game-data": "workspace:*",
+    "@carstasy/shared-types": "workspace:*",
+    "@carstasy/utilities": "workspace:*"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  }
+}

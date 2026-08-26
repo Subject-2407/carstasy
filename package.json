@@ -13,6 +13,7 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "check:arch": "node scripts/check-architecture.mjs",
+    "gate": "bash scripts/gate.sh",
     "assets:forge": "turbo run forge --filter=@carstasy/asset-forge --filter=@carstasy/audio-forge",
     "assets:validate": "turbo run validate --filter=@carstasy/asset-validator",
     "assets:atlas": "turbo run atlas --filter=@carstasy/sprite-atlas-builder"

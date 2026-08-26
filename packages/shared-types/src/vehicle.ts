@@ -88,8 +88,15 @@ export interface TyreSpec {
   peakFrictionCoefficient: number;
   /** Slip ratio at which longitudinal force peaks. */
   peakSlipRatio: number;
-  /** Fraction of peak force retained in a full slide. `<1` means slides cost grip. */
-  slidingFrictionRatio: number;
+  /**
+   * How much grip is lost once past the peak, as a fraction of the peak.
+   *
+   * Note that *how much force survives a full slide* is a property of the surface,
+   * not the tyre, and lives on `SurfaceProperties.slidingGripRatio`. This value only
+   * controls how sharply the tyre falls away from its peak, which is a construction
+   * property: a soft compound drops off abruptly, a hard one gently.
+   */
+  postPeakFalloffSharpness: number;
   /** Rolling resistance coefficient. */
   rollingResistanceCoefficient: number;
 }
