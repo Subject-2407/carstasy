@@ -1,0 +1,25 @@
+node_modules/
+dist/
+build/
+.turbo/
+coverage/
+*.tsbuildinfo
+
+.env
+.env.*
+!.env.example
+
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.shared.json
+.idea/
+
+# Generated asset artifacts — regenerate with `pnpm assets:forge` / `assets:atlas`
+assets/**/*.atlas.png
+assets/**/*.atlas.json
+assets/.forge-cache/
+
+# Large source project files stay local unless explicitly LFS-tracked
+source/**/*.aseprite~
