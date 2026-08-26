@@ -6,13 +6,19 @@
  */
 
 import Phaser from 'phaser';
-import { NATIVE_HEIGHT, getPaletteColour } from '@carstasy/game-data';
+import { NATIVE_HEIGHT, NATIVE_WIDTH, getPaletteColour } from '@carstasy/game-data';
 import { LINE_ADVANCE, createPixelText, drawable, measureText } from '../ui/pixel-font.js';
 import { collectDebugLines, labelled, registerDebugSection } from '../ui/debug-hud.js';
 
 export const DEBUG_OVERLAY_SCENE_KEY = 'debug-overlay';
 
 const MARGIN = 4;
+
+/*
+ * The overlay sits against the right edge. The follow camera anchors the vehicle a
+ * third of the way in from the left, so a left-aligned panel covers the one thing the
+ * HUD exists to help you watch.
+ */
 /** Refresh interval in ms. Faster than this and the numbers are unreadable. */
 const REFRESH_MS = 100;
 
@@ -76,24 +82,28 @@ export class DebugOverlayScene extends Phaser.Scene {
     while (this.lines.length < text.length) {
       const index = this.lines.length;
       this.lines.push(
-        createPixelText(this, MARGIN, MARGIN + index * LINE_ADVANCE, '', colour).setDepth(10),
+        createPixelText(this, 0, MARGIN + index * LINE_ADVANCE, '', colour).setDepth(10),
       );
     }
 
-    let widest = 0;
+    // Measured first, so the panel can be right-aligned to its own content.
+    const drawnLines = text.map((value) => drawable(value));
+    const widest = drawnLines.reduce((widestSoFar, line) => Math.max(widestSoFar, measureText(line)), 0);
+    const left = Math.max(0, NATIVE_WIDTH - widest - MARGIN * 2);
+
     this.lines.forEach((line, index) => {
-      const value = text[index];
-      if (value === undefined) {
+      const drawn = drawnLines[index];
+      if (drawn === undefined) {
         line.setVisible(false);
         return;
       }
-      const drawn = drawable(value);
       line.setText(drawn);
+      line.setX(left + MARGIN);
       line.setVisible(this.visible);
-      widest = Math.max(widest, measureText(drawn));
     });
 
     this.backdrop
+      .setPosition(left, 0)
       .setSize(widest + MARGIN * 2, Math.min(NATIVE_HEIGHT, text.length * LINE_ADVANCE + MARGIN * 2))
       .setVisible(this.visible);
   }
