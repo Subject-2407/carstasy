@@ -29,6 +29,9 @@ importers:
       '@carstasy/game-data':
         specifier: workspace:*
         version: link:../../packages/game-data
+      '@carstasy/physics':
+        specifier: workspace:*
+        version: link:../../packages/physics
       '@carstasy/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
