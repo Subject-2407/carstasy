@@ -1,0 +1,51 @@
+{
+  "vehicleId": "vehicle_sedan_001",
+  "generatedBy": "tools/audio-forge — regenerate with pnpm assets:forge",
+  "sampleRateHz": 48000,
+  "cylinders": 4,
+  "firingOrderDivisor": 30,
+  "idleRpm": 750,
+  "redlineRpm": 6800,
+  "layers": [
+    {
+      "name": "idle",
+      "file": "idle_01.wav",
+      "rpm": 750,
+      "fundamentalHz": 25,
+      "loopSeconds": 0.76,
+      "cycles": 19
+    },
+    {
+      "name": "low",
+      "file": "low_01.wav",
+      "rpm": 2081,
+      "fundamentalHz": 69.3667,
+      "loopSeconds": 0.605479,
+      "cycles": 42
+    },
+    {
+      "name": "mid",
+      "file": "mid_01.wav",
+      "rpm": 3473,
+      "fundamentalHz": 115.7667,
+      "loopSeconds": 0.501,
+      "cycles": 58
+    },
+    {
+      "name": "high",
+      "file": "high_01.wav",
+      "rpm": 4985,
+      "fundamentalHz": 166.1667,
+      "loopSeconds": 0.451354,
+      "cycles": 75
+    },
+    {
+      "name": "redline",
+      "file": "redline_01.wav",
+      "rpm": 6596,
+      "fundamentalHz": 219.8667,
+      "loopSeconds": 0.40025,
+      "cycles": 88
+    }
+  ]
+}
