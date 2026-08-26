@@ -13,7 +13,7 @@
  */
 
 import type { EngineSpec } from '@carstasy/shared-types';
-import { clamp01, moveTowards, samplePiecewiseLinear } from '@carstasy/utilities';
+import { clamp01, moveTowards, normalizeZero, samplePiecewiseLinear } from '@carstasy/utilities';
 
 /** rad/s to rpm. Held as a constant so the conversion is one multiply in the loop. */
 const RPM_PER_RAD_PER_SECOND = 30 / Math.PI;
@@ -104,12 +104,9 @@ export function computeEngineTorque(
 
   const driveTorqueNm = revLimiterLatched ? 0 : wideOpenTorqueNm * throttle;
 
-  // Guarded rather than multiplied through: at full throttle `1 - throttle` is 0 and
-  // the product would be negative zero, which compares unequal to zero under
-  // Object.is and has no business appearing in simulation state.
-  const closedFraction = 1 - throttle;
-  const engineBrakingNm =
-    closedFraction === 0 ? 0 : -engine.engineBrakingNmPer1000Rpm * (rpm / 1000) * closedFraction;
+  const engineBrakingNm = normalizeZero(
+    -engine.engineBrakingNmPer1000Rpm * (rpm / 1000) * (1 - throttle),
+  );
 
   /*
    * The governor only defends idle, and any throttle input hands control back to the

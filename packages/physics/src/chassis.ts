@@ -1,0 +1,160 @@
+/**
+ * Chassis-level longitudinal forces (P1-T3): drag, rolling resistance, brakes and
+ * road gradient.
+ *
+ * Everything here is a force or torque on the vehicle as a whole. The tyre model
+ * handles what the driven wheels can actually put down; this handles everything
+ * trying to slow the car.
+ */
+
+import { DriveType } from '@carstasy/shared-types';
+import type { ChassisSpec, TyreSpec } from '@carstasy/shared-types';
+import { AIR_DENSITY_KGM3, GRAVITY_MS2 } from '@carstasy/game-data';
+import { normalizeZero } from '@carstasy/utilities';
+
+/**
+ * Front brake bias.
+ *
+ * Front brakes do most of the work on every road car, because braking transfers load
+ * forward. It matters here because it decides how much brake torque lands on the
+ * *driven* axle — the one whose rotation the sim integrates and which can therefore
+ * lock up and lose grip.
+ */
+export const FRONT_BRAKE_BIAS = 0.65;
+
+/** Below this speed the car is treated as stationary for resistance purposes. */
+const CREEP_SPEED_MS = 0.05;
+
+/**
+ * Aerodynamic drag, newtons. Always opposes motion.
+ *
+ * `v * |v|` rather than `v * v` so the force reverses with the car instead of always
+ * pushing one way — a detail that matters the moment reverse exists.
+ */
+export function computeDragForceN(chassis: ChassisSpec, velocityMs: number): number {
+  return normalizeZero(
+    -0.5 * AIR_DENSITY_KGM3 * chassis.dragAreaM2 * velocityMs * Math.abs(velocityMs),
+  );
+}
+
+/**
+ * Rolling resistance, newtons.
+ *
+ * Faded out at a standstill rather than applied as a constant: a constant would push
+ * a parked car backwards and forwards forever, one tick at a time.
+ */
+export function computeRollingResistanceN(
+  chassis: ChassisSpec,
+  tyres: TyreSpec,
+  velocityMs: number,
+  surfaceMultiplier: number,
+): number {
+  if (Math.abs(velocityMs) < CREEP_SPEED_MS) return 0;
+  const magnitude =
+    tyres.rollingResistanceCoefficient *
+    surfaceMultiplier *
+    chassis.massKg *
+    GRAVITY_MS2;
+  return velocityMs > 0 ? -magnitude : magnitude;
+}
+
+/**
+ * Gravity along the road, newtons.
+ *
+ * `slopeRatio` is rise over run, not an angle, so no trigonometry is involved and the
+ * result stays bit-identical across engines. Small-angle error is irrelevant at the
+ * gradients a city road has.
+ */
+export function computeGradeForceN(chassis: ChassisSpec, slopeRatio: number): number {
+  return normalizeZero(-chassis.massKg * GRAVITY_MS2 * slopeRatio);
+}
+
+export interface BrakeTorques {
+  /**
+   * Brake torque on the driven axle, N*m, always positive as a magnitude.
+   * Applied against the wheel's direction of rotation by the caller, so it can lock
+   * the wheel and produce slip.
+   */
+  drivenAxleTorqueNm: number;
+  /**
+   * Braking force from the non-driven axle, newtons, as a positive magnitude.
+   * That axle has no rotational state of its own, so its contribution is applied
+   * directly to the chassis and clamped by the grip available to it.
+   */
+  nonDrivenAxleForceN: number;
+}
+
+/**
+ * Split pedal and handbrake into what acts on each axle.
+ *
+ * Only the driven axle's rotation is integrated, so only it can lock and slide. The
+ * other axle contributes a force limited by its own grip. That asymmetry is a
+ * deliberate simplification: a second wheel state would double the driveline solve
+ * for a side-view game where the player never sees individual wheels lock.
+ */
+export function computeBrakeTorques(
+  chassis: ChassisSpec,
+  tyres: TyreSpec,
+  driveType: DriveType,
+  brakePedal: number,
+  handbrake: boolean,
+  nonDrivenLoadN: number,
+  peakFrictionCoefficient: number,
+): BrakeTorques {
+  const pedal = brakePedal < 0 ? 0 : brakePedal > 1 ? 1 : brakePedal;
+  const totalTorqueNm = chassis.maxBrakeTorqueNm * pedal;
+
+  const frontTorqueNm = totalTorqueNm * FRONT_BRAKE_BIAS;
+  const rearTorqueNm = totalTorqueNm * (1 - FRONT_BRAKE_BIAS);
+  // The handbrake acts on the rear wheels only, which is what makes it useful for
+  // deliberately breaking traction rather than just stopping.
+  const handbrakeTorqueNm = handbrake ? chassis.handbrakeTorqueNm : 0;
+
+  if (driveType === DriveType.Awd) {
+    return {
+      drivenAxleTorqueNm: totalTorqueNm + handbrakeTorqueNm,
+      nonDrivenAxleForceN: 0,
+    };
+  }
+
+  const driveIsRear = driveType === DriveType.Rwd;
+  const drivenAxleTorqueNm = driveIsRear
+    ? rearTorqueNm + handbrakeTorqueNm
+    : frontTorqueNm;
+  const nonDrivenAxleTorqueNm = driveIsRear
+    ? frontTorqueNm
+    : rearTorqueNm + handbrakeTorqueNm;
+
+  // The non-driven axle cannot brake harder than its own grip allows; past that it
+  // would simply be locked and sliding.
+  const gripLimitN = peakFrictionCoefficient * nonDrivenLoadN;
+  const demandedN = nonDrivenAxleTorqueNm / tyres.radiusM;
+
+  return {
+    drivenAxleTorqueNm,
+    nonDrivenAxleForceN: Math.min(demandedN, gripLimitN),
+  };
+}
+
+/**
+ * Apply a brake torque to a spinning wheel without driving it backwards.
+ *
+ * A brake can bring a wheel to a stop; it cannot reverse it. Integrating the torque
+ * blindly lets a hard stop spin the wheels backwards for a tick, which shows up as a
+ * spike of slip and a burst of skid audio at exactly the moment the car stops.
+ */
+export function applyBrakeToWheel(
+  wheelAngularVelocity: number,
+  brakeTorqueNm: number,
+  wheelInertiaKgM2: number,
+  deltaSeconds: number,
+): number {
+  if (brakeTorqueNm <= 0 || wheelInertiaKgM2 <= 0) return 0;
+
+  const direction = wheelAngularVelocity > 0 ? -1 : wheelAngularVelocity < 0 ? 1 : 0;
+  if (direction === 0) return 0;
+
+  // Torque that would exactly stop the wheel this tick.
+  const stoppingTorqueNm = (Math.abs(wheelAngularVelocity) * wheelInertiaKgM2) / deltaSeconds;
+  return direction * Math.min(brakeTorqueNm, stoppingTorqueNm);
+}

@@ -74,6 +74,19 @@ export function smoothstep(edge0: number, edge1: number, value: number): number 
   return t * t * (3 - 2 * t);
 }
 
+/**
+ * Collapse negative zero to positive zero.
+ *
+ * `-0` arises naturally wherever a force is a product with a negative coefficient
+ * that reaches zero — drag at rest is `-0.5 * k * 0 * 0`. It behaves like zero
+ * arithmetically but compares unequal under `Object.is`, so it leaks into state
+ * comparisons, reconciliation equality checks and test assertions as a phantom
+ * difference. Simulation outputs are normalised at the point of production.
+ */
+export function normalizeZero(value: number): number {
+  return value === 0 ? 0 : value;
+}
+
 /** `-1`, `0` or `1`. Note `sign(0) === 0`. */
 export function sign(value: number): number {
   return value > 0 ? 1 : value < 0 ? -1 : 0;
