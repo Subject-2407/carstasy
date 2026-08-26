@@ -98,6 +98,21 @@ importers:
         specifier: workspace:*
         version: link:../../packages/utilities
 
+  tools/audio-forge:
+    dependencies:
+      '@carstasy/asset-validator':
+        specifier: workspace:*
+        version: link:../asset-validator
+      '@carstasy/game-data':
+        specifier: workspace:*
+        version: link:../../packages/game-data
+      '@carstasy/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
+      '@carstasy/utilities':
+        specifier: workspace:*
+        version: link:../../packages/utilities
+
 packages:
 
   '@esbuild/aix-ppc64@0.21.5':
