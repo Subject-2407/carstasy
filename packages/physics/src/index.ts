@@ -18,3 +18,4 @@ export * from './direction.js';
 export * from './perfect-shift.js';
 export * from './state.js';
 export * from './step.js';
+export * from './collision.js';
