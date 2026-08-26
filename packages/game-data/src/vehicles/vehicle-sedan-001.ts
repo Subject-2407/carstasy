@@ -59,7 +59,14 @@ const chassis = {
   // Cd 0.30 x 2.4 m^2 frontal area.
   dragAreaM2: 0.72,
   liftCoefficient: 0,
-  maxBrakeTorqueNm: 4200,
+  /*
+   * Sized so *grip* is the limit, not the brakes — which is how every road car is
+   * designed, and it is what makes the pedal a skill input: standing on it locks the
+   * wheels and costs grip, while modulating just short of lockup stops shorter.
+   * At 4200 N*m the brakes themselves capped deceleration at 0.87 g and the car
+   * could not reach the figure its own ratings claimed.
+   */
+  maxBrakeTorqueNm: 6200,
   handbrakeTorqueNm: 1800,
   bodyLengthM: 4.88,
   bodyHeightM: 1.45,
@@ -114,13 +121,19 @@ const tyres = {
 /**
  * The "Carstasy!" window (SRS §12.5).
  *
- * Centred at 92.6% of the redline — about 6300 rpm — which is where the area under
- * the torque curve across the ratio change is greatest. The +/-4% tolerance is
- * roughly +/-272 rpm: wide enough to be learnable within an hour of driving, narrow
- * enough that a rushed shift still misses.
+ * Centred at 95.8% of the redline, about 6515 rpm, with a +/-4% (+/-272 rpm)
+ * tolerance giving a 6243-6787 band that stops just short of the limiter.
+ *
+ * That centre is *derived*, not chosen. The optimal upshift point is where wheel
+ * torque in the current gear falls to what the next gear delivers after the ratio
+ * drop; for this curve and gearbox that is 6800, 6790, 6550, 6310 and 6140 rpm for
+ * the five upshifts, averaging about 6520. Placing the window anywhere lower would
+ * mean a player who ignored it entirely and simply shifted late went *faster* than
+ * one who hit it every time — which would make the reward a punishment and the
+ * mechanic pointless. Landing the window has to be the quickest way round.
  */
 const perfectShift = {
-  optimalRpmFraction: 0.926,
+  optimalRpmFraction: 0.958,
   rpmToleranceFraction: 0.04,
   maxClutchOpenSeconds: 0.25,
   minThrottleOnEngage: 0.6,
