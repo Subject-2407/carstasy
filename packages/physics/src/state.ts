@@ -1,0 +1,236 @@
+/**
+ * Vehicle simulation state.
+ *
+ * `VehicleSimState` **extends** the canonical `VehicleDynamicState` from
+ * `@carstasy/shared-types` rather than duplicating it (CLAUDE.md §7). The canonical
+ * fields are what the server broadcasts and the HUD reads; the extra fields here are
+ * the sim's own bookkeeping — latches, timers and pending intents that the network
+ * does not need but that the *simulation* must carry from tick to tick, or a replay
+ * would not reproduce.
+ *
+ * That last point is the whole reason this type exists. Anything the step function
+ * reads and writes has to live in the state, including things that feel like
+ * implementation details: the rev limiter latch, how long the clutch has been open,
+ * which gear a shift came from. Leave one out and the sim stops being a pure function
+ * of (state, input), and the replay test in P1-T7 stops being meaningful.
+ */
+
+import {
+  DrivelineState,
+  Facing,
+  NEUTRAL_GEAR,
+  VehicleMotionState,
+} from '@carstasy/shared-types';
+import type { GearIndex, VehicleDynamicState, VehicleModel } from '@carstasy/shared-types';
+import { createStateHasher } from '@carstasy/utilities';
+import type { DirectionState } from './direction.js';
+import { createDirectionState } from './direction.js';
+
+export interface VehicleSimState extends VehicleDynamicState {
+  /** Whether the rev limiter was cutting fuel last tick. Carries the hysteresis. */
+  revLimiterLatched: boolean;
+
+  /**
+   * Longitudinal acceleration from the previous tick, m/s^2.
+   *
+   * Load transfer needs an acceleration, and acceleration needs the load. Carrying
+   * last tick's value breaks the circularity without an iteration inside the step.
+   */
+  previousAccelerationMs2: number;
+
+  /** Seconds the clutch has been below the engagement threshold, right now. */
+  clutchOpenSeconds: number;
+
+  /**
+   * Longest the clutch was open during the gear change in flight, seconds.
+   *
+   * Latched, because `clutchOpenSeconds` resets the instant the clutch starts
+   * re-engaging — and re-engagement is exactly when the shift is judged. Reading the
+   * live counter at that moment always reported zero, so every shift looked
+   * instantaneous regardless of how long the driver sat on the pedal.
+   */
+  shiftClutchOpenSeconds: number;
+
+  /**
+   * Gear the current shift came from, or `NEUTRAL_GEAR` when no shift is in flight.
+   *
+   * The perfect-shift check needs to know what was left as well as what was entered,
+   * because the reward is for the *transition*, not for a gear.
+   */
+  shiftFromGear: GearIndex;
+  /** Seconds since the last gear change. */
+  secondsSinceShift: number;
+  /** Engine speed at the instant the last shift was requested. */
+  rpmAtShift: number;
+
+  /**
+   * Whether the clutch was genuinely disengaged when the last shift was made.
+   *
+   * Recorded at the moment of the shift, because by the time the shift is judged the
+   * clutch has closed again and the evidence is gone. A gear change made with the
+   * clutch still clamped is a crunch: the sim allows it, so the player is never stuck,
+   * but it cannot be a perfect shift. Without this the mechanic could be farmed by
+   * tapping the shift control and ignoring the clutch entirely, which would hollow out
+   * the core skill (SRS 12).
+   */
+  shiftUsedClutch: boolean;
+
+  /**
+   * Wheel torque the active "Carstasy!" reward is adding, N*m.
+   *
+   * Applied on the tick *after* it is granted. The reward is computed at the end of a
+   * step from state that step produced, so feeding it back into the same step would
+   * need a second pass; one tick of latency at 60 Hz is imperceptible and keeps the
+   * step a single straight-line pass.
+   */
+  perfectShiftRewardTorqueNm: number;
+
+  /**
+   * Wheel-torque delivery missed during the gear change in flight, N*m*s.
+   *
+   * This is the quantity the perfect-shift reward is drawn from, which is what keeps
+   * the mechanic honest: it returns a fraction of a measured loss rather than
+   * inventing power (SRS 12.5).
+   */
+  shiftTorqueDeficitNms: number;
+
+  /** Facing, turnaround and spin bookkeeping. */
+  direction: DirectionState;
+
+  /** Ticks simulated. The sim clock — never a wall clock. */
+  tick: number;
+}
+
+/** A vehicle parked, engine running, in neutral, facing right. */
+export function createVehicleSimState(
+  model: VehicleModel,
+  overrides: Partial<VehicleSimState> = {},
+): VehicleSimState {
+  const base: VehicleSimState = {
+    positionM: 0,
+    altitudeM: 0,
+    velocityMs: 0,
+    facing: Facing.Right,
+
+    engineRpm: model.engine.idleRpm,
+    wheelAngularVelocity: 0,
+    gear: NEUTRAL_GEAR,
+    clutchEngagement: 1,
+    drivelineState: DrivelineState.Open,
+    effectiveThrottle: 0,
+
+    slipRatio: 0,
+    tractionForceN: 0,
+    gripCoefficient: model.tyres.peakFrictionCoefficient,
+    surface: 'asphalt',
+
+    motionState: VehicleMotionState.Parked,
+    engineRunning: true,
+    perfectShiftRewardSeconds: 0,
+    perfectShiftCount: 0,
+
+    revLimiterLatched: false,
+    previousAccelerationMs2: 0,
+    clutchOpenSeconds: 0,
+    shiftClutchOpenSeconds: 0,
+    shiftFromGear: NEUTRAL_GEAR,
+    secondsSinceShift: 999,
+    rpmAtShift: 0,
+    shiftUsedClutch: false,
+    perfectShiftRewardTorqueNm: 0,
+    shiftTorqueDeficitNms: 0,
+    direction: createDirectionState(),
+    tick: 0,
+  };
+
+  return { ...base, ...overrides, direction: { ...base.direction, ...overrides.direction } };
+}
+
+/** Deep copy. Used by the replay tests and by client-side reconciliation rollback. */
+export function cloneVehicleSimState(state: VehicleSimState): VehicleSimState {
+  return { ...state, direction: { ...state.direction } };
+}
+
+/**
+ * Project a sim state down to the canonical network/HUD view.
+ *
+ * The sim's private bookkeeping is not broadcast: a latch and a timer are how *this*
+ * simulation reaches its answer, not part of the answer.
+ */
+export function toDynamicState(state: VehicleSimState): VehicleDynamicState {
+  return {
+    positionM: state.positionM,
+    altitudeM: state.altitudeM,
+    velocityMs: state.velocityMs,
+    facing: state.facing,
+    engineRpm: state.engineRpm,
+    wheelAngularVelocity: state.wheelAngularVelocity,
+    gear: state.gear,
+    clutchEngagement: state.clutchEngagement,
+    drivelineState: state.drivelineState,
+    effectiveThrottle: state.effectiveThrottle,
+    slipRatio: state.slipRatio,
+    tractionForceN: state.tractionForceN,
+    gripCoefficient: state.gripCoefficient,
+    surface: state.surface,
+    motionState: state.motionState,
+    engineRunning: state.engineRunning,
+    perfectShiftRewardSeconds: state.perfectShiftRewardSeconds,
+    perfectShiftCount: state.perfectShiftCount,
+  };
+}
+
+/**
+ * Hash the complete state, including private bookkeeping.
+ *
+ * The determinism gate (P1-T7) compares these. Every field is included: a latch or a
+ * timer that has diverged has *already* broken the simulation, even though the visible
+ * state still matches, and catching it on the tick it happens is the whole point.
+ * Floats are hashed by their raw bits, so a one-ulp drift fails.
+ */
+export function hashVehicleSimState(state: VehicleSimState): string {
+  const hasher = createStateHasher();
+
+  hasher.float(state.positionM);
+  hasher.float(state.altitudeM);
+  hasher.float(state.velocityMs);
+  hasher.int(state.facing);
+
+  hasher.float(state.engineRpm);
+  hasher.float(state.wheelAngularVelocity);
+  hasher.int(state.gear);
+  hasher.float(state.clutchEngagement);
+  hasher.text(state.drivelineState);
+  hasher.float(state.effectiveThrottle);
+
+  hasher.float(state.slipRatio);
+  hasher.float(state.tractionForceN);
+  hasher.float(state.gripCoefficient);
+  hasher.text(state.surface);
+
+  hasher.text(state.motionState);
+  hasher.bool(state.engineRunning);
+  hasher.float(state.perfectShiftRewardSeconds);
+  hasher.int(state.perfectShiftCount);
+
+  hasher.bool(state.revLimiterLatched);
+  hasher.float(state.previousAccelerationMs2);
+  hasher.float(state.clutchOpenSeconds);
+  hasher.float(state.shiftClutchOpenSeconds);
+  hasher.int(state.shiftFromGear);
+  hasher.float(state.secondsSinceShift);
+  hasher.float(state.rpmAtShift);
+  hasher.bool(state.shiftUsedClutch);
+  hasher.float(state.perfectShiftRewardTorqueNm);
+  hasher.float(state.shiftTorqueDeficitNms);
+
+  hasher.int(state.direction.facing);
+  hasher.float(state.direction.turnaroundRemainingSeconds);
+  hasher.float(state.direction.counterSteerSeconds);
+  hasher.float(state.direction.spinTurns);
+  hasher.float(state.direction.spinPhaseTurns);
+
+  hasher.int(state.tick);
+
+  return hasher.hex();
+}

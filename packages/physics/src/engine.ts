@@ -26,9 +26,11 @@ const RPM_PER_RAD_PER_SECOND = 30 / Math.PI;
  */
 const REV_LIMITER_RELEASE_BAND_RPM = 250;
 
-/** Offset above idle where the governor's authority reaches zero. */
-const IDLE_GOVERNOR_OFFSET_RPM = 40;
-/** RPM span over which governor torque ramps from zero to full. */
+/**
+ * RPM below idle at which the governor saturates.
+ *
+ * Also sets its proportional gain, as `idleGovernorTorqueNm / span`.
+ */
 const IDLE_GOVERNOR_SPAN_RPM = 250;
 
 /** Wide-open-throttle torque at a given RPM, N*m. */
@@ -109,15 +111,26 @@ export function computeEngineTorque(
   );
 
   /*
-   * The governor only defends idle, and any throttle input hands control back to the
-   * driver. Its limited authority is deliberate: it holds idle in neutral, but a
-   * clutch dumped in gear demands far more torque than it has, so the engine still
-   * stalls. That is what "forgiving but stallable" means mechanically.
+   * The idle governor is a proportional controller with feed-forward, not a fixed ramp.
+   *
+   * The feed-forward term cancels exactly as much engine braking as the engine is
+   * making right now, so the proportional term is the only thing left at equilibrium
+   * and idle settles on `idleRpm` *by construction*. A plain ramp instead balances
+   * against the braking torque, so its resting speed depends on the braking constant —
+   * raising `engineBrakingNmPer1000Rpm` from 9 to 22 dropped the idle from 752 to 704
+   * rpm and would silently shift again with every future tuning change.
+   *
+   * Authority is still capped, and that cap is what keeps the car stallable: the
+   * governor holds idle in neutral, but a clutch dumped in gear demands far more torque
+   * than it has.
    */
-  const idleShortfall = clamp01(
-    (engine.idleRpm + IDLE_GOVERNOR_OFFSET_RPM - rpm) / IDLE_GOVERNOR_SPAN_RPM,
-  );
-  const idleGovernorNm = engine.idleGovernorTorqueNm * idleShortfall * (1 - throttle);
+  const proportionalGain = engine.idleGovernorTorqueNm / IDLE_GOVERNOR_SPAN_RPM;
+  const governorDemandNm =
+    Math.abs(engineBrakingNm) + proportionalGain * (engine.idleRpm - rpm);
+  const idleGovernorNm =
+    clamp01(governorDemandNm / engine.idleGovernorTorqueNm) *
+    engine.idleGovernorTorqueNm *
+    (1 - throttle);
 
   return {
     wideOpenTorqueNm,

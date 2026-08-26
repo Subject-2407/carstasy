@@ -148,6 +148,86 @@ export function computeAxleLoads(
   };
 }
 
+/**
+ * Rate of change of wheel torque with wheel speed, N*m per rad/s, as a positive
+ * damping magnitude.
+ *
+ * This is the fix for a genuinely stiff subsystem. A driven wheel's real inertia is a
+ * few kg*m^2 while the tyre torque acting on it is thousands of newton-metres, and
+ * tyre force is *steep* in slip — around 190 kN per unit slip near the peak. Explicit
+ * Euler at 60 Hz therefore overshoots the slip it is solving for, and the wheel falls
+ * into a period-2 limit cycle where slip flips sign every tick: the force that should
+ * be decelerating the car spends alternate ticks accelerating it, and braking
+ * performance collapses.
+ *
+ * Rather than substepping, the tyre force is linearised about the current slip so the
+ * step can be taken semi-implicitly. Because the tyre always resists a change in
+ * slip, that linear term is pure damping, and folding it into the wheel's effective
+ * inertia (see {@link effectiveWheelInertia}) both stabilises the step and lets it
+ * converge on the true equilibrium slip — which a clamp cannot do, since clamping
+ * pins slip to zero and destroys the equilibrium along with the oscillation.
+ *
+ * Past the peak the slope is negative, i.e. destabilising. No artificial damping is
+ * invented there: the honest value is zero, and a sliding tyre is a much less stiff
+ * system anyway.
+ */
+export function tyreDampingNmPerRadPerSecond(input: TyreForceInput, tyreRadiusM: number, velocityMs: number): number {
+  if (input.normalLoadN <= 0 || input.peakSlipRatio <= 0) return 0;
+
+  const normalisedSlip = Math.abs(input.slipRatio) / input.peakSlipRatio;
+  // Slope of the sub-peak curve `s * (2 - |s|)` is `2 - 2|s|`; zero and beyond past
+  // the peak, where the curve falls away and adds no restoring force.
+  const normalisedSlope = normalisedSlip >= 1 ? 0 : 2 - 2 * normalisedSlip;
+  if (normalisedSlope <= 0) return 0;
+
+  const forcePerUnitSlip =
+    (input.peakFrictionCoefficient * input.normalLoadN * normalisedSlope) / input.peakSlipRatio;
+
+  // Slip responds to wheel speed through the same reference speed the slip ratio uses.
+  const reference = Math.max(Math.abs(velocityMs), SLIP_REFERENCE_SPEED_MS);
+  return (tyreRadiusM * tyreRadiusM * forcePerUnitSlip) / reference;
+}
+
+/**
+ * Wheel-side inertia augmented for a semi-implicit step.
+ *
+ * Adding `damping * dt` to the inertia is algebraically identical to taking a
+ * backward-Euler step on the linearised tyre force: `I dw/dt = T + k dw` rearranges
+ * to `dw = T dt / (I + |k| dt)`. The wheel simply behaves as though it were heavier
+ * for the duration of the step, which is exactly the stabilisation required — and it
+ * needs no change to the driveline solve, which already takes a wheel inertia.
+ */
+export function effectiveWheelInertia(
+  baseInertiaKgM2: number,
+  dampingNmPerRadPerSecond: number,
+  deltaSeconds: number,
+): number {
+  return baseInertiaKgM2 + dampingNmPerRadPerSecond * deltaSeconds;
+}
+
+/**
+ * Keep a braked wheel from being driven backwards.
+ *
+ * Brakes stop wheels; they do not reverse them. The semi-implicit step above removes
+ * the oscillation that used to cause this, but the guard is cheap and a wheel rotating
+ * backwards while the car moves forward is never a physical outcome.
+ */
+export function resolveWheelSpeed(
+  previousAngularVelocity: number,
+  integratedAngularVelocity: number,
+  braking: boolean,
+): number {
+  if (
+    braking &&
+    previousAngularVelocity !== 0 &&
+    integratedAngularVelocity !== 0 &&
+    Math.sign(integratedAngularVelocity) !== Math.sign(previousAngularVelocity)
+  ) {
+    return 0;
+  }
+  return integratedAngularVelocity;
+}
+
 /** Combined rotational inertia of the driven wheels and the driveline behind them. */
 export function wheelSideInertia(tyres: TyreSpec, drivelineInertiaKgM2: number): number {
   return tyres.inertiaKgM2 + drivelineInertiaKgM2;
