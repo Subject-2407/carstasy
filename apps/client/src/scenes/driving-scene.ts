@@ -33,7 +33,10 @@ import { createFixedStep, kphToMetresPerSecond, snapToPixel } from '@carstasy/ut
 import { Facing } from '@carstasy/shared-types';
 import { FollowCamera } from '../game/camera.js';
 import { InputManager } from '../input/input-manager.js';
+import { EngineAudio } from '../audio/engine-audio.js';
 import { registerVehicleDebugSection } from '../ui/vehicle-debug-section.js';
+import engineManifest from '../../../../assets/vehicles/vehicle_sedan_001/metadata/audio.json';
+import type { EngineAudioManifest } from '@carstasy/audio-forge';
 
 export const DRIVING_SCENE_KEY = 'driving';
 
@@ -68,14 +71,27 @@ export class DrivingScene extends Phaser.Scene {
   private camera = new FollowCamera({ groundAnchorY: GROUND_SCREEN_Y, worldMinM: 0 });
 
   private road!: Phaser.GameObjects.Graphics;
-  private carBody!: Phaser.GameObjects.Rectangle;
-  private carRoof!: Phaser.GameObjects.Rectangle;
-  private frontWheel!: Phaser.GameObjects.Arc;
-  private rearWheel!: Phaser.GameObjects.Arc;
+  private car!: Phaser.GameObjects.Image;
   private markers!: Phaser.GameObjects.Graphics;
+  private engineAudio: EngineAudio | null = null;
 
   constructor() {
     super(DRIVING_SCENE_KEY);
+  }
+
+  preload(): void {
+    const model = VEHICLE_SEDAN_001;
+    /*
+     * Loaded straight out of `assets/`, which Vite serves at the root. Same path the
+     * validator checks, so what ships is what was validated.
+     */
+    this.load.image(
+      `${model.id}_body`,
+      `/vehicles/${model.id}/sprites/base/body_right.png`,
+    );
+    for (const { key, url } of EngineAudio.preloadKeys(engineManifest as EngineAudioManifest)) {
+      this.load.audio(key, url);
+    }
   }
 
   create(): void {
@@ -108,7 +124,12 @@ export class DrivingScene extends Phaser.Scene {
       this.detachInput = null;
       this.disposeDebug?.();
       this.disposeDebug = null;
+      this.engineAudio?.destroy();
+      this.engineAudio = null;
     });
+
+    this.engineAudio = new EngineAudio(this, engineManifest as EngineAudioManifest);
+    this.engineAudio.create();
 
     this.scene.launch('debug-overlay');
   }
@@ -219,31 +240,19 @@ export class DrivingScene extends Phaser.Scene {
   }
 
   private buildCar(): void {
-    const { sprite, chassis } = VEHICLE_SEDAN_001;
-    const bodyWidth = Math.round(metresToPixels(chassis.bodyLengthM));
-    const bodyHeight = Math.round(metresToPixels(chassis.bodyHeightM * 0.55));
+    const { sprite, id } = VEHICLE_SEDAN_001;
 
-    this.carBody = this.add
-      .rectangle(0, 0, bodyWidth, bodyHeight, colour('bodybase_04'))
-      .setOrigin(0.5, 1)
-      .setDepth(5);
-    this.carRoof = this.add
-      .rectangle(0, 0, Math.round(bodyWidth * 0.5), Math.round(bodyHeight * 0.7), colour('bodybase_02'))
-      .setOrigin(0.5, 1)
-      .setDepth(6);
-
-    const wheelRadius = Math.max(2, Math.round(metresToPixels(VEHICLE_SEDAN_001.tyres.radiusM)));
-    this.frontWheel = this.add.circle(0, 0, wheelRadius, colour('rubber_01')).setDepth(7);
-    this.rearWheel = this.add.circle(0, 0, wheelRadius, colour('rubber_01')).setDepth(7);
-
-    // Wheel offsets come from the sprite contract, so the placeholder sits where the
-    // real artwork will: the metadata is the contract, not the art.
-    this.frontWheelOffsetPx = sprite.wheelCentres[0]!.x - sprite.origin.x;
-    this.rearWheelOffsetPx = sprite.wheelCentres[1]!.x - sprite.origin.x;
+    this.car = this.add.image(0, 0, `${id}_body`).setDepth(5);
+    /*
+     * The sprite's origin is expressed in the contract as a pixel position, and Phaser
+     * wants it as a fraction of the canvas. Converting here rather than hardcoding a
+     * fraction means changing the contract moves the art with it.
+     */
+    this.car.setOrigin(
+      sprite.origin.x / sprite.canvasWidth,
+      sprite.origin.y / sprite.canvasHeight,
+    );
   }
-
-  private frontWheelOffsetPx = 0;
-  private rearWheelOffsetPx = 0;
 
   override update(_time: number, deltaMs: number): void {
     const deltaSeconds = deltaMs / 1000;
@@ -260,6 +269,16 @@ export class DrivingScene extends Phaser.Scene {
       this.telemetry = result.telemetry;
     }
 
+    this.engineAudio?.update(
+      {
+        rpm: this.simState.engineRpm,
+        engineRunning: this.simState.engineRunning,
+        throttle: this.simState.effectiveThrottle,
+        onLimiter: this.simState.revLimiterLatched,
+      },
+      deltaSeconds,
+    );
+
     this.render(deltaSeconds);
   }
 
@@ -269,29 +288,20 @@ export class DrivingScene extends Phaser.Scene {
     this.cameras.main.setScroll(view.scrollX, view.scrollY);
 
     const x = snapToPixel(metresToPixels(state.positionM));
-    // Ground contact is world y = 0, matching the sprite contract's origin: the
-    // placeholder sits exactly where the real artwork will.
+    // Ground contact is world y = 0, which is exactly where the sprite's origin sits.
     const groundY = snapToPixel(-metresToPixels(state.altitudeM));
 
-    this.carBody.setPosition(x, groundY);
-    this.carRoof.setPosition(
-      x + (state.facing === Facing.Right ? 4 : -4),
-      groundY - this.carBody.height,
-    );
+    this.car.setPosition(x, groundY);
+    // Left-facing is the mirrored base sprite, not separate artwork (invariant 4).
+    this.car.setFlipX(state.facing === Facing.Left);
 
-    this.frontWheel.setPosition(
-      x + this.frontWheelOffsetPx * state.facing,
-      groundY - this.frontWheel.radius,
-    );
-    this.rearWheel.setPosition(
-      x + this.rearWheelOffsetPx * state.facing,
-      groundY - this.rearWheel.radius,
-    );
-
-    // Tint the body while a perfect-shift reward is live: the "Carstasy!" cue in its
-    // cheapest possible form until VFX arrive.
-    this.carBody.setFillStyle(
-      state.perfectShiftRewardSeconds > 0 ? colour('ui_accent_02') : colour('bodybase_04'),
+    /*
+     * Paint by runtime tint, so one drawing serves every colour — and the
+     * "Carstasy!" cue rides the same channel while a reward is live, which is the
+     * cheapest possible version of it until VFX arrive.
+     */
+    this.car.setTint(
+      state.perfectShiftRewardSeconds > 0 ? colour('ui_accent_02') : colour('white_02'),
     );
   }
 }

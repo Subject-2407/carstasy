@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@carstasy/audio-forge": "workspace:*",
     "@carstasy/game-data": "workspace:*",
     "@carstasy/physics": "workspace:*",
     "@carstasy/shared-types": "workspace:*",

@@ -26,6 +26,9 @@ importers:
 
   apps/client:
     dependencies:
+      '@carstasy/audio-forge':
+        specifier: workspace:*
+        version: link:../../tools/audio-forge
       '@carstasy/game-data':
         specifier: workspace:*
         version: link:../../packages/game-data
