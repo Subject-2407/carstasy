@@ -2,3 +2,9 @@ packages:
   - 'apps/*'
   - 'packages/*'
   - 'tools/*'
+
+# esbuild ships a platform binary via a postinstall script; vite and vitest are
+# unusable without it. Kept as an explicit allowlist rather than disabling the
+# pnpm 10 build sandbox wholesale.
+onlyBuiltDependencies:
+  - esbuild
