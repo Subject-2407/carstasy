@@ -1,0 +1,22 @@
+{
+  "name": "@carstasy/client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@carstasy/game-data": "workspace:*",
+    "@carstasy/shared-types": "workspace:*",
+    "@carstasy/utilities": "workspace:*",
+    "phaser": "^3.90.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.7"
+  }
+}
