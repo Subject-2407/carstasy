@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Carstasy</title>
+    <style>
+      /*
+        The page is a frame around the canvas and nothing more. All layout that
+        matters happens in native pixels inside the game.
+      */
+      :root {
+        color-scheme: dark;
+        /* ui_00 from the master palette. */
+        --void: #0a0c10;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        background: var(--void);
+        overflow: hidden;
+      }
+
+      #game {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100vw;
+        height: 100vh;
+      }
+
+      /*
+        Nearest-neighbour is set here as well as on the WebGL sampler: the canvas
+        element is upscaled by the browser, and a smooth upscale there would blur
+        the whole frame no matter how crisp the render was (SRS 30A.5).
+      */
+      #game canvas {
+        image-rendering: pixelated;
+        image-rendering: crisp-edges;
+        display: block;
+      }
+
+      /* Shown only if the game fails to boot, so the page is never silently blank. */
+      #boot-error {
+        display: none;
+        max-width: 40rem;
+        padding: 1rem 1.25rem;
+        border: 1px solid #b8412e;
+        border-radius: 4px;
+        color: #cdd6e2;
+        background: #171b22;
+        font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="game">
+      <pre id="boot-error"></pre>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
