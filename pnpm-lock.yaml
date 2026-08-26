@@ -24,6 +24,15 @@ importers:
         specifier: ^2.1.8
         version: 2.1.9(@types/node@22.20.1)
 
+  packages/game-data:
+    dependencies:
+      '@carstasy/shared-types':
+        specifier: workspace:*
+        version: link:../shared-types
+      '@carstasy/utilities':
+        specifier: workspace:*
+        version: link:../utilities
+
   packages/shared-types: {}
 
   packages/utilities: {}

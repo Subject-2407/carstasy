@@ -1,0 +1,15 @@
+/**
+ * `@carstasy/game-data` — canonical constants and the data every system agrees on.
+ *
+ * Constants live here so nothing hardcodes them locally (CLAUDE.md §3); the palette
+ * lives here so all art draws from one ramp; the surface table lives here so grip,
+ * tyre audio and VFX cannot disagree about what the car is driving on.
+ *
+ * New vehicles, parts, regions and events should arrive as *data* in this package,
+ * not as new systems elsewhere.
+ */
+
+export * from './constants.js';
+export * from './palette.js';
+export * from './surfaces.js';
+export * from './time-state.js';
