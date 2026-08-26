@@ -10,3 +10,4 @@
  */
 
 export * from './engine.js';
+export * from './driveline.js';
