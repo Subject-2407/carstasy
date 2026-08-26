@@ -1,0 +1,187 @@
+{
+  "name": "carstasy-master",
+  "version": 1,
+  "description": "Master palette. Every pixel of Carstasy art draws from these ramps. Values are NEUTRAL, mid-daylight base colours: day/night and weather variation is a runtime lighting operation, never a new palette entry or a duplicate asset. Ramps run dark to light; an id is <ramp>_<index> with index starting at 0.",
+  "ramps": {
+    "ink": {
+      "kind": "shade",
+      "description": "Outlines and the darkest shadow steps. Never pure black.",
+      "colours": ["#05070a", "#0d1117", "#161c26", "#212936", "#2d3747"]
+    },
+    "neutral": {
+      "kind": "shade",
+      "description": "General-purpose cool greys.",
+      "colours": ["#3a4657", "#4a5769", "#5d6b7e", "#728093", "#8895a7", "#a0acbc", "#bcc6d3"]
+    },
+    "white": {
+      "kind": "shade",
+      "description": "Highlights and road markings.",
+      "colours": ["#d6dde7", "#e8edf3", "#ffffff"]
+    },
+    "asphalt": {
+      "kind": "shade",
+      "description": "Road surface. Wetness darkens and adds reflection at runtime.",
+      "colours": ["#1b1f26", "#262b34", "#323843", "#3f4653", "#4d5563", "#5c6575"]
+    },
+    "concrete": {
+      "kind": "shade",
+      "description": "Kerbs, barriers, overpasses, warm grey structural surfaces.",
+      "colours": ["#3c3a38", "#4c4a47", "#5e5b57", "#726e69", "#878179", "#9c958b"]
+    },
+    "brick": {
+      "kind": "shade",
+      "description": "Older commercial and industrial facades.",
+      "colours": ["#3a1f1b", "#522b23", "#6b382c", "#854636", "#a05743"]
+    },
+    "stucco": {
+      "kind": "shade",
+      "description": "Warm terracotta stucco. Core of the Los Angeles architectural identity.",
+      "colours": ["#6b4a35", "#8a5f43", "#a87754", "#c4906a", "#dcab86"]
+    },
+    "sand": {
+      "kind": "shade",
+      "description": "Pale sun-bleached stucco, sidewalks, dry ground.",
+      "colours": ["#7a6f5a", "#988b71", "#b3a68a", "#ccbfa3", "#e2d7bd"]
+    },
+    "wood": {
+      "kind": "shade",
+      "description": "Poles, fences, crates, interior trim.",
+      "colours": ["#2e2018", "#452f22", "#5d4230", "#7a5840", "#977155"]
+    },
+    "foliage": {
+      "kind": "shade",
+      "description": "Trees, hedges, healthy planting.",
+      "colours": ["#12261b", "#1c3826", "#274c31", "#35643d", "#47804c", "#5d9c5c"]
+    },
+    "dry_grass": {
+      "kind": "shade",
+      "description": "Palm fronds and sun-dried verge grass.",
+      "colours": ["#4a4a26", "#66663a", "#85854f", "#a3a368"]
+    },
+    "sky_day": {
+      "kind": "shade",
+      "description": "Daytime sky and distant haze bands.",
+      "colours": ["#2c5c94", "#3c74ae", "#4f8cc4", "#66a3d6", "#86bce4", "#a9d3ef"]
+    },
+    "sky_warm": {
+      "kind": "shade",
+      "description": "Sunset and dawn gradient, from the LA skyline reference.",
+      "colours": ["#4a2a4e", "#7a3a55", "#a85055", "#d1704f", "#ec9a58", "#f7c778"]
+    },
+    "water": {
+      "kind": "shade",
+      "description": "Standing water, puddles, canals.",
+      "colours": ["#14303f", "#1e4557", "#2b5e73", "#3c7b91"]
+    },
+    "metal": {
+      "kind": "shade",
+      "description": "Painted and galvanised structural metal, signage posts.",
+      "colours": ["#23262b", "#34383f", "#474c55", "#5d636e", "#767d88", "#939aa5"]
+    },
+    "chrome": {
+      "kind": "shade",
+      "description": "Vehicle trim, bumpers, mirrors, wheel faces.",
+      "colours": ["#6f7885", "#949dab", "#c2cad6", "#eef2f8"]
+    },
+    "glass": {
+      "kind": "shade",
+      "description": "Windows and windscreens, unlit.",
+      "colours": ["#12202c", "#1d3242", "#2c4a5e", "#3f6a80", "#5b8fa5"]
+    },
+    "glass_lit": {
+      "kind": "shade",
+      "description": "Base for windows that read as lit. Emission is applied at runtime.",
+      "colours": ["#d9c07a", "#f0dc9c", "#fff4c4"]
+    },
+    "rubber": {
+      "kind": "shade",
+      "description": "Tyres and weather seals.",
+      "colours": ["#0b0c0e", "#15171b", "#212429", "#2e3238"]
+    },
+    "bodybase": {
+      "kind": "shade",
+      "description": "Vehicle body panels. Authored in this neutral ramp and recoloured by runtime tint, so paint never duplicates an asset.",
+      "colours": ["#2a2f38", "#3b424e", "#4f5866", "#667181", "#7e8a9b", "#9aa5b4", "#b8c1cd"]
+    },
+    "light_head": {
+      "kind": "shade",
+      "description": "Headlight lens and warm emitted core.",
+      "colours": ["#7a6a3e", "#b8a35e", "#e8d68f", "#fff9d6"]
+    },
+    "light_tail": {
+      "kind": "shade",
+      "description": "Tail light lens, unlit through lit.",
+      "colours": ["#3a0a0c", "#6e1114", "#a81c1f", "#e63a3a"]
+    },
+    "light_amber": {
+      "kind": "shade",
+      "description": "Indicators, hazards, warning beacons.",
+      "colours": ["#4a2a06", "#8a4e0a", "#cc7a12", "#ffab2e"]
+    },
+    "light_brake": {
+      "kind": "shade",
+      "description": "Brake lights under load. Brighter than the tail ramp.",
+      "colours": ["#c01216", "#f0282c", "#ff6b62"]
+    },
+    "accent_blue": {
+      "kind": "shade",
+      "description": "Emergency lighting, neon signage, cool accents.",
+      "colours": ["#123a6b", "#1d5aa3", "#2f82d6", "#5fb0f2"]
+    },
+    "skin": {
+      "kind": "shade",
+      "description": "Avatar skin tones.",
+      "colours": ["#3d241a", "#5c3826", "#7d4f33", "#a06b45", "#c08d63", "#dcae85"]
+    },
+    "hair": {
+      "kind": "shade",
+      "description": "Avatar hair.",
+      "colours": ["#1a1210", "#2e2018", "#4a3324", "#6e4c32", "#a07a4a"]
+    },
+    "fabric": {
+      "kind": "shade",
+      "description": "Avatar clothing, authored neutral and tinted at runtime.",
+      "colours": ["#2a2a30", "#3c3c45", "#52525d", "#6b6b78", "#8a8a97", "#adadb9"]
+    },
+    "dirt": {
+      "kind": "shade",
+      "description": "Dirt and gravel driving surfaces.",
+      "colours": ["#2e2318", "#443423", "#5c4831", "#765d40", "#907453"]
+    },
+    "mud": {
+      "kind": "shade",
+      "description": "Saturated mud, the lowest-grip natural surface.",
+      "colours": ["#1d1710", "#2e2418", "#423422", "#57452e"]
+    },
+    "snow_ice": {
+      "kind": "shade",
+      "description": "Snow, ice and frost.",
+      "colours": ["#8fa6b8", "#b3c6d4", "#d5e2ec", "#f2f8fc"]
+    },
+    "smoke": {
+      "kind": "shade",
+      "description": "Tyre smoke, exhaust, dust and spray VFX.",
+      "colours": ["#2a2d33", "#4a4f58", "#737985", "#a8aeb9"]
+    },
+    "fx_warm": {
+      "kind": "shade",
+      "description": "Sparks, backfire, fire.",
+      "colours": ["#7a2a08", "#c25412", "#f08a1e", "#ffd15c"]
+    },
+    "ui": {
+      "kind": "shade",
+      "description": "HUD and menu chrome. Kept lightweight so it does not fight the world.",
+      "colours": ["#0a0c10", "#171b22", "#262d38", "#3a4453", "#6b7789", "#cdd6e2"]
+    },
+    "ui_accent": {
+      "kind": "shade",
+      "description": "Primary UI accent and the Carstasy perfect-shift flash.",
+      "colours": ["#b8412e", "#e0603f", "#f28a52", "#ffc46b"]
+    },
+    "alert": {
+      "kind": "semantic",
+      "description": "Danger, caution and success. Always paired with a non-colour cue.",
+      "colours": ["#d13b2e", "#f0a137", "#4fb867"]
+    }
+  }
+}
