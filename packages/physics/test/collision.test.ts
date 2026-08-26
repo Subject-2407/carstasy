@@ -1,0 +1,344 @@
+import { describe, expect, it } from 'vitest';
+import { Facing } from '@carstasy/shared-types';
+import { VEHICLE_SEDAN_001 } from '@carstasy/game-data';
+import {
+  CONTACT_SPEED_THRESHOLD_MS,
+  ImpactSide,
+  MAX_SEVERITY_SPEED_MS,
+  aabbsOverlap,
+  bodyAabb,
+  impactSeverity,
+  impactSide,
+  overlapDepthM,
+  resolveStaticCollision,
+  resolveVehicleCollision,
+  spinFromImpact,
+} from '../src/collision.js';
+import type { CollisionBody } from '../src/collision.js';
+
+const model = VEHICLE_SEDAN_001;
+
+const car = (overrides: Partial<CollisionBody> = {}): CollisionBody => ({
+  positionM: 0,
+  altitudeM: 0,
+  velocityMs: 0,
+  massKg: model.chassis.massKg,
+  bodyLengthM: model.chassis.bodyLengthM,
+  bodyHeightM: model.chassis.bodyHeightM,
+  facing: Facing.Right,
+  ...overrides,
+});
+
+describe('bodyAabb', () => {
+  it('centres the box on the position and extends upward from the ground', () => {
+    // The origin is ground contact, so the body is above it, not around it.
+    const box = bodyAabb(car({ positionM: 10 }));
+    expect(box.x).toBeCloseTo(10 - model.chassis.bodyLengthM / 2, 9);
+    expect(box.y).toBeCloseTo(-model.chassis.bodyHeightM, 9);
+    expect(box.height).toBe(model.chassis.bodyHeightM);
+  });
+});
+
+describe('overlap', () => {
+  it('detects two cars in the same place', () => {
+    expect(aabbsOverlap(bodyAabb(car()), bodyAabb(car({ positionM: 1 })))).toBe(true);
+  });
+
+  it('reports no overlap once they are clear', () => {
+    const apart = car({ positionM: model.chassis.bodyLengthM + 1 });
+    expect(overlapDepthM(bodyAabb(car()), bodyAabb(apart))).toBe(0);
+  });
+
+  it('measures penetration along x', () => {
+    const depth = overlapDepthM(bodyAabb(car()), bodyAabb(car({ positionM: 4 })));
+    expect(depth).toBeCloseTo(model.chassis.bodyLengthM - 4, 6);
+  });
+
+  it('does not collide with a car at a different height', () => {
+    /*
+     * The y test is a gate: a car on an overpass must not collide with one below it.
+     * Without it, side-view collision would be purely one-dimensional and every
+     * vertical arrangement of the world would break.
+     */
+    const above = car({ altitudeM: -10 });
+    expect(aabbsOverlap(bodyAabb(car()), bodyAabb(above))).toBe(false);
+    expect(overlapDepthM(bodyAabb(car()), bodyAabb(above))).toBe(0);
+  });
+
+  it('does collide with a car at a slightly different height', () => {
+    const slightly = car({ altitudeM: -0.5 });
+    expect(aabbsOverlap(bodyAabb(car()), bodyAabb(slightly))).toBe(true);
+  });
+});
+
+describe('impactSeverity', () => {
+  it('scales with energy rather than speed', () => {
+    /*
+     * Kinetic energy goes as the square of speed. A linear mapping makes a 20 km/h
+     * scrape and a 60 km/h crash feel like the same event three times over, when the
+     * second carries nine times the energy.
+     */
+    const slow = impactSeverity(10);
+    const fast = impactSeverity(20);
+    expect(fast / slow).toBeCloseTo(4, 6);
+  });
+
+  it('is zero at rest and one at the top of the scale', () => {
+    expect(impactSeverity(0)).toBe(0);
+    expect(impactSeverity(MAX_SEVERITY_SPEED_MS)).toBeCloseTo(1, 9);
+  });
+
+  it('clamps rather than exceeding one', () => {
+    expect(impactSeverity(500)).toBe(1);
+  });
+
+  it('ignores the sign of the closing speed', () => {
+    expect(impactSeverity(-15)).toBeCloseTo(impactSeverity(15), 9);
+  });
+});
+
+describe('impactSide', () => {
+  it('is relative to facing, not to world direction', () => {
+    // A left-facing car hit from world-left is hit in the *front*.
+    expect(impactSide(car({ facing: Facing.Right }), 10)).toBe(ImpactSide.Front);
+    expect(impactSide(car({ facing: Facing.Right }), -10)).toBe(ImpactSide.Rear);
+    expect(impactSide(car({ facing: Facing.Left }), -10)).toBe(ImpactSide.Front);
+    expect(impactSide(car({ facing: Facing.Left }), 10)).toBe(ImpactSide.Rear);
+  });
+});
+
+describe('spinFromImpact', () => {
+  it('does not spin the car for a shove', () => {
+    expect(spinFromImpact(0.1, 1, ImpactSide.Front)).toBe(0);
+  });
+
+  it('spins harder for a bigger hit', () => {
+    expect(spinFromImpact(0.9, 1, ImpactSide.Front)).toBeGreaterThan(
+      spinFromImpact(0.5, 1, ImpactSide.Front),
+    );
+  });
+
+  it('spins harder when hit by something heavier', () => {
+    expect(spinFromImpact(0.8, 2, ImpactSide.Front)).toBeGreaterThan(
+      spinFromImpact(0.8, 0.5, ImpactSide.Front),
+    );
+  });
+
+  it('caps the mass advantage, so a truck does not spin a car indefinitely', () => {
+    expect(spinFromImpact(0.8, 10, ImpactSide.Front)).toBe(
+      spinFromImpact(0.8, 2, ImpactSide.Front),
+    );
+  });
+
+  it('rotates the opposite way for a rear impact', () => {
+    expect(spinFromImpact(0.8, 1, ImpactSide.Rear)).toBeCloseTo(
+      -spinFromImpact(0.8, 1, ImpactSide.Front),
+      9,
+    );
+  });
+
+  it('is deterministic, because a spin resolved differently on each machine is the most visible desync there is', () => {
+    expect(spinFromImpact(0.63, 1.4, ImpactSide.Front)).toBe(
+      spinFromImpact(0.63, 1.4, ImpactSide.Front),
+    );
+  });
+});
+
+describe('resolveVehicleCollision', () => {
+  it('does nothing when the cars are apart', () => {
+    const result = resolveVehicleCollision(car({ velocityMs: 20 }), car({ positionM: 50 }));
+    expect(result.collided).toBe(false);
+    expect(result.velocityA).toBe(20);
+    expect(result.separationA).toBe(0);
+  });
+
+  it('conserves momentum', () => {
+    // The property that makes a collision a collision rather than an effect.
+    const a = car({ positionM: 0, velocityMs: 20, massKg: 1500 });
+    const b = car({ positionM: 3, velocityMs: 5, massKg: 1200 });
+    const before = a.massKg * a.velocityMs + b.massKg * b.velocityMs;
+
+    const result = resolveVehicleCollision(a, b);
+    const after = a.massKg * result.velocityA + b.massKg * result.velocityB;
+    expect(after).toBeCloseTo(before, 6);
+  });
+
+  it('slows the faster car and speeds up the slower one', () => {
+    const a = car({ positionM: 0, velocityMs: 20 });
+    const b = car({ positionM: 3, velocityMs: 5 });
+    const result = resolveVehicleCollision(a, b);
+    expect(result.velocityA).toBeLessThan(20);
+    expect(result.velocityB).toBeGreaterThan(5);
+  });
+
+  it('moves the lighter car more', () => {
+    const light = car({ positionM: 0, velocityMs: 15, massKg: 900 });
+    const heavy = car({ positionM: 3, velocityMs: 0, massKg: 3000 });
+    const result = resolveVehicleCollision(light, heavy);
+    const lightChange = Math.abs(result.velocityA - light.velocityMs);
+    const heavyChange = Math.abs(result.velocityB - heavy.velocityMs);
+    expect(lightChange).toBeGreaterThan(heavyChange);
+    // And the positional correction is split the same way.
+    expect(Math.abs(result.separationA)).toBeGreaterThan(Math.abs(result.separationB));
+  });
+
+  it('separates overlapping cars as well as changing their velocities', () => {
+    /*
+     * Velocity alone leaves the two overlapping for several ticks, and they visibly
+     * intersect before the impulse pushes them apart.
+     */
+    const a = car({ positionM: 0, velocityMs: 10 });
+    const b = car({ positionM: 2, velocityMs: 0 });
+    const result = resolveVehicleCollision(a, b);
+    const depth = overlapDepthM(bodyAabb(a), bodyAabb(b));
+    expect(Math.abs(result.separationA) + Math.abs(result.separationB)).toBeCloseTo(depth, 6);
+    // Pushed apart, not together.
+    expect(result.separationA).toBeLessThan(0);
+    expect(result.separationB).toBeGreaterThan(0);
+  });
+
+  it('separates resting cars without giving them an impulse', () => {
+    // Otherwise two cars leaning together trade tiny impulses forever and jitter.
+    const a = car({ positionM: 0, velocityMs: 0 });
+    const b = car({ positionM: 4, velocityMs: 0 });
+    const result = resolveVehicleCollision(a, b);
+    expect(result.collided).toBe(true);
+    expect(result.velocityA).toBe(0);
+    expect(result.velocityB).toBe(0);
+    expect(result.impactA).toBeNull();
+    expect(Math.abs(result.separationA)).toBeGreaterThan(0);
+  });
+
+  it('ignores a contact below the nudge threshold', () => {
+    const a = car({ positionM: 0, velocityMs: CONTACT_SPEED_THRESHOLD_MS * 0.5 });
+    const b = car({ positionM: 4, velocityMs: 0 });
+    expect(resolveVehicleCollision(a, b).impactA).toBeNull();
+  });
+
+  it('does not separate cars that are moving apart', () => {
+    // They are overlapping, but the impulse would pull them back together.
+    const a = car({ positionM: 0, velocityMs: -10 });
+    const b = car({ positionM: 4, velocityMs: 10 });
+    const result = resolveVehicleCollision(a, b);
+    expect(result.impactA).toBeNull();
+    expect(result.velocityA).toBe(-10);
+  });
+
+  it('reports the impact from each car’s own point of view', () => {
+    // A rear-end shunt is a front impact for the car behind and a rear one for the
+    // car in front, and each needs its own report.
+    const behind = car({ positionM: 0, velocityMs: 25, facing: Facing.Right });
+    const ahead = car({ positionM: 4, velocityMs: 5, facing: Facing.Right });
+    const result = resolveVehicleCollision(behind, ahead);
+    expect(result.impactA?.side).toBe(ImpactSide.Front);
+    expect(result.impactB?.side).toBe(ImpactSide.Rear);
+    expect(result.impactA?.closingSpeedMs).toBeCloseTo(20, 6);
+  });
+
+  it('spins the two cars in opposite directions', () => {
+    const behind = car({ positionM: 0, velocityMs: 30 });
+    const ahead = car({ positionM: 4, velocityMs: 0 });
+    const result = resolveVehicleCollision(behind, ahead);
+    expect(Math.sign(result.impactA?.spinTurns ?? 0)).toBe(
+      -Math.sign(result.impactB?.spinTurns ?? 0),
+    );
+  });
+
+  it('is mostly inelastic, so a touch is not a bounce', () => {
+    /*
+     * Cars are not billiard balls: a road-speed impact is mostly plastic and the
+     * crumpling absorbs the energy. High restitution turns every contact into comedy.
+     */
+    const a = car({ positionM: 0, velocityMs: 10 });
+    const b = car({ positionM: 4, velocityMs: 0 });
+    const result = resolveVehicleCollision(a, b);
+    // A perfectly elastic equal-mass hit would swap the velocities entirely.
+    expect(result.velocityA).toBeGreaterThan(2);
+  });
+
+  it('never produces negative zero', () => {
+    const a = car({ positionM: 0, velocityMs: 5 });
+    const b = car({ positionM: 4, velocityMs: -5 });
+    const result = resolveVehicleCollision(a, b);
+    expect(Object.is(result.velocityA, -0)).toBe(false);
+    expect(Object.is(result.velocityB, -0)).toBe(false);
+  });
+
+  it('handles two cars at exactly the same position without dividing by zero', () => {
+    const result = resolveVehicleCollision(
+      car({ positionM: 0, velocityMs: 5 }),
+      car({ positionM: 0, velocityMs: -5 }),
+    );
+    expect(Number.isFinite(result.velocityA)).toBe(true);
+    expect(Number.isFinite(result.separationA)).toBe(true);
+  });
+
+  it('is deterministic', () => {
+    const run = () =>
+      resolveVehicleCollision(
+        car({ positionM: 0.5, velocityMs: 17.3, massKg: 1520 }),
+        car({ positionM: 3.75, velocityMs: 4.1, massKg: 1810 }),
+      );
+    expect(run()).toEqual(run());
+  });
+});
+
+describe('resolveStaticCollision', () => {
+  const wall = { x: 10, y: -5, width: 2, height: 5 };
+
+  it('does nothing when clear of the wall', () => {
+    const result = resolveStaticCollision(car({ positionM: 0, velocityMs: 20 }), wall);
+    expect(result.collided).toBe(false);
+    expect(result.velocityMs).toBe(20);
+  });
+
+  it('bounces the car back off the wall', () => {
+    const result = resolveStaticCollision(car({ positionM: 8.5, velocityMs: 20 }), wall);
+    expect(result.collided).toBe(true);
+    expect(result.velocityMs).toBeLessThan(0);
+    // And loses most of the speed, because a wall is not a trampoline.
+    expect(Math.abs(result.velocityMs)).toBeLessThan(10);
+  });
+
+  it('pushes the car out the way it came in', () => {
+    const fromLeft = resolveStaticCollision(car({ positionM: 8.5, velocityMs: 10 }), wall);
+    expect(fromLeft.separationM).toBeLessThan(0);
+
+    const fromRight = resolveStaticCollision(car({ positionM: 13.5, velocityMs: -10 }), wall);
+    expect(fromRight.separationM).toBeGreaterThan(0);
+  });
+
+  it('does not bounce a car that is already leaving', () => {
+    const result = resolveStaticCollision(car({ positionM: 8.5, velocityMs: -10 }), wall);
+    expect(result.collided).toBe(true);
+    expect(result.impact).toBeNull();
+    expect(result.velocityMs).toBe(-10);
+  });
+
+  it('takes the whole correction itself, since the wall cannot move', () => {
+    const result = resolveStaticCollision(car({ positionM: 9, velocityMs: 5 }), wall);
+    const depth = overlapDepthM(bodyAabb(car({ positionM: 9 })), wall);
+    expect(Math.abs(result.separationM)).toBeCloseTo(depth, 6);
+  });
+
+  it('ignores a wall the car passes under', () => {
+    const overhead = { x: 10, y: -12, width: 2, height: 5 };
+    expect(resolveStaticCollision(car({ positionM: 10 }), overhead).collided).toBe(false);
+  });
+
+  it('reports which end hit the wall', () => {
+    expect(
+      resolveStaticCollision(car({ positionM: 8.5, velocityMs: 20, facing: Facing.Right }), wall)
+        .impact?.side,
+    ).toBe(ImpactSide.Front);
+    expect(
+      resolveStaticCollision(car({ positionM: 8.5, velocityMs: 20, facing: Facing.Left }), wall)
+        .impact?.side,
+    ).toBe(ImpactSide.Rear);
+  });
+
+  it('is deterministic', () => {
+    const run = () => resolveStaticCollision(car({ positionM: 8.77, velocityMs: 23.4 }), wall);
+    expect(run()).toEqual(run());
+  });
+});
