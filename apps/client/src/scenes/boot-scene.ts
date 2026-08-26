@@ -19,7 +19,8 @@ export class BootScene extends Phaser.Scene {
   create(): void {
     this.cameras.main.setBackgroundColor(getPaletteColour('ui_00').hex);
     this.drawAlignmentTargets();
-    this.scene.launch('debug-overlay');
+    // Phase 1 is about the car, so boot straight onto the test strip.
+    this.scene.start('driving');
   }
 
   /**

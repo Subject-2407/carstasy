@@ -8,6 +8,7 @@
 import Phaser from 'phaser';
 import { NATIVE_HEIGHT, NATIVE_WIDTH, getPaletteColour } from '@carstasy/game-data';
 import { BootScene } from '../scenes/boot-scene.js';
+import { DrivingScene } from '../scenes/driving-scene.js';
 import { DebugOverlayScene } from '../scenes/debug-overlay-scene.js';
 
 export function createGameConfig(parent: HTMLElement): Phaser.Types.Core.GameConfig {
@@ -49,6 +50,6 @@ export function createGameConfig(parent: HTMLElement): Phaser.Types.Core.GameCon
     },
 
     banner: false,
-    scene: [BootScene, DebugOverlayScene],
+    scene: [BootScene, DrivingScene, DebugOverlayScene],
   };
 }
