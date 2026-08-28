@@ -36,6 +36,8 @@ export interface CameraTarget {
   velocityMs: number;
   /** Ground height at the target, metres. */
   altitudeM: number;
+  /** Which way the followed entity is pointing, 1 for right, -1 for left. */
+  facing: number;
 }
 
 export interface CameraState {
@@ -50,7 +52,7 @@ export interface CameraState {
 }
 
 export interface CameraOptions {
-  /** Native pixels from the left edge where the followed entity sits at rest. */
+  /** Native pixels from the left edge where the followed entity sits at rest, when facing right. */
   restAnchorX?: number;
   /** Native pixels from the top edge for the ground line. */
   groundAnchorY?: number;
@@ -102,7 +104,8 @@ export class FollowCamera {
   }
 
   private desiredX(target: CameraTarget): number {
-    return metresToPixels(target.positionM) - this.restAnchorX + this.lookAheadPx;
+    const anchorX = target.facing === -1 ? NATIVE_WIDTH - this.restAnchorX : this.restAnchorX;
+    return metresToPixels(target.positionM) - anchorX + this.lookAheadPx;
   }
 
   private desiredY(target: CameraTarget): number {

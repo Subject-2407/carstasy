@@ -141,10 +141,14 @@ export function computeAxleLoads(
   const drivenN = staticDrivenN + (driveIsRear ? transferN : -transferN);
   const nonDrivenN = totalN - drivenN;
 
-  // A wheel can unload completely but never pull down on the road.
+  // A wheel can unload completely but never pull down on the road. The other axle
+  // carries the remainder, which caps out at the total load (a wheelie/stoppie).
+  const clampedDrivenN = drivenN < 0 ? 0 : drivenN > totalN ? totalN : drivenN;
+  const clampedNonDrivenN = totalN - clampedDrivenN;
+
   return {
-    drivenN: drivenN < 0 ? 0 : drivenN,
-    nonDrivenN: nonDrivenN < 0 ? 0 : nonDrivenN,
+    drivenN: clampedDrivenN,
+    nonDrivenN: clampedNonDrivenN,
   };
 }
 

@@ -43,10 +43,11 @@ describe('lookAheadForSpeed', () => {
 });
 
 describe('FollowCamera', () => {
-  const target = (positionM: number, velocityMs = 0) => ({
+  const target = (positionM: number, velocityMs = 0, facing = 1) => ({
     positionM,
     velocityMs,
     altitudeM: 0,
+    facing,
   });
 
   it('always reports whole-pixel scroll', () => {
@@ -57,7 +58,7 @@ describe('FollowCamera', () => {
     const camera = new FollowCamera();
     camera.snapTo(target(0));
     for (let i = 0; i < 300; i++) {
-      const view = camera.update(target(i * 0.137, 17.3), frame);
+      const view = camera.update(target(10 + i * 0.137, 17.3), 1 / 60);
       expect(Number.isInteger(view.scrollX), `frame ${i}`).toBe(true);
       expect(Number.isInteger(view.scrollY), `frame ${i}`).toBe(true);
     }
@@ -81,6 +82,20 @@ describe('FollowCamera', () => {
     expect(view.scrollX).toBeGreaterThan(startScroll);
     // Settles near the anchor rather than overshooting.
     expect(Math.abs(view.scrollX - (metresToPixels(100) - Math.round(NATIVE_WIDTH / 3)))).toBeLessThan(3);
+  });
+
+  it('shifts its rest anchor to the right when facing left', () => {
+    const cameraRight = new FollowCamera();
+    cameraRight.snapTo(target(100, 0, 1));
+    const viewRight = cameraRight.update(target(100, 0, 1), frame);
+
+    const cameraLeft = new FollowCamera();
+    cameraLeft.snapTo(target(100, 0, -1));
+    const viewLeft = cameraLeft.update(target(100, 0, -1), frame);
+
+    // When facing left, the car rests on the right side of the screen,
+    // which means the camera scroll must be further to the left (smaller X).
+    expect(viewLeft.scrollX).toBeLessThan(viewRight.scrollX);
   });
 
   it('shifts forward at speed, showing more road ahead', () => {
