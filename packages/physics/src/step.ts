@@ -62,7 +62,7 @@ import {
 } from './tyre.js';
 import { resolveGrip, tractionLimitN } from './surface.js';
 import type { ResolvedGrip, VehicleEnvironment } from './surface.js';
-import { resolveMotionState, updateDirection } from './direction.js';
+import { forwardSpeedMs, resolveMotionState, updateDirection } from './direction.js';
 import type { VehicleSimState } from './state.js';
 import { cloneVehicleSimState } from './state.js';
 import { SHIFT_CLUTCH_USED_THRESHOLD, evaluatePerfectShift } from './perfect-shift.js';
@@ -203,15 +203,17 @@ export function stepVehicle(
 
   // --- 3. Tyre force from the state at the start of the tick ---------------
 
+  const localAccelerationMs2 = state.previousAccelerationMs2 * state.facing;
   const axleLoads = computeAxleLoads(
     chassis,
     model.driveType,
-    state.previousAccelerationMs2,
+    localAccelerationMs2,
     state.velocityMs,
   );
 
+  const localVelocityMs = forwardSpeedMs(state.velocityMs, state.facing);
   const wheelSurfaceSpeedMs = state.wheelAngularVelocity * tyres.radiusM;
-  const slipRatio = computeSlipRatio(wheelSurfaceSpeedMs, state.velocityMs);
+  const slipRatio = computeSlipRatio(wheelSurfaceSpeedMs, localVelocityMs);
 
   const tyreForceInput = {
     slipRatio,
@@ -221,7 +223,8 @@ export function stepVehicle(
     postPeakFalloffSharpness: tyres.postPeakFalloffSharpness,
     slidingGripRatio: grip.slidingGripRatio,
   };
-  const tractionForceN = computeLongitudinalForce(tyreForceInput);
+  const localTractionForceN = computeLongitudinalForce(tyreForceInput);
+  const tractionForceN = localTractionForceN * state.facing;
 
   state.slipRatio = slipRatio;
   state.tractionForceN = tractionForceN;
@@ -280,7 +283,7 @@ export function stepVehicle(
       : 0;
 
   const externalWheelTorqueNm =
-    -tractionForceN * tyres.radiusM + brakeTorqueNm + rewardTorqueNm;
+    -localTractionForceN * tyres.radiusM + brakeTorqueNm + rewardTorqueNm;
 
   const solution = solveDriveline({
     totalRatio,

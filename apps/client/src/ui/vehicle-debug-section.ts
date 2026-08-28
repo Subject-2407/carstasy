@@ -91,7 +91,7 @@ function buildLines(sources: VehicleDebugSources): string[] {
 
   lines.push('-- VEHICLE --');
   lines.push(
-    labelled('SPEED', `${metresPerSecondToKph(state.velocityMs).toFixed(1)} KPH`, 8),
+    labelled('SPEED', `${metresPerSecondToKph(Math.abs(state.velocityMs)).toFixed(1)} KPH`, 8),
   );
   lines.push(
     labelled(
@@ -128,7 +128,7 @@ function buildLines(sources: VehicleDebugSources): string[] {
     lines.push(labelled('USED', `${(telemetry.gripUtilisation * 100).toFixed(0)}% OF LIMIT`, 8));
     lines.push(`  ${gauge(telemetry.gripUtilisation, 1.5, { bandFrom: 0.95, bandTo: 1.05 })}`);
     lines.push(labelled('LOAD', `${(telemetry.drivenAxleLoadN / 1000).toFixed(2)} KN DRIVEN`, 8));
-    lines.push(labelled('ACCEL', `${signed(telemetry.accelerationMs2)} M/S2`, 8));
+    lines.push(labelled('ACCEL', `${signed(telemetry.accelerationMs2 * state.facing)} M/S2`, 8));
   }
   lines.push(labelled('SURFACE', environment.surface.toUpperCase(), 8));
   lines.push(labelled('STATE', state.motionState.toUpperCase(), 8));

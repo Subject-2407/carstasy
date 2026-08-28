@@ -27,8 +27,11 @@ import {
   createVehicleSimState,
   engineRpmForWheelSpeed,
   stepVehicle,
+  resolveStaticCollision,
+  resolveVehicleCollision,
 } from '@carstasy/physics';
-import type { StepTelemetry, VehicleEnvironment, VehicleSimState } from '@carstasy/physics';
+import type { CollisionBody, StepTelemetry, VehicleEnvironment, VehicleSimState } from '@carstasy/physics';
+import type { Aabb } from '@carstasy/shared-types';
 import { createFixedStep, kphToMetresPerSecond, snapToPixel } from '@carstasy/utilities';
 import { Facing } from '@carstasy/shared-types';
 import { FollowCamera } from '../game/camera.js';
@@ -58,6 +61,15 @@ const GROUND_DEPTH_PX = NATIVE_HEIGHT - GROUND_SCREEN_Y;
 
 const colour = (id: string): number => Number.parseInt(getPaletteColour(id).hex.slice(1), 16);
 
+/** Wall thickness in metres — thick enough to never tunnel through at any speed. */
+const WALL_THICKNESS_M = 3;
+
+/** Wall visible height in metres. */
+const WALL_HEIGHT_M = 2;
+
+/** How far ahead of the player the NPC is parked, metres. */
+const NPC_OFFSET_M = 80;
+
 export class DrivingScene extends Phaser.Scene {
   private controls!: InputManager;
   private detachInput: (() => void) | null = null;
@@ -74,6 +86,19 @@ export class DrivingScene extends Phaser.Scene {
   private car!: Phaser.GameObjects.Image;
   private markers!: Phaser.GameObjects.Graphics;
   private engineAudio: EngineAudio | null = null;
+
+  /** Immovable walls at both ends of the test strip. */
+  private walls: Aabb[] = [];
+  private wallGfx!: Phaser.GameObjects.Graphics;
+
+  /** A parked NPC car for vehicle-to-vehicle collision testing. */
+  private npcState!: VehicleSimState;
+  private npcCar!: Phaser.GameObjects.Image;
+
+  /** Juice / VFX state */
+  private smokeEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private lastPerfectShiftCount = 0;
+  private lastFrame: import('@carstasy/shared-types').InputFrame | null = null;
 
   constructor() {
     super(DRIVING_SCENE_KEY);
@@ -104,6 +129,9 @@ export class DrivingScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(getPaletteColour('sky_day_03').hex);
     this.drawBackdrop();
     this.buildCar();
+    this.buildWalls();
+    this.buildNpc(model);
+    this.buildVfx();
 
     this.camera.snapTo(this.simState);
 
@@ -141,7 +169,7 @@ export class DrivingScene extends Phaser.Scene {
    * not a way to set your own speed on a server.
    */
   private readStartOverrides(model: typeof VEHICLE_SEDAN_001): Partial<VehicleSimState> {
-    const base: Partial<VehicleSimState> = { positionM: 8 };
+    const base: Partial<VehicleSimState> = { positionM: STRIP_LENGTH_M / 2 };
     if (!import.meta.env.DEV) return base;
 
     const params = new URLSearchParams(globalThis.location?.search ?? '');
@@ -185,7 +213,13 @@ export class DrivingScene extends Phaser.Scene {
     });
     // Reset the car where it stands.
     this.onShortcut('keydown-BACKSPACE', () => {
-      this.simState = createVehicleSimState(VEHICLE_SEDAN_001, { positionM: 8 });
+      this.simState = createVehicleSimState(VEHICLE_SEDAN_001, { positionM: STRIP_LENGTH_M / 2 });
+      this.npcState = createVehicleSimState(VEHICLE_SEDAN_001, {
+        positionM: STRIP_LENGTH_M / 2 + NPC_OFFSET_M,
+        facing: Facing.Left,
+      });
+      this.npcState.engineRunning = false;
+      this.npcState.engineRpm = 0;
       this.camera.snapTo(this.simState);
     });
   }
@@ -254,6 +288,97 @@ export class DrivingScene extends Phaser.Scene {
     );
   }
 
+  private buildWalls(): void {
+    const wallHeightPx = metresToPixels(WALL_HEIGHT_M);
+    const wallThicknessPx = metresToPixels(WALL_THICKNESS_M);
+
+    // Left wall: sits just before x = 0.
+    const leftWall: Aabb = {
+      x: -WALL_THICKNESS_M,
+      y: -WALL_HEIGHT_M,
+      width: WALL_THICKNESS_M,
+      height: WALL_HEIGHT_M,
+    };
+    // Right wall: sits just past the end of the strip.
+    const rightWall: Aabb = {
+      x: STRIP_LENGTH_M,
+      y: -WALL_HEIGHT_M,
+      width: WALL_THICKNESS_M,
+      height: WALL_HEIGHT_M,
+    };
+    this.walls = [leftWall, rightWall];
+
+    this.wallGfx = this.add.graphics().setDepth(4);
+    this.wallGfx.fillStyle(colour('ui_accent_01'), 1);
+    // Left wall
+    this.wallGfx.fillRect(
+      metresToPixels(leftWall.x),
+      -wallHeightPx,
+      wallThicknessPx,
+      wallHeightPx,
+    );
+    // Right wall
+    this.wallGfx.fillRect(
+      metresToPixels(rightWall.x),
+      -wallHeightPx,
+      wallThicknessPx,
+      wallHeightPx,
+    );
+  }
+
+  private buildNpc(model: typeof VEHICLE_SEDAN_001): void {
+    const { sprite, id } = model;
+
+    // Parked NPC, facing left, a bit ahead of centre.
+    this.npcState = createVehicleSimState(model, {
+      positionM: STRIP_LENGTH_M / 2 + NPC_OFFSET_M,
+      facing: Facing.Left,
+    });
+    this.npcState.engineRunning = false;
+    this.npcState.engineRpm = 0;
+
+    this.npcCar = this.add.image(0, 0, `${id}_body`).setDepth(5);
+    this.npcCar.setOrigin(
+      sprite.origin.x / sprite.canvasWidth,
+      sprite.origin.y / sprite.canvasHeight,
+    );
+    // Give it a distinct tint so it is visually distinguishable.
+    this.npcCar.setTint(colour('dirt_02'));
+  }
+
+  private buildVfx(): void {
+    // Generate a simple 1x1 white pixel for particles to save loading an asset
+    const gfx = this.add.graphics();
+    gfx.fillStyle(0xffffff, 1);
+    gfx.fillRect(0, 0, 2, 2);
+    gfx.generateTexture('smoke_particle', 2, 2);
+    gfx.destroy();
+
+    this.smokeEmitter = this.add.particles(0, 0, 'smoke_particle', {
+      lifespan: 600,
+      speed: { min: 10, max: 40 },
+      angle: { min: 240, max: 300 }, // Pluming upwards
+      scale: { start: 1, end: 4 },
+      alpha: { start: 0.6, end: 0 },
+      blendMode: 'NORMAL',
+      emitting: false,
+    }).setDepth(6);
+  }
+
+  /** Build a CollisionBody from a sim state and the shared vehicle model. */
+  private toCollisionBody(state: VehicleSimState): CollisionBody {
+    const { chassis } = VEHICLE_SEDAN_001;
+    return {
+      positionM: state.positionM,
+      altitudeM: state.altitudeM,
+      velocityMs: state.velocityMs,
+      massKg: chassis.massKg,
+      bodyLengthM: chassis.bodyLengthM,
+      bodyHeightM: chassis.bodyHeightM,
+      facing: state.facing,
+    };
+  }
+
   override update(_time: number, deltaMs: number): void {
     const deltaSeconds = deltaMs / 1000;
 
@@ -264,9 +389,63 @@ export class DrivingScene extends Phaser.Scene {
       // Edges are consumed by the first tick of the frame only, so one keypress is one
       // gear change however many ticks this frame happens to run.
       const frame = this.controls.buildFrame(this.clock.tick, i === 0);
+      this.lastFrame = frame;
       const result = stepVehicle(this.simState, frame, VEHICLE_SEDAN_001, this.environment);
       this.simState = result.state;
       this.telemetry = result.telemetry;
+
+      // --- Collision resolution (after physics, before next tick) ---
+
+      // Walls
+      for (const wall of this.walls) {
+        const wallResult = resolveStaticCollision(this.toCollisionBody(this.simState), wall);
+        if (wallResult.collided) {
+          this.simState.velocityMs = wallResult.velocityMs;
+          this.simState.positionM += wallResult.separationM;
+          if (wallResult.impact && wallResult.impact.severity > 0.05) {
+            this.cameras.main.shake(150, wallResult.impact.severity * 0.03);
+          }
+        }
+      }
+
+      // Vehicle-to-vehicle with the NPC
+      const vehResult = resolveVehicleCollision(
+        this.toCollisionBody(this.simState),
+        this.toCollisionBody(this.npcState),
+      );
+      if (vehResult.collided) {
+        this.simState.velocityMs = vehResult.velocityA;
+        this.simState.positionM += vehResult.separationA;
+        this.npcState.velocityMs = vehResult.velocityB;
+        this.npcState.positionM += vehResult.separationB;
+        if (vehResult.impactA && vehResult.impactA.severity > 0.05) {
+          this.cameras.main.shake(150, vehResult.impactA.severity * 0.02);
+        }
+      }
+
+      // Let NPC coast with basic drag (it is not simulated, just pushed by collisions).
+      if (Math.abs(this.npcState.velocityMs) > 0.01) {
+        this.npcState.positionM += this.npcState.velocityMs * (1 / FIXED_TIMESTEP_HZ);
+        // Simple drag to slow it down after being hit.
+        this.npcState.velocityMs *= 0.98;
+
+        // NPC also bounces off walls.
+        for (const wall of this.walls) {
+          const npcWallResult = resolveStaticCollision(this.toCollisionBody(this.npcState), wall);
+          if (npcWallResult.collided) {
+            this.npcState.velocityMs = npcWallResult.velocityMs;
+            this.npcState.positionM += npcWallResult.separationM;
+          }
+        }
+      } else {
+        this.npcState.velocityMs = 0;
+      }
+    }
+
+    // Perfect Shift Screen Shake
+    if (this.simState.perfectShiftCount > this.lastPerfectShiftCount) {
+      this.cameras.main.shake(80, 0.005);
+      this.lastPerfectShiftCount = this.simState.perfectShiftCount;
     }
 
     this.engineAudio?.update(
@@ -287,13 +466,47 @@ export class DrivingScene extends Phaser.Scene {
     const view = this.camera.update(state, deltaSeconds);
     this.cameras.main.setScroll(view.scrollX, view.scrollY);
 
-    const x = snapToPixel(metresToPixels(state.positionM));
+    // Chassis Dive (squats on acceleration, dives on braking)
+    // Only dive if the car is actually moving, to prevent the chassis from shifting
+    // when pressing the brake while parked or shivering at rest.
+    const accelMs2 = Math.abs(state.velocityMs) > 0.5 ? (this.telemetry?.accelerationMs2 ?? 0) : 0;
+    // Positive acceleration -> squat (car drops slightly at the rear, but we just move it down)
+    // Negative acceleration -> dive (front drops, so we also move it down slightly)
+    // We'll just drop the car by up to 2 pixels based on longitudinal g-force magnitude
+    const diveOffset = Math.min(2, Math.abs(accelMs2) * 0.15);
+
+    // Rev Limiter Jitter
+    const jitterOffset = state.revLimiterLatched ? (Math.random() - 0.5) * 1.5 : 0;
+
+    const x = snapToPixel(metresToPixels(state.positionM) + jitterOffset);
     // Ground contact is world y = 0, which is exactly where the sprite's origin sits.
-    const groundY = snapToPixel(-metresToPixels(state.altitudeM));
+    const groundY = snapToPixel(-metresToPixels(state.altitudeM) + diveOffset);
 
     this.car.setPosition(x, groundY);
     // Left-facing is the mirrored base sprite, not separate artwork (invariant 4).
     this.car.setFlipX(state.facing === Facing.Left);
+
+    // Tyre Smoke
+    // Driven axle slip (burnouts, heavy braking on the driven wheels)
+    if (Math.abs(state.slipRatio) > 0.15 && Math.abs(state.wheelAngularVelocity) > 2) {
+      // For FWD, this is the front wheels. Front wheels are ~bodyLengthM/3 AHEAD of centre.
+      const wheelOffsetM = (VEHICLE_SEDAN_001.chassis.bodyLengthM / 3) * state.facing;
+      this.smokeEmitter.setPosition(
+        metresToPixels(state.positionM + wheelOffsetM),
+        -metresToPixels(state.altitudeM),
+      );
+      this.smokeEmitter.emitParticle(1);
+    }
+    // Handbrake slide (locks the rear wheels)
+    if (this.lastFrame?.handbrake && Math.abs(state.velocityMs) > 2) {
+      // Rear wheels are ~bodyLengthM/3 BEHIND the centre.
+      const rearWheelOffsetM = -(VEHICLE_SEDAN_001.chassis.bodyLengthM / 3) * state.facing;
+      this.smokeEmitter.setPosition(
+        metresToPixels(state.positionM + rearWheelOffsetM),
+        -metresToPixels(state.altitudeM),
+      );
+      this.smokeEmitter.emitParticle(1);
+    }
 
     /*
      * Paint by runtime tint, so one drawing serves every colour (SRS 43.1) — and the
@@ -303,6 +516,12 @@ export class DrivingScene extends Phaser.Scene {
     this.car.setTint(
       state.perfectShiftRewardSeconds > 0 ? colour('ui_accent_02') : colour('white_02'),
     );
+
+    // NPC car
+    const npcX = snapToPixel(metresToPixels(this.npcState.positionM));
+    const npcY = snapToPixel(-metresToPixels(this.npcState.altitudeM));
+    this.npcCar.setPosition(npcX, npcY);
+    this.npcCar.setFlipX(this.npcState.facing === Facing.Left);
   }
 }
 
