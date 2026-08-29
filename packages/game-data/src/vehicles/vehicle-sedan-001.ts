@@ -169,27 +169,36 @@ const sprite = {
   origin: { x: SEDAN_CONTRACT.originX, y: SEDAN_CONTRACT.originY },
   // 4.88 m body at 16 px/m is 78 px; the 2.82 m wheelbase is 45 px.
   /*
-   * Axle positions measured off the reference: the front axle sits at 0.203 of body
-   * length and the rear at 0.781, which at 16 px/m puts them 45 px apart — the 2.82 m
-   * wheelbase, to the pixel. y is one tyre radius above the ground-contact origin.
+   * Axle positions measured off the reference: the front axle sits at 0.815 of body
+   * length from the tail and the rear at 0.215, which at 16 px/m puts them 46 px
+   * apart — the 2.82 m wheelbase to within one pixel, so they are declared at the 45
+   * px the physics actually uses. y is one tyre radius above the ground-contact origin.
    */
   wheelCentres: [
     { x: 87, y: 51 },
     { x: 42, y: 51 },
   ],
+  /*
+   * Attachment points, every one measured off the reference and expressed in canvas
+   * rows: the body spans rows 33 (roof) to 53 (sill) with the beltline at 40.
+   *
+   * These are where *parts* land, so they follow the artwork exactly. The headlight in
+   * particular cannot simply sit at the front edge — the reference's nose falls away
+   * over its last two columns, so a lens at x 101 would float above the bonnet.
+   */
   attachmentPoints: {
-    frontBumper: { x: 104, y: 48 },
-    rearBumper: { x: 25, y: 48 },
+    frontBumper: { x: 99, y: 50 },
+    rearBumper: { x: 26, y: 50 },
     sideSkirt: { x: 64, y: 52 },
-    hood: { x: 92, y: 40 },
-    spoiler: { x: 27, y: 38 },
-    roof: { x: 62, y: 30 },
-    headlight: { x: 101, y: 43 },
-    taillight: { x: 27, y: 43 },
-    exhaust: { x: 22, y: 53 },
-    mirror: { x: 78, y: 36 },
+    hood: { x: 90, y: 42 },
+    spoiler: { x: 30, y: 39 },
+    roof: { x: 58, y: 33 },
+    headlight: { x: 96, y: 45 },
+    taillight: { x: 26, y: 41 },
+    exhaust: { x: 27, y: 52 },
+    mirror: { x: 77, y: 39 },
   },
-  bodyBaselineY: 52,
+  bodyBaselineY: 53,
 } as const;
 
 /**
