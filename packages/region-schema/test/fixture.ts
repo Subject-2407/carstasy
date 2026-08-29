@@ -124,11 +124,18 @@ export function validRegion(): RegionDefinition {
         connectsToPathIds: ['path_crossing_a'],
       },
       {
+        /*
+         * A crossing uses the same rectangle as a sidewalk, turned ninety degrees:
+         * narrow along the street, deep enough to reach from the pavement to the far
+         * kerb. Its band has to actually overlap the sidewalk it connects to, or an
+         * avatar would teleport onto it.
+         */
         id: 'path_crossing_a',
         kind: 'crossing',
         startM: 120,
         endM: 124,
-        centreY: 0.625,
+        centreY: -1,
+        widthM: 6,
         crossesLaneIds: ['road_main_0', 'road_main_1'],
         connectsToPathIds: ['path_main_north'],
       },

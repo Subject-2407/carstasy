@@ -18,6 +18,7 @@
  */
 
 import { GAMEPLAY_PARALLAX_FACTOR, isForeground } from './parallax.js';
+import { pathsTouch } from './pedestrian.js';
 import { laneCentreY } from './road.js';
 import type { RegionDefinition } from './definition.js';
 import type { Lane, Road } from './road.js';
@@ -366,6 +367,22 @@ function checkPaths(definition: RegionDefinition, report: Report, laneIndex: Map
     for (const other of walk.connectsToPathIds ?? []) {
       if (!pathIds.has(other)) {
         report.error('path.unknown_connection', at, `path "${walk.id}" connects to unknown path "${other}"`);
+        continue;
+      }
+      /*
+       * Connected surfaces have to meet. Two paths that declare each other but do not
+       * overlap put an avatar on the far one from a standing start, which reads as a
+       * teleport — and the usual cause is a crossing drawn too shallow to reach the
+       * pavement it serves.
+       */
+      const target = definition.pedestrianPaths.find((candidate) => candidate.id === other);
+      if (target !== undefined && !pathsTouch(walk, target)) {
+        report.warn(
+          'path.connection_not_touching',
+          at,
+          `paths "${walk.id}" and "${other}" are connected but their surfaces do not overlap`,
+          'An avatar stepping between them would jump the gap. Widen one, or join them with a third path.',
+        );
       }
     }
     for (const building of walk.servesBuildingIds ?? []) {
