@@ -77,6 +77,111 @@ export const AcousticZone = {
 export type AcousticZone = (typeof AcousticZone)[keyof typeof AcousticZone];
 
 // ---------------------------------------------------------------------------
+// Road network (SRS §9)
+// ---------------------------------------------------------------------------
+
+/**
+ * What a stretch of road is for.
+ *
+ * Roads are structured gameplay data, not paint (CLAUDE.md invariant 5): this is the
+ * road's *semantics*, and nothing may infer it from which sprite happens to be drawn
+ * over it.
+ */
+export const RoadKind = {
+  Street: 'street',
+  Boulevard: 'boulevard',
+  Highway: 'highway',
+  Ramp: 'ramp',
+  Alley: 'alley',
+  /** Inside a car park, garage or forecourt. Low limit, no through traffic. */
+  Service: 'service',
+  /** Unsurfaced. Grip comes from the road's own surface type, not from this.  */
+  Track: 'track',
+} as const;
+export type RoadKind = (typeof RoadKind)[keyof typeof RoadKind];
+export const ROAD_KINDS = values(RoadKind);
+
+/** What a pedestrian surface is (SRS §9.4). Vehicles are excluded from all of them. */
+export const PedestrianPathKind = {
+  Sidewalk: 'sidewalk',
+  /** Crosses a road. The one place vehicles and pedestrians legitimately meet. */
+  Crossing: 'crossing',
+  Plaza: 'plaza',
+  Stairs: 'stairs',
+  /** A path leading off the street into a building entrance. */
+  Entrance: 'entrance',
+} as const;
+export type PedestrianPathKind = (typeof PedestrianPathKind)[keyof typeof PedestrianPathKind];
+export const PEDESTRIAN_PATH_KINDS = values(PedestrianPathKind);
+
+/** How a lane relates to its neighbour (SRS §9.3 "connection to adjacent lanes"). */
+export const LaneLinkKind = {
+  /** A lane change: sideways, at speed, gated by the vehicle's handling rating. */
+  Adjacent: 'adjacent',
+  /** Carries on into the next lane along the route. Free. */
+  Continues: 'continues',
+  /** Meets at a junction node. Passable only through that node. */
+  Junction: 'junction',
+  /** Joins or leaves a faster road. */
+  Merge: 'merge',
+} as const;
+export type LaneLinkKind = (typeof LaneLinkKind)[keyof typeof LaneLinkKind];
+export const LANE_LINK_KINDS = values(LaneLinkKind);
+
+// ---------------------------------------------------------------------------
+// Buildings, spawns and zones
+// ---------------------------------------------------------------------------
+
+/** How much of a building the player can reach (SRS §23, §9.5). */
+export const BuildingKind = {
+  /** Scenery. No entrance, no interaction. */
+  Decorative: 'decorative',
+  /** Has an entrance leading to an interior sub-map. */
+  Enterable: 'enterable',
+  /** Enterable, and its interior carries a service: garage, shop, event venue. */
+  Special: 'special',
+} as const;
+export type BuildingKind = (typeof BuildingKind)[keyof typeof BuildingKind];
+export const BUILDING_KINDS = values(BuildingKind);
+
+export const SpawnPointKind = {
+  /** Where a player with no saved position arrives. */
+  PlayerDefault: 'player_default',
+  /** Where a player arriving from another region appears (SRS §63). */
+  TravelArrival: 'travel_arrival',
+  /** A parking space a player's vehicle can be placed in. */
+  VehicleParking: 'vehicle_parking',
+  /** A starting grid position for an event. */
+  EventStart: 'event_start',
+  /** Where a player emerges after leaving an interior. */
+  InteriorExit: 'interior_exit',
+} as const;
+export type SpawnPointKind = (typeof SpawnPointKind)[keyof typeof SpawnPointKind];
+export const SPAWN_POINT_KINDS = values(SpawnPointKind);
+
+/**
+ * What a zone overrides.
+ *
+ * Zones are how a region says "here, things are different" without any system going
+ * and guessing for itself — the same single-state discipline as `RegionState`
+ * (CLAUDE.md invariant 6).
+ */
+export const ZoneKind = {
+  /** Swaps the reverb and low-pass profile: tunnel, garage, alley (SRS §21.6). */
+  Acoustic: 'acoustic',
+  /** Overrides the driving surface: a dirt lot, a flooded underpass. */
+  Surface: 'surface',
+  /** Where an event's rules apply. */
+  Event: 'event',
+  /** Vehicles may not enter. Walking only. */
+  NoVehicles: 'no_vehicles',
+  /** Fires a trigger when a player crosses in. */
+  Trigger: 'trigger',
+} as const;
+export type ZoneKind = (typeof ZoneKind)[keyof typeof ZoneKind];
+export const ZONE_KINDS = values(ZoneKind);
+
+// ---------------------------------------------------------------------------
 // Vehicle
 // ---------------------------------------------------------------------------
 

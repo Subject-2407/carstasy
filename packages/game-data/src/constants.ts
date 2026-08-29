@@ -50,6 +50,46 @@ export const metresToPixels = (metres: number): number => metres * PIXELS_PER_ME
 export const pixelsToMetres = (pixels: number): number => pixels / PIXELS_PER_METER;
 
 // ---------------------------------------------------------------------------
+// Road network geometry (SRS §9)
+// ---------------------------------------------------------------------------
+
+/**
+ * Vertical distance between adjacent lane centrelines, in metres.
+ *
+ * In a side view a lane offset is a *depth* cue, not a real lane width — 3.5 m of
+ * asphalt would be 56 px and put each lane most of a screen apart. 1.25 m puts them
+ * 20 px apart, which is the spacing where the road still reads as receding while a
+ * car two lanes over stays legible: the sedan sprite is 24 px tall, so one lane
+ * nearer hides 4 px of the car behind it and two lanes nearer still leaves its whole
+ * greenhouse and shoulder visible.
+ *
+ * Lanes declare an `index`; their world y is this multiplied by that index and added
+ * to the road's baseline. There is no per-lane y in the data, so a lane cannot drift
+ * away from the lane next to it.
+ */
+export const LANE_SPACING_M = 1.25;
+/** The same spacing in native pixels: 20. */
+export const LANE_SPACING_PX = LANE_SPACING_M * PIXELS_PER_METER;
+
+/**
+ * Default vertical extent of a lane's occupancy band, in metres.
+ *
+ * The band a vehicle is considered to be *in*. Equal to the spacing by default, so
+ * bands meet without overlapping and a vehicle is in exactly one lane; a lane may
+ * declare its own width for a widened or narrowed stretch.
+ */
+export const DEFAULT_LANE_WIDTH_M = LANE_SPACING_M;
+
+/** Default width of a pedestrian surface, in metres. */
+export const DEFAULT_PEDESTRIAN_PATH_WIDTH_M = 1.5;
+
+/**
+ * How close a lane change must bring a vehicle to the target centreline before it
+ * counts as arrived, in metres. A tenth of the spacing.
+ */
+export const LANE_SNAP_TOLERANCE_M = LANE_SPACING_M / 10;
+
+// ---------------------------------------------------------------------------
 // Physical constants
 // ---------------------------------------------------------------------------
 
