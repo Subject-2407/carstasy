@@ -19,6 +19,7 @@ Thumbs.db
 # Generated asset artifacts — regenerate with `pnpm assets:forge` / `assets:atlas`
 assets/**/*.atlas.png
 assets/**/*.atlas.json
+assets/atlases/
 assets/.forge-cache/
 
 # Large source project files stay local unless explicitly LFS-tracked
