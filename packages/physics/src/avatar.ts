@@ -103,6 +103,16 @@ export interface AvatarEnvironment {
   seatInReach: SeatRole | null;
   /** A door close enough to use, or `null`. */
   interiorInReach: InteriorId | null;
+  /**
+   * Whether there is a way out of wherever the avatar currently is.
+   *
+   * Defaults to true, which is right for a vehicle: you can always get out of a car.
+   * An interior sets it false away from its door, so pressing use in the middle of a
+   * room does nothing — without it the prompt and the action disagree, and a player
+   * who has been told there is nothing to do here can still teleport onto the street
+   * by pressing the button anyway.
+   */
+  exitInReach?: boolean;
   /** Where the avatar is put down when leaving a vehicle or an interior, world metres. */
   disembarkM: number | null;
   disembarkY: number | null;
@@ -117,6 +127,7 @@ export const OPEN_PAVEMENT_ENVIRONMENT: Readonly<AvatarEnvironment> = Object.fre
   vehicleInReach: null,
   seatInReach: null,
   interiorInReach: null,
+  exitInReach: true,
   disembarkM: null,
   disembarkY: null,
 });
@@ -278,8 +289,12 @@ export function stepAvatar(
       state.state = PlayerState.Exiting;
       state.transitionRemainingSeconds = transitionSeconds(PlayerState.Exiting);
     } else if (state.state === PlayerState.InInterior) {
-      state.state = PlayerState.Exiting;
-      state.transitionRemainingSeconds = transitionSeconds(PlayerState.Exiting);
+      if (environment.exitInReach ?? true) {
+        state.state = PlayerState.Exiting;
+        state.transitionRemainingSeconds = transitionSeconds(PlayerState.Exiting);
+      } else {
+        telemetry.interactionRefused = true;
+      }
     } else if (environment.vehicleInReach !== null) {
       state.vehicleId = environment.vehicleInReach;
       state.seatRole = environment.seatInReach ?? SeatRole.Driver;

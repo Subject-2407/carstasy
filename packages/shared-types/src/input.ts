@@ -69,7 +69,24 @@ export interface InputFrame {
   shiftUp: boolean;
   shiftDown: boolean;
   toggleReverse: boolean;
+
+  /**
+   * Use whatever is in front of you: get in, get out, open a door.
+   *
+   * Held rather than edged, because every one of those is a thing you hold a moment.
+   */
   interact: boolean;
+
+  /**
+   * Turn the key.
+   *
+   * Its own signal rather than a second job for `interact`, which is how it started.
+   * Once `interact` also meant "get out", the two were the same button doing opposite
+   * things while driving: pressing it to restart a stalled engine put the player on the
+   * pavement instead. Two different actions sharing one signal is a bug with a delay
+   * fuse — it works right up until the second action exists.
+   */
+  startEngine: boolean;
 
   /**
    * Move one lane up the screen — away from the camera, toward a lower lane index.
@@ -98,6 +115,7 @@ export const NEUTRAL_INPUT_FRAME: Readonly<InputFrame> = Object.freeze({
   shiftDown: false,
   toggleReverse: false,
   interact: false,
+  startEngine: false,
   laneUp: false,
   laneDown: false,
 });
@@ -114,6 +132,7 @@ export const InputAction = {
   ShiftDown: 'shift_down',
   ToggleReverse: 'toggle_reverse',
   Interact: 'interact',
+  StartEngine: 'start_engine',
   LaneUp: 'lane_up',
   LaneDown: 'lane_down',
   WalkLeft: 'walk_left',

@@ -24,5 +24,6 @@ export * from './pedestrian.js';
 export * from './parallax.js';
 export * from './definition.js';
 export * from './chunks.js';
+export * from './baked.js';
 export * from './interior.js';
 export * from './validate.js';

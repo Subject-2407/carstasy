@@ -46,6 +46,15 @@ export interface ParallaxLayerView {
 export interface ParallaxRendererOptions {
   /** Texture key to use for a layer, when it is not simply the layer's `assetId`. */
   textureFor?: (layer: ParallaxLayer) => string | null;
+  /**
+   * Where a layer's origin sits vertically on screen, native pixels.
+   *
+   * Defaults to the layer's own `yOffsetPx`. A scene overrides it for the layers that
+   * hold world-space objects: those are positioned in world coordinates, and the
+   * ground plane has to land on the same screen row for all of them or a building
+   * stands beside its own pavement.
+   */
+  baseYFor?: (layer: ParallaxLayer) => number;
   /** Viewport size, native pixels. Defaults to the canonical 640 x 360. */
   viewportWidthPx?: number;
   viewportHeightPx?: number;
@@ -53,6 +62,7 @@ export interface ParallaxRendererOptions {
 
 export class ParallaxRenderer {
   private readonly views = new Map<ParallaxLayerId, ParallaxLayerView>();
+  private readonly baseY = new Map<ParallaxLayerId, number>();
   private readonly order: readonly ParallaxLayer[];
   private readonly viewportWidthPx: number;
   private readonly viewportHeightPx: number;
@@ -68,6 +78,7 @@ export class ParallaxRenderer {
 
     for (const layer of this.order) {
       const depth = layerDepth(layer);
+      this.baseY.set(layer.id, options.baseYFor?.(layer) ?? layer.yOffsetPx ?? 0);
 
       const container = scene.add.container(0, 0).setScrollFactor(0).setDepth(depth);
 
@@ -80,13 +91,19 @@ export class ParallaxRenderer {
        * drawn yet should still be drivable.
        */
       if (key !== null && scene.textures.exists(key)) {
+        const texture = scene.textures.get(key);
+        /*
+         * Sized to the source image's height rather than the viewport's. A tile sprite
+         * stretched to full height repeats its texture vertically as well, and a
+         * skyline stacked three deep up the screen is not a skyline.
+         */
+        const sourceHeight = texture.getSourceImage().height;
         tile = scene.add
-          .tileSprite(0, 0, this.viewportWidthPx, this.viewportHeightPx, key)
+          .tileSprite(0, 0, this.viewportWidthPx, sourceHeight, key)
           .setOrigin(0, 0)
           .setScrollFactor(0)
           // Behind the layer's own placed objects, but within the same layer.
           .setDepth(depth - 1);
-        if (layer.yOffsetPx !== undefined) tile.setY(layer.yOffsetPx);
       }
 
       this.views.set(layer.id, { layer, container, tile, depth });
@@ -127,6 +144,22 @@ export class ParallaxRenderer {
   }
 
   /**
+   * Depth-sort one layer's contents.
+   *
+   * A Phaser `Container` renders its children in **insertion order** and ignores their
+   * depth until it is asked to sort — which is not what a container looks like it does,
+   * and the symptom is silent: everything appears, in the wrong order, with no error.
+   * Here it put the avatar and the car underneath the road, because they were added
+   * before the first chunk streamed in.
+   *
+   * Called every frame for the gameplay layer, because depth *is* lateral position and
+   * a car changing lane changes its depth continuously.
+   */
+  sortByDepth(id: ParallaxLayerId): void {
+    this.views.get(id)?.container.sort('depth');
+  }
+
+  /**
    * Move every layer for the current camera position.
    *
    * Takes the camera's already-snapped scroll, so the only rounding in the chain is
@@ -137,8 +170,12 @@ export class ParallaxRenderer {
       const view = this.views.get(layer.id);
       if (view === undefined) continue;
       const placement = placeLayer(layer, cameraScrollXPx, cameraScrollYPx);
-      view.container.setPosition(placement.offsetX, placement.offsetY);
+      const baseY = this.baseY.get(layer.id) ?? 0;
+      view.container.setPosition(placement.offsetX, placement.offsetY + baseY);
       if (view.tile !== null) {
+        // The tile is pinned and its texture slides; the container moves and its
+        // children do not. Both take the same base row so they cannot disagree.
+        view.tile.setY(placement.offsetY + baseY);
         view.tile.tilePositionX = placement.tileOffsetX;
         view.tile.tilePositionY = placement.tileOffsetY;
       }

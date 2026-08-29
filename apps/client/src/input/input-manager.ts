@@ -261,8 +261,10 @@ export class InputManager {
       shiftUp: consumeEdges && this.wasPressed(InputAction.ShiftUp),
       shiftDown: consumeEdges && this.wasPressed(InputAction.ShiftDown),
       toggleReverse: consumeEdges && this.wasPressed(InputAction.ToggleReverse),
-      // Held rather than edge-triggered: the starter is something you hold.
+      // Held rather than edge-triggered: using something is a thing you hold a moment.
       interact: this.isActionHeld(InputAction.Interact),
+      // Likewise the starter — you hold a key until the engine catches.
+      startEngine: this.isActionHeld(InputAction.StartEngine),
       // Edge-triggered: one press moves the car one lane, however long it is held.
       laneUp: consumeEdges && this.wasPressed(InputAction.LaneUp),
       laneDown: consumeEdges && this.wasPressed(InputAction.LaneDown),
