@@ -15,7 +15,7 @@
 
 import type { VehicleModel } from '@carstasy/shared-types';
 import { getVehicleSpriteContract } from '../constants.js';
-import { computeVehicleRatings } from '../ratings.js';
+import { classForTotalRating, computeVehicleRatings } from '../ratings.js';
 
 const SEDAN_CONTRACT = getVehicleSpriteContract('sedan');
 
@@ -206,12 +206,14 @@ const sprite = {
  * the left-facing sprite is the mirrored base plus a transition animation
  * (CLAUDE.md invariant 4).
  */
+const ratings = computeVehicleRatings({ chassis, engine, transmission, tyres });
+
 export const VEHICLE_SEDAN_001: VehicleModel = Object.freeze({
   id: 'vehicle_sedan_001',
   displayName: 'Meridian 25',
   manufacturer: 'Meridian',
   category: 'sedan',
-  vehicleClass: 'C',
+  vehicleClass: classForTotalRating(ratings.total),
   driveType: 'fwd',
   chassis,
   engine,
@@ -219,7 +221,7 @@ export const VEHICLE_SEDAN_001: VehicleModel = Object.freeze({
   tyres,
   perfectShift,
   sprite,
-  ratings: computeVehicleRatings({ chassis, engine, transmission, tyres }),
+  ratings,
   seats: { driver: 1, passenger: 3 },
   priceCredits: 24000,
 });
