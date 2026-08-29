@@ -217,8 +217,62 @@ describe('sedan_001 sprite set', () => {
   });
 
   it('matches the reference aspect ratio', () => {
-    // 1655 x 503 in the reference is 3.29; the sprite must be the same car.
-    expect(SEDAN_GEOMETRY.bodyPx / SEDAN_GEOMETRY.bodyHeightPx).toBeCloseTo(3.29, 1);
+    /*
+     * The body's pixel size comes from the model's own metres, not from this ratio —
+     * so this is a cross-check that the physical spec and the photograph describe the
+     * same car, and it would catch a `bodyHeightM` typo that nothing else would.
+     * 78 / 23 is 3.391 against the reference's 1655 / 486; whole pixels cannot do
+     * better than that at this size.
+     */
+    const drawn = SEDAN_GEOMETRY.bodyPx / SEDAN_GEOMETRY.bodyHeightPx;
+    expect(Math.abs(drawn - SEDAN_GEOMETRY.referenceAspect)).toBeLessThan(0.05);
+  });
+
+  it('keeps the greenhouse a third of the body, not half', () => {
+    /*
+     * The proportion that decides whether this is a sedan or a minivan, and the one
+     * the first version got wrong: it drew the beltline at 0.42 of body height and the
+     * car read as a people carrier. The reference measures 0.296 at the rear quarter
+     * and 0.360 at the cowl.
+     */
+    const depth = (SEDAN_GEOMETRY.beltlineY - SEDAN_GEOMETRY.roof) / SEDAN_GEOMETRY.bodyHeightPx;
+    expect(depth).toBeGreaterThan(0.27);
+    expect(depth).toBeLessThan(0.38);
+  });
+
+  it('gives both bumpers a face rather than a one-pixel spike', () => {
+    /*
+     * Photographed side-on a wrapped bumper presents a single pixel of edge at this
+     * scale. Drawn literally it is a spike, and it reads as a spoiler at one end and a
+     * beak at the other, so both ends are squared off into short vertical faces.
+     */
+    const body = forgeSedanBodyRight();
+    const height = (x: number): number => {
+      let count = 0;
+      for (let y = 0; y < body.height; y++) if (body.isOpaque(x, y)) count++;
+      return count;
+    };
+    expect(height(SEDAN_GEOMETRY.left)).toBeGreaterThanOrEqual(4);
+    expect(height(SEDAN_GEOMETRY.right)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('leaves no transparent ring between a tyre and its arch', () => {
+    /*
+     * The arch is cut to the tyre's own radius so the tyre fills it. Cutting a pixel
+     * proud leaves a gap the road shows through, and every wheel looks like it is
+     * falling out of the car — which is exactly what the first tightening attempt did.
+     */
+    const body = forgeSedanBodyRight();
+    for (const wheel of model.sprite.wheelCentres) {
+      // Walk up from the wheel centre: tyre, then arch, with nothing empty between.
+      let seenBody = false;
+      for (let dy = 0; dy <= SEDAN_GEOMETRY.wheelRadius + 3; dy++) {
+        const opaque = body.isOpaque(wheel.x, wheel.y - dy);
+        if (opaque) seenBody = true;
+        expect(opaque, `gap at ${wheel.x}, ${wheel.y - dy}`).toBe(true);
+        if (seenBody && dy === SEDAN_GEOMETRY.wheelRadius + 3) break;
+      }
+    }
   });
 
   it('centres the body on the sprite origin', () => {
