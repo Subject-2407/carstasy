@@ -16,6 +16,7 @@ import { encodePng } from './png.js';
 import { buildVehicleMetadata, serializeMetadata } from './metadata.js';
 import { forgeSedanSprites } from './vehicles/sedan-001.js';
 import { forgeRoadSet } from './roads/road-set.js';
+import { forgeBuildingKit } from './buildings/building-kit.js';
 import type { PixelCanvas } from './canvas.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -30,6 +31,7 @@ const VEHICLE_GENERATORS: Record<string, () => Map<string, PixelCanvas>> = {
 /** Generators for asset sets that belong to no single entity, keyed by their root. */
 const SHARED_GENERATORS: readonly [string, () => Map<string, PixelCanvas>][] = [
   ['roads', forgeRoadSet],
+  ['buildings', forgeBuildingKit],
 ];
 
 interface WriteReport {

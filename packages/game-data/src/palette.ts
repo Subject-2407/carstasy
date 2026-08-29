@@ -153,6 +153,33 @@ export function rampColour(name: string, index: number): PaletteColour {
   return colours[clamped] as PaletteColour;
 }
 
+/**
+ * The colour *id* for a ramp step, clamped to the ramp's length.
+ *
+ * Generators draw across ramps of different lengths — `stucco` has five steps and
+ * `concrete` six — so a hardcoded `"stucco_05"` is a crash waiting for whichever style
+ * gets used first. Asking for a step by number and letting it clamp turns that into a
+ * slightly darker pixel instead.
+ */
+export function rampStepId(name: string, index: number): string {
+  const { colours } = getRamp(name);
+  const clamped = index < 0 ? 0 : index >= colours.length ? colours.length - 1 : index;
+  return `${name}_${String(clamped).padStart(2, '0')}`;
+}
+
+/**
+ * The colour id a fraction of the way along a ramp, `0` darkest to `1` lightest.
+ *
+ * How a generator says "the light one" without knowing how many steps the ramp has,
+ * which is the only way one drawing routine can serve stucco, brick and concrete
+ * alike.
+ */
+export function rampToneId(name: string, tone: number): string {
+  const { colours } = getRamp(name);
+  const clamped = tone < 0 ? 0 : tone > 1 ? 1 : tone;
+  return rampStepId(name, Math.round(clamped * (colours.length - 1)));
+}
+
 /** Look up a colour by `<ramp>_<index>` id. Throws if it does not exist. */
 export function getPaletteColour(id: string): PaletteColour {
   const colour = coloursById.get(id);
