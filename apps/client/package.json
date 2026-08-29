@@ -14,6 +14,7 @@
     "@carstasy/audio-forge": "workspace:*",
     "@carstasy/game-data": "workspace:*",
     "@carstasy/physics": "workspace:*",
+    "@carstasy/region-schema": "workspace:*",
     "@carstasy/shared-types": "workspace:*",
     "@carstasy/utilities": "workspace:*",
     "phaser": "^3.90.0"

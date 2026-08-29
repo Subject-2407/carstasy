@@ -21,6 +21,7 @@ export default defineConfig({
       '@carstasy/utilities',
       '@carstasy/game-data',
       '@carstasy/physics',
+      '@carstasy/region-schema',
     ],
   },
   server: { port: 5173, host: true },

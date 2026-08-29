@@ -35,6 +35,9 @@ importers:
       '@carstasy/physics':
         specifier: workspace:*
         version: link:../../packages/physics
+      '@carstasy/region-schema':
+        specifier: workspace:*
+        version: link:../../packages/region-schema
       '@carstasy/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
