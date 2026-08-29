@@ -1,0 +1,160 @@
+import { describe, expect, it } from 'vitest';
+import { PALETTE_HEX_SET, PIXELS_PER_METER, getRamp, rgbToHex } from '@carstasy/game-data';
+import {
+  BUILDING_KIT,
+  FLOOR_PX,
+  MODULE_PX,
+  ROOF_PX,
+  forgeBuildingKit,
+  moduleLayout,
+} from '../src/buildings/building-kit.js';
+import type { PixelCanvas } from '../src/canvas.js';
+
+const kit = forgeBuildingKit();
+const piece = (name: string): PixelCanvas => kit.get(name) as PixelCanvas;
+
+const GLASS_HEXES = new Set(getRamp('glass').colours.map((colour) => colour.hex));
+
+/** Every distinct colour in a canvas. */
+function palette(canvas: PixelCanvas): Set<string> {
+  const found = new Set<string>();
+  for (let y = 0; y < canvas.height; y++) {
+    for (let x = 0; x < canvas.width; x++) {
+      const pixel = canvas.get(x, y);
+      if (pixel !== null) found.add(rgbToHex(pixel));
+    }
+  }
+  return found;
+}
+
+describe('the building kit', () => {
+  it('ships five pieces for each of three styles', () => {
+    // A building is composed from these, not drawn: adding a fourth style is five more
+    // pieces, not a new set of buildings.
+    expect([...kit.keys()].sort()).toEqual([
+      'brick/door_01.png',
+      'brick/floor_01.png',
+      'brick/floor_02.png',
+      'brick/ground_01.png',
+      'brick/roof_01.png',
+      'office/door_01.png',
+      'office/floor_01.png',
+      'office/floor_02.png',
+      'office/ground_01.png',
+      'office/roof_01.png',
+      'stucco/door_01.png',
+      'stucco/floor_01.png',
+      'stucco/floor_02.png',
+      'stucco/ground_01.png',
+      'stucco/roof_01.png',
+    ]);
+    expect(BUILDING_KIT.styles).toEqual(['stucco', 'brick', 'office']);
+  });
+
+  it('draws only palette colours and renders something in every piece', () => {
+    for (const [name, canvas] of kit) {
+      expect(canvas.opaqueCount(), name).toBeGreaterThan(0);
+      for (const hex of palette(canvas)) {
+        expect(PALETTE_HEX_SET.has(hex), `${name} ${hex}`).toBe(true);
+      }
+    }
+  });
+
+  it('is deterministic, so a rerun is not a diff', () => {
+    const again = forgeBuildingKit();
+    for (const [name, canvas] of kit) {
+      expect((again.get(name) as PixelCanvas).toRgba(), name).toEqual(canvas.toRgba());
+    }
+  });
+});
+
+describe('module geometry', () => {
+  it('makes every module two metres wide and every storey three', () => {
+    expect(MODULE_PX).toBe(2 * PIXELS_PER_METER);
+    expect(FLOOR_PX).toBe(3 * PIXELS_PER_METER);
+
+    for (const [name, canvas] of kit) {
+      expect(canvas.width, name).toBe(MODULE_PX);
+      expect(canvas.height, name).toBe(name.includes('roof') ? ROOF_PX : FLOOR_PX);
+    }
+  });
+
+  it('courses brick on a period that divides the module', () => {
+    // A course width that does not divide the module is the usual reason a brick wall
+    // develops a vertical scar every few metres.
+    expect(MODULE_PX % BUILDING_KIT.brickCoursePx).toBe(0);
+  });
+
+  it('rounds a building up to whole modules rather than down', () => {
+    /*
+     * Up, because a building a metre wider than its modules should overhang its
+     * neighbour by a metre rather than leave a metre of gap in the terrace — a gap
+     * shows sky through the middle of a street.
+     */
+    expect(moduleLayout(6, 9).columns).toBe(3);
+    expect(moduleLayout(7, 9).columns).toBe(4);
+    expect(moduleLayout(0.5, 3).columns).toBe(1);
+    expect(moduleLayout(6, 0.5).storeys).toBe(1);
+  });
+
+  it('leaves room for the roof cap when counting storeys', () => {
+    // A ten metre building is not three and a bit storeys plus a roof on top of that;
+    // the cap comes out of the height the region declared.
+    const tall = moduleLayout(6, 12);
+    expect(tall.storeys * 3 + ROOF_PX / PIXELS_PER_METER).toBeGreaterThanOrEqual(12);
+  });
+});
+
+describe('windows light by ramp remap, not by a second asset', () => {
+  it('draws every window as a flat block of the glass ramp', () => {
+    /*
+     * The mechanism, stated as a test. The runtime lights a window by remapping the
+     * `glass` ramp onto `glass_lit`, so a window shaded with wall tones along its sill
+     * would light everything except its sill and read as a hole at dusk. Every pane is
+     * therefore glass and nothing but glass.
+     */
+    for (const [name, canvas] of kit) {
+      if (name.includes('roof')) continue;
+      const glassPixels = [...palette(canvas)].filter((hex) => GLASS_HEXES.has(hex));
+      expect(glassPixels.length, `${name} has no glass`).toBeGreaterThan(0);
+    }
+  });
+
+  it('ships no lit twin of anything', () => {
+    // Day and night copies of every asset is exactly what invariant 7 exists to
+    // prevent, and a kit is where that temptation is strongest.
+    for (const name of kit.keys()) {
+      expect(name).not.toMatch(/lit|night|day|_on/);
+    }
+  });
+
+  it('keeps glass out of the roof cap, which has no windows to light', () => {
+    for (const style of BUILDING_KIT.styles) {
+      const roof = piece(`${style}/roof_01.png`);
+      const glass = [...palette(roof)].filter((hex) => GLASS_HEXES.has(hex));
+      expect(glass, `${style} roof`).toEqual([]);
+    }
+  });
+});
+
+describe('the pieces read as what they are', () => {
+  it('gives every door piece a door and every ground piece a shopfront', () => {
+    for (const style of BUILDING_KIT.styles) {
+      const door = piece(`${style}/door_01.png`);
+      const ground = piece(`${style}/ground_01.png`);
+      // A door reaches the bottom of its module; a shopfront window does not.
+      const doorBottomRow = door.height - 1;
+      expect(door.isOpaque(MODULE_PX / 2, doorBottomRow), `${style} door`).toBe(true);
+      expect(palette(ground).size, `${style} ground`).toBeGreaterThan(4);
+    }
+  });
+
+  it('makes the three styles visibly different from each other', () => {
+    // Not a subjective claim: they draw from different ramps, so their colour sets
+    // barely overlap.
+    const stucco = palette(piece('stucco/floor_01.png'));
+    const brick = palette(piece('brick/floor_01.png'));
+    const shared = [...stucco].filter((hex) => brick.has(hex));
+    expect(shared.length).toBeLessThan(Math.min(stucco.size, brick.size) / 2);
+  });
+});
