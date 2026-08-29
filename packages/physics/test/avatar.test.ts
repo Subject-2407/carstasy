@@ -1,0 +1,372 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AVATAR_ENTER_SECONDS,
+  AVATAR_EXIT_SECONDS,
+  AVATAR_HEIGHT_M,
+  AVATAR_HEIGHT_PX,
+  AVATAR_INTERACT_SECONDS,
+  AVATAR_SPRITE_CONTRACT,
+  AVATAR_WALK_SPEED_MS,
+  FIXED_TIMESTEP_SECONDS,
+  PIXELS_PER_METER,
+  getVehicleSpriteContract,
+} from '@carstasy/game-data';
+import { Facing, NEUTRAL_INPUT_FRAME, PlayerState, SeatRole } from '@carstasy/shared-types';
+import type { InputFrame } from '@carstasy/shared-types';
+import {
+  OPEN_PAVEMENT_ENVIRONMENT,
+  createAvatarSimState,
+  hashAvatarSimState,
+  isInTransition,
+  isOnFoot,
+  isRiding,
+  stepAvatar,
+  stepAvatarSequence,
+} from '../src/avatar.js';
+import type { AvatarEnvironment, AvatarSimState } from '../src/avatar.js';
+
+const dt = FIXED_TIMESTEP_SECONDS;
+const frame = (overrides: Partial<InputFrame> = {}): InputFrame => ({
+  ...NEUTRAL_INPUT_FRAME,
+  ...overrides,
+});
+
+/** Walk for a while, returning the state and whether a footfall ever landed. */
+function walkFor(
+  ticks: number,
+  input: Partial<InputFrame>,
+  start: AvatarSimState = createAvatarSimState(),
+  environment: AvatarEnvironment = OPEN_PAVEMENT_ENVIRONMENT,
+): { state: AvatarSimState; footfalls: number } {
+  let state = start;
+  let footfalls = 0;
+  for (let tick = 0; tick < ticks; tick++) {
+    const result = stepAvatar(state, frame(input), environment, dt);
+    state = result.state;
+    if (result.telemetry.footfall) footfalls++;
+  }
+  return { state, footfalls };
+}
+
+describe('avatar scale', () => {
+  it('is 28 native pixels, scale-true against the car', () => {
+    /*
+     * The number the whole avatar art set is authored against, and it is derived, not
+     * chosen: 1.75 m at the canonical 16 px/m. The sedan's body is 23 px, so a person
+     * standing beside it clears the roof by five pixels — exactly as they do in life.
+     */
+    expect(AVATAR_HEIGHT_PX).toBe(28);
+    expect(AVATAR_HEIGHT_M * PIXELS_PER_METER).toBe(AVATAR_HEIGHT_PX);
+
+    const sedan = getVehicleSpriteContract('sedan');
+    const sedanBodyPx = Math.round(1.45 * PIXELS_PER_METER);
+    expect(AVATAR_HEIGHT_PX - sedanBodyPx).toBe(5);
+    expect(sedan.originY).toBeGreaterThan(0);
+  });
+
+  it('shares one canvas and origin with every modular part of itself', () => {
+    // The same contract idea the vehicle uses: composition needs no offsets, and a
+    // replacement part cannot land half a pixel out.
+    expect(AVATAR_SPRITE_CONTRACT.canvasWidth).toBe(32);
+    expect(AVATAR_SPRITE_CONTRACT.canvasHeight).toBe(32);
+    expect(AVATAR_SPRITE_CONTRACT.originX).toBe(AVATAR_SPRITE_CONTRACT.canvasWidth / 2);
+    // Headroom above the figure for hair and hats; one row below for a contact shadow.
+    expect(AVATAR_SPRITE_CONTRACT.originY - AVATAR_HEIGHT_PX).toBe(2);
+    expect(AVATAR_SPRITE_CONTRACT.canvasHeight - AVATAR_SPRITE_CONTRACT.originY).toBe(2);
+  });
+});
+
+describe('walking', () => {
+  it('accelerates to walking pace and holds it', () => {
+    const { state } = walkFor(60, { walk: 1 });
+    expect(state.velocityMs).toBeCloseTo(AVATAR_WALK_SPEED_MS, 6);
+    expect(state.state).toBe(PlayerState.Walking);
+    expect(state.positionM).toBeGreaterThan(0.9);
+  });
+
+  it('reaches pace in about a fifth of a second', () => {
+    // Brisk on purpose. Nobody has ever wanted a run-up to walk.
+    const { state } = walkFor(12, { walk: 1 });
+    expect(state.velocityMs).toBeCloseTo(AVATAR_WALK_SPEED_MS, 6);
+  });
+
+  it('comes to a stop and returns to idle when the key is let go', () => {
+    const walking = walkFor(60, { walk: 1 }).state;
+    const { state } = walkFor(30, {}, walking);
+    expect(state.velocityMs).toBe(0);
+    expect(state.state).toBe(PlayerState.Idle);
+  });
+
+  it('ignores a stick barely off centre', () => {
+    const { state } = walkFor(30, { walk: 0.05 });
+    expect(state.state).toBe(PlayerState.Idle);
+    expect(state.positionM).toBe(0);
+  });
+
+  it('turns on intent rather than on velocity', () => {
+    /*
+     * An avatar told to walk left while still drifting right must face left *now*.
+     * Turning on velocity leaves them facing the old way for a few frames, which reads
+     * as the character ignoring the player.
+     */
+    const walking = walkFor(60, { walk: 1 }).state;
+    expect(walking.facing).toBe(Facing.Right);
+    const turned = stepAvatar(walking, frame({ walk: -1 }), OPEN_PAVEMENT_ENVIRONMENT, dt).state;
+    expect(turned.facing).toBe(Facing.Left);
+    expect(turned.velocityMs).toBeGreaterThan(0);
+  });
+
+  it('advances the walk cycle by distance, not by time', () => {
+    /*
+     * A cycle on a timer slides its feet whenever the avatar is below full pace, and
+     * accelerating away from standing is exactly where that reads worst. Half pace has
+     * to produce half the cycle.
+     */
+    const full = walkFor(120, { walk: 1 }).footfalls;
+    const half = walkFor(120, { walk: 0.5 }).footfalls;
+    expect(full).toBeGreaterThan(0);
+    expect(half / full).toBeGreaterThan(0.4);
+    expect(half / full).toBeLessThan(0.6);
+  });
+
+  it('lands no footfall while standing still', () => {
+    expect(walkFor(60, {}).footfalls).toBe(0);
+  });
+
+  it('stays inside the surface it is standing on', () => {
+    // The pedestrian counterpart of a lane band: the surface itself is the constraint,
+    // so walking a street needs no collision geometry along it.
+    const bounded: AvatarEnvironment = {
+      ...OPEN_PAVEMENT_ENVIRONMENT,
+      surfaceMinM: -2,
+      surfaceMaxM: 5,
+    };
+    expect(walkFor(600, { walk: 1 }, createAvatarSimState(), bounded).state.positionM).toBe(5);
+    expect(walkFor(600, { walk: -1 }, createAvatarSimState(), bounded).state.positionM).toBe(-2);
+  });
+
+  it('steps between surfaces from a standstill, unlike a vehicle', () => {
+    // People can step sideways without moving forward first, so there is no
+    // forward-speed cap here — the one that stops a car crabbing.
+    const withStep: AvatarEnvironment = { ...OPEN_PAVEMENT_ENVIRONMENT, surfaceUpY: -3 };
+    let state = stepAvatar(createAvatarSimState(), frame({ laneUp: true }), withStep, dt).state;
+    expect(state.targetLateralM).toBe(-3);
+    for (let tick = 0; tick < 300; tick++) {
+      state = stepAvatar(state, frame(), withStep, dt).state;
+    }
+    expect(state.lateralM).toBe(-3);
+  });
+
+  it('does not step where there is no surface', () => {
+    const state = stepAvatar(
+      createAvatarSimState(),
+      frame({ laneDown: true }),
+      OPEN_PAVEMENT_ENVIRONMENT,
+      dt,
+    ).state;
+    expect(state.targetLateralM).toBe(0);
+  });
+});
+
+describe('the state machine', () => {
+  const nextToCar: AvatarEnvironment = {
+    ...OPEN_PAVEMENT_ENVIRONMENT,
+    vehicleInReach: 'vehicle_1',
+    seatInReach: SeatRole.Driver,
+    disembarkM: 4,
+    disembarkY: -3,
+  };
+
+  const atDoor: AvatarEnvironment = {
+    ...OPEN_PAVEMENT_ENVIRONMENT,
+    interiorInReach: 'interior_garage',
+    disembarkM: 12,
+    disembarkY: -3,
+  };
+
+  it('classifies states into on foot, riding and mid-transition', () => {
+    expect(isOnFoot(PlayerState.Idle)).toBe(true);
+    expect(isOnFoot(PlayerState.Walking)).toBe(true);
+    expect(isRiding(PlayerState.Driving)).toBe(true);
+    expect(isRiding(PlayerState.Passenger)).toBe(true);
+    expect(isInTransition(PlayerState.Entering)).toBe(true);
+    expect(isInTransition(PlayerState.Exiting)).toBe(true);
+    expect(isInTransition(PlayerState.Interacting)).toBe(true);
+    expect(isInTransition(PlayerState.Idle)).toBe(false);
+  });
+
+  it('gets into a car through the entering state, not straight into the seat', () => {
+    const entering = stepAvatar(createAvatarSimState(), frame({ interact: true }), nextToCar, dt);
+    expect(entering.state.state).toBe(PlayerState.Entering);
+    expect(entering.state.vehicleId).toBe('vehicle_1');
+    expect(entering.state.seatRole).toBe(SeatRole.Driver);
+    expect(entering.telemetry.enteredVehicle).toBe(false);
+
+    let state = entering.state;
+    let seated = false;
+    for (let tick = 0; tick < Math.ceil(AVATAR_ENTER_SECONDS / dt) + 2; tick++) {
+      const result = stepAvatar(state, frame(), nextToCar, dt);
+      state = result.state;
+      if (result.telemetry.enteredVehicle) seated = true;
+    }
+    expect(seated).toBe(true);
+    expect(state.state).toBe(PlayerState.Driving);
+  });
+
+  it('takes a passenger seat when that is what is offered', () => {
+    const asPassenger: AvatarEnvironment = { ...nextToCar, seatInReach: SeatRole.Passenger };
+    let state = stepAvatar(createAvatarSimState(), frame({ interact: true }), asPassenger, dt).state;
+    for (let tick = 0; tick < 60; tick++) state = stepAvatar(state, frame(), asPassenger, dt).state;
+    expect(state.state).toBe(PlayerState.Passenger);
+  });
+
+  it('accepts no intent at all while a transition is running', () => {
+    /*
+     * The reason these are states rather than flags on the side. A player must not be
+     * able to walk away from a door halfway through opening it and still end up
+     * inside, nor steer a car they are still climbing into.
+     */
+    let state = stepAvatar(createAvatarSimState(), frame({ interact: true }), nextToCar, dt).state;
+    const midway = stepAvatar(state, frame({ walk: 1, laneUp: true, interact: true }), nextToCar, dt);
+    expect(midway.state.state).toBe(PlayerState.Entering);
+    expect(midway.state.positionM).toBe(0);
+    expect(midway.state.velocityMs).toBe(0);
+    expect(midway.state.targetLateralM).toBe(0);
+    state = midway.state;
+  });
+
+  it('gets out where the environment puts them down, not where the car is', () => {
+    // Where you end up is a property of the door you came out of, not of the animation.
+    let state = createAvatarSimState({
+      state: PlayerState.Driving,
+      vehicleId: 'vehicle_1',
+      seatRole: SeatRole.Driver,
+      positionM: 400,
+    });
+    state = stepAvatar(state, frame({ interact: true }), nextToCar, dt).state;
+    expect(state.state).toBe(PlayerState.Exiting);
+
+    let out = false;
+    for (let tick = 0; tick < Math.ceil(AVATAR_EXIT_SECONDS / dt) + 2; tick++) {
+      const result = stepAvatar(state, frame(), nextToCar, dt);
+      state = result.state;
+      if (result.telemetry.exitedVehicle) out = true;
+    }
+    expect(out).toBe(true);
+    expect(state.state).toBe(PlayerState.Idle);
+    expect(state.vehicleId).toBeNull();
+    expect(state.seatRole).toBeNull();
+    expect(state.positionM).toBe(4);
+    expect(state.lateralM).toBe(-3);
+  });
+
+  it('goes through a door into an interior', () => {
+    let state = stepAvatar(createAvatarSimState(), frame({ interact: true }), atDoor, dt).state;
+    expect(state.state).toBe(PlayerState.Interacting);
+    expect(state.interiorId).toBe('interior_garage');
+
+    let inside = false;
+    for (let tick = 0; tick < Math.ceil(AVATAR_INTERACT_SECONDS / dt) + 2; tick++) {
+      const result = stepAvatar(state, frame(), atDoor, dt);
+      state = result.state;
+      if (result.telemetry.enteredInterior) inside = true;
+    }
+    expect(inside).toBe(true);
+    expect(state.state).toBe(PlayerState.InInterior);
+  });
+
+  it('comes back out of an interior onto a surface', () => {
+    let state = createAvatarSimState({
+      state: PlayerState.InInterior,
+      interiorId: 'interior_garage',
+    });
+    state = stepAvatar(state, frame({ interact: true }), atDoor, dt).state;
+    expect(state.state).toBe(PlayerState.Exiting);
+
+    let out = false;
+    for (let tick = 0; tick < 60; tick++) {
+      const result = stepAvatar(state, frame(), atDoor, dt);
+      state = result.state;
+      if (result.telemetry.exitedInterior) out = true;
+    }
+    expect(out).toBe(true);
+    expect(state.state).toBe(PlayerState.Idle);
+    expect(state.interiorId).toBeNull();
+    expect(state.positionM).toBe(12);
+  });
+
+  it('reports an interaction with nothing to interact with', () => {
+    const result = stepAvatar(
+      createAvatarSimState(),
+      frame({ interact: true }),
+      OPEN_PAVEMENT_ENVIRONMENT,
+      dt,
+    );
+    expect(result.telemetry.interactionRefused).toBe(true);
+    expect(result.state.state).toBe(PlayerState.Idle);
+  });
+
+  it('prefers a car to a door when both are in reach', () => {
+    // Standing between a parked car and a shop front, pressing use should get you into
+    // the car — it is the thing you were walking to, and the door is not going anywhere.
+    const both: AvatarEnvironment = { ...nextToCar, interiorInReach: 'interior_shop' };
+    const result = stepAvatar(createAvatarSimState(), frame({ interact: true }), both, dt);
+    expect(result.state.state).toBe(PlayerState.Entering);
+    expect(result.state.interiorId).toBeNull();
+  });
+
+  it('does not walk while riding', () => {
+    const riding = createAvatarSimState({
+      state: PlayerState.Driving,
+      vehicleId: 'vehicle_1',
+      seatRole: SeatRole.Driver,
+    });
+    const result = stepAvatar(riding, frame({ walk: 1 }), nextToCar, dt);
+    expect(result.state.positionM).toBe(0);
+    expect(result.state.velocityMs).toBe(0);
+    expect(result.state.state).toBe(PlayerState.Driving);
+  });
+});
+
+describe('determinism', () => {
+  it('replays an identical input stream to an identical state', () => {
+    const nextToCar: AvatarEnvironment = {
+      ...OPEN_PAVEMENT_ENVIRONMENT,
+      surfaceMinM: -50,
+      surfaceMaxM: 50,
+      surfaceUpY: -3,
+      vehicleInReach: 'vehicle_1',
+      seatInReach: SeatRole.Driver,
+      disembarkM: 4,
+      disembarkY: -3,
+    };
+
+    const inputs: InputFrame[] = [];
+    for (let tick = 0; tick < 240; tick++) {
+      inputs.push(
+        frame({
+          tick,
+          seq: tick,
+          walk: tick < 60 ? 1 : tick < 90 ? -0.4 : 0,
+          laneUp: tick === 100,
+          interact: tick === 150 || tick === 200,
+        }),
+      );
+    }
+
+    const run = (): string =>
+      hashAvatarSimState(stepAvatarSequence(createAvatarSimState(), inputs, nextToCar, dt));
+
+    expect(run()).toBe(run());
+  });
+
+  it('hashes the transition timer, so a half-open door replays as one', () => {
+    const atDoor: AvatarEnvironment = {
+      ...OPEN_PAVEMENT_ENVIRONMENT,
+      interiorInReach: 'interior_garage',
+    };
+    const opening = stepAvatar(createAvatarSimState(), frame({ interact: true }), atDoor, dt).state;
+    const halfway = stepAvatar(opening, frame(), atDoor, dt).state;
+    expect(hashAvatarSimState(opening)).not.toBe(hashAvatarSimState(halfway));
+  });
+});

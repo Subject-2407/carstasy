@@ -20,3 +20,4 @@ export * from './perfect-shift.js';
 export * from './state.js';
 export * from './step.js';
 export * from './collision.js';
+export * from './avatar.js';

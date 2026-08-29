@@ -90,6 +90,70 @@ export const DEFAULT_PEDESTRIAN_PATH_WIDTH_M = 1.5;
 export const LANE_SNAP_TOLERANCE_M = LANE_SPACING_M / 10;
 
 // ---------------------------------------------------------------------------
+// Avatar (SRS §10, §22)
+// ---------------------------------------------------------------------------
+
+/** Avatar height in metres. An ordinary adult. */
+export const AVATAR_HEIGHT_M = 1.75;
+
+/**
+ * Avatar height in native pixels: 28.
+ *
+ * Scale-true rather than stylised — 1.75 m at the canonical 16 px/m — and that is the
+ * point. The sedan's body is 23 px tall, so an avatar standing beside it clears the
+ * roof by five pixels, exactly as a person does. A rounder 24 px would make everyone
+ * exactly roof height, which reads as a world of very short people or very large cars.
+ */
+export const AVATAR_HEIGHT_PX = AVATAR_HEIGHT_M * PIXELS_PER_METER;
+
+/**
+ * Shared canvas and origin for the avatar and every modular part of it.
+ *
+ * The same contract idea as `VEHICLE_SPRITE_CONTRACTS`: base body, hair, top, bottom,
+ * shoes and held items all draw on one canvas at one origin, so composition needs no
+ * offsets and a replacement part cannot land half a pixel out. The origin is the feet
+ * contact line. Three rows of headroom above the figure carry tall hair and hats; one
+ * row below carries a contact shadow.
+ */
+export const AVATAR_SPRITE_CONTRACT = Object.freeze({
+  canvasWidth: 32,
+  canvasHeight: 32,
+  originX: 16,
+  originY: 30,
+  heightPx: AVATAR_HEIGHT_PX,
+});
+
+/** Walking pace, m/s. An unhurried adult. */
+export const AVATAR_WALK_SPEED_MS = 1.5;
+/**
+ * How hard an avatar accelerates to walking pace, m/s^2.
+ *
+ * Brisk on purpose: reaching pace in about a fifth of a second makes walking feel
+ * responsive rather than sluggish, and nobody has ever wanted a run-up to walk.
+ */
+export const AVATAR_ACCELERATION_MS2 = 8;
+/** Sideways pace when stepping between pedestrian surfaces, m/s. */
+export const AVATAR_LATERAL_SPEED_MS = 1;
+/** Metres per stride. Drives the walk cycle, which advances by distance, not time. */
+export const AVATAR_STRIDE_M = 0.75;
+
+/** Seconds the enter-vehicle animation takes (SRS §22.2). */
+export const AVATAR_ENTER_SECONDS = 0.6;
+/** Seconds the exit-vehicle animation takes. */
+export const AVATAR_EXIT_SECONDS = 0.6;
+/** Seconds a generic interaction takes: a door, a switch, a shop counter. */
+export const AVATAR_INTERACT_SECONDS = 0.35;
+
+/**
+ * How close an avatar must be to a vehicle to get in, metres.
+ *
+ * Measured to the vehicle's origin, which is its ground-contact centre, so this has
+ * to cover half a car plus arm's reach: 3 m puts the prompt up alongside a sedan
+ * rather than only at its exact middle.
+ */
+export const AVATAR_VEHICLE_REACH_M = 3;
+
+// ---------------------------------------------------------------------------
 // Physical constants
 // ---------------------------------------------------------------------------
 
