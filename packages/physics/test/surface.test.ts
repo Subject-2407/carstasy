@@ -7,6 +7,7 @@ import {
   resolveGrip,
   tractionLimitN,
 } from '../src/surface.js';
+import { SINGLE_LANE_ENVIRONMENT } from '../src/lane.js';
 
 const tyres = VEHICLE_SEDAN_001.tyres;
 const on = (surface: SurfaceType, gripMultiplier = 1) =>
@@ -66,11 +67,12 @@ describe('resolveGrip', () => {
 });
 
 describe('DRY_ASPHALT_ENVIRONMENT', () => {
-  it('is a flat, dry, unmodified test strip', () => {
+  it('is a flat, dry, single-lane test strip', () => {
     expect(DRY_ASPHALT_ENVIRONMENT).toEqual({
       surface: 'asphalt',
       gripMultiplier: 1,
       slopeRatio: 0,
+      lane: SINGLE_LANE_ENVIRONMENT,
     });
   });
 
