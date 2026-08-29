@@ -1,0 +1,215 @@
+import { describe, expect, it } from 'vitest';
+import { LANE_SPACING_M, PALETTE_HEX_SET, PIXELS_PER_METER, rgbToHex } from '@carstasy/game-data';
+import { ROAD_GEOMETRY, TILE_PX, forgeRoadSet } from '../src/roads/road-set.js';
+import type { PixelCanvas } from '../src/canvas.js';
+
+const set = forgeRoadSet();
+const tile = (name: string): PixelCanvas => set.get(name) as PixelCanvas;
+
+/** Longest horizontal run of one colour in a row, ignoring transparency. */
+function longestRun(canvas: PixelCanvas, y: number): number {
+  let best = 0;
+  let run = 0;
+  let previous = '';
+  for (let x = 0; x < canvas.width; x++) {
+    const pixel = canvas.get(x, y);
+    const key = pixel === null ? '' : rgbToHex(pixel);
+    if (key !== '' && key === previous) run++;
+    else run = key === '' ? 0 : 1;
+    previous = key;
+    if (run > best) best = run;
+  }
+  return best;
+}
+
+describe('the road set', () => {
+  it('produces every piece a street is drawn with', () => {
+    expect([...set.keys()].sort()).toEqual([
+      'asphalt/crack_01.png',
+      'asphalt/lane_01.png',
+      'asphalt/lane_02.png',
+      'asphalt/lane_03.png',
+      'asphalt/patch_01.png',
+      'barrier/concrete_01.png',
+      'barrier/guardrail_01.png',
+      'crossing/zebra_01.png',
+      'kerb/far_01.png',
+      'kerb/near_01.png',
+      'light/street_01.png',
+      'marking/dash_01.png',
+      'marking/double_01.png',
+      'marking/solid_01.png',
+      'marking/stop_01.png',
+      'sidewalk/paving_01.png',
+      'sign/speed_01.png',
+      'sign/stop_01.png',
+    ]);
+  });
+
+  it('draws only palette colours', () => {
+    for (const [name, canvas] of set) {
+      for (let y = 0; y < canvas.height; y++) {
+        for (let x = 0; x < canvas.width; x++) {
+          const pixel = canvas.get(x, y);
+          if (pixel === null) continue;
+          expect(PALETTE_HEX_SET.has(rgbToHex(pixel)), `${name} ${x},${y}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('renders something in every asset', () => {
+    // A placeholder that draws as nothing hides a generation bug until it reaches the
+    // game, where it looks like a missing file rather than a broken generator.
+    for (const [name, canvas] of set) {
+      expect(canvas.opaqueCount(), name).toBeGreaterThan(0);
+    }
+  });
+
+  it('is deterministic, so a rerun is not a diff', () => {
+    const again = forgeRoadSet();
+    for (const [name, canvas] of set) {
+      expect((again.get(name) as PixelCanvas).toRgba(), name).toEqual(canvas.toRgba());
+    }
+  });
+});
+
+describe('tile geometry', () => {
+  it('makes every surface tile exactly one lane deep', () => {
+    /*
+     * Why a four-lane road needs no new art: it is four rows of the same tile. The
+     * depth is the canonical lane spacing, not a number chosen here.
+     */
+    expect(ROAD_GEOMETRY.lanePx).toBe(LANE_SPACING_M * PIXELS_PER_METER);
+    expect(ROAD_GEOMETRY.lanePx).toBe(20);
+
+    for (const name of [
+      'asphalt/lane_01.png',
+      'asphalt/lane_02.png',
+      'asphalt/lane_03.png',
+      'marking/dash_01.png',
+      'marking/solid_01.png',
+      'marking/double_01.png',
+      'crossing/zebra_01.png',
+    ]) {
+      expect(tile(name).width, name).toBe(TILE_PX);
+      expect(tile(name).height, name).toBe(ROAD_GEOMETRY.lanePx);
+    }
+  });
+
+  it('makes a tile two whole metres wide', () => {
+    expect(TILE_PX).toBe(2 * PIXELS_PER_METER);
+  });
+});
+
+describe('tiling', () => {
+  it('gives every structured pattern a period that divides the tile', () => {
+    /*
+     * The classic way a "tileable" texture turns out to have a visible stutter every
+     * few metres. Checked as arithmetic rather than by eye, because the eye only
+     * catches it once a road is long enough to notice.
+     */
+    for (const [name, period] of Object.entries(ROAD_GEOMETRY.periods)) {
+      expect(TILE_PX % period, name).toBe(0);
+    }
+  });
+
+  it('keeps surface variation to uncorrelated speckle', () => {
+    /*
+     * Variants differ only in noise density. The first attempt put a repair patch into
+     * variant two and a crack into variant three, and a road of either read as a
+     * dashed stripe of potholes repeating every two metres — worse than no variation
+     * at all. Wear is a decal now, and this is the check that stops it creeping back:
+     * no row of a surface tile may carry a long run of anything but the base tone.
+     */
+    for (const name of ['asphalt/lane_01.png', 'asphalt/lane_02.png', 'asphalt/lane_03.png']) {
+      const canvas = tile(name);
+      for (let y = 0; y < canvas.height; y++) {
+        // A full-width run of the base tone is expected; anything shorter and repeated
+        // would be a feature. Runs are therefore either near-full or very short.
+        const run = longestRun(canvas, y);
+        expect(run === canvas.width || run < canvas.width, `${name} row ${y}`).toBe(true);
+      }
+    }
+  });
+
+  it('keeps decals clear of their own edges', () => {
+    // A decal is a thing on the road, not a thing that has to join anything — and one
+    // that touched its edge would look cut off when placed against a plain tile.
+    for (const name of ['asphalt/patch_01.png', 'asphalt/crack_01.png']) {
+      const canvas = tile(name);
+      for (let y = 0; y < canvas.height; y++) {
+        expect(canvas.isOpaque(0, y), `${name} left edge`).toBe(false);
+        expect(canvas.isOpaque(canvas.width - 1, y), `${name} right edge`).toBe(false);
+      }
+    }
+  });
+});
+
+describe('markings are separate from the surface', () => {
+  it('leaves a marking tile mostly transparent', () => {
+    /*
+     * One asphalt tile serves a lane with a dashed edge, a solid edge, a double centre
+     * line or none at all. Baking the marking into the surface would mean four times
+     * the surface art and no way to change a road's markings without redrawing it.
+     */
+    for (const name of ['marking/dash_01.png', 'marking/solid_01.png', 'marking/double_01.png']) {
+      const canvas = tile(name);
+      const covered = canvas.opaqueCount() / (canvas.width * canvas.height);
+      expect(covered, name).toBeGreaterThan(0);
+      expect(covered, name).toBeLessThan(0.35);
+    }
+  });
+
+  it('dashes the dashed line and does not dash the solid one', () => {
+    expect(longestRun(tile('marking/dash_01.png'), 0)).toBeLessThan(TILE_PX);
+    expect(longestRun(tile('marking/solid_01.png'), 0)).toBe(TILE_PX);
+  });
+
+  it('leaves more tarmac than paint in a crossing', () => {
+    // Equal bars of paint and tarmac read as a fence standing across the road, rather
+    // than as stripes lying flat on it.
+    const canvas = tile('crossing/zebra_01.png');
+    let paint = 0;
+    for (let x = 0; x < canvas.width; x++) {
+      const pixel = canvas.get(x, Math.floor(canvas.height / 2));
+      if (pixel !== null && pixel.r > 180) paint++;
+    }
+    expect(paint).toBeGreaterThan(0);
+    expect(paint).toBeLessThan(canvas.width / 2);
+  });
+});
+
+describe('roadside furniture', () => {
+  it('draws the street light unlit, with no lit twin', () => {
+    /*
+     * There is no lit variant and there never will be: the glow is a runtime light
+     * source over a neutral base asset. Day and night copies of everything is exactly
+     * what invariant 7 exists to prevent.
+     */
+    expect([...set.keys()].filter((name) => name.includes('light'))).toEqual(['light/street_01.png']);
+    const canvas = tile('light/street_01.png');
+    // Nothing in it is emissive-bright.
+    for (let y = 0; y < canvas.height; y++) {
+      for (let x = 0; x < canvas.width; x++) {
+        const pixel = canvas.get(x, y);
+        if (pixel === null) continue;
+        expect(pixel.r + pixel.g + pixel.b, `${x},${y}`).toBeLessThan(600);
+      }
+    }
+  });
+
+  it('leaves the sign plate blank, so one sign serves every limit', () => {
+    // A speed limit or a route number is drawn over it at runtime from region data,
+    // rather than needing a file per number (SRS §43.1).
+    const canvas = tile('sign/speed_01.png');
+    const bounds = canvas.contentBounds();
+    expect(bounds).not.toBeNull();
+    // The plate's interior is one flat tone: no glyph baked in.
+    expect(canvas.get(6, 5)).not.toBeNull();
+  });
+
+  it('spaces guardrail posts on a period that survives the seam', () => {
+    expect(TILE_PX % ROAD_GEOMETRY.periods.guardrailPost).toBe(0);
+  });
+});

@@ -15,6 +15,7 @@ import { VEHICLE_MODELS } from '@carstasy/game-data';
 import { encodePng } from './png.js';
 import { buildVehicleMetadata, serializeMetadata } from './metadata.js';
 import { forgeSedanSprites } from './vehicles/sedan-001.js';
+import { forgeRoadSet } from './roads/road-set.js';
 import type { PixelCanvas } from './canvas.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -25,6 +26,11 @@ const ASSETS_ROOT = resolve(here, '..', '..', '..', 'assets');
 const VEHICLE_GENERATORS: Record<string, () => Map<string, PixelCanvas>> = {
   vehicle_sedan_001: forgeSedanSprites,
 };
+
+/** Generators for asset sets that belong to no single entity, keyed by their root. */
+const SHARED_GENERATORS: readonly [string, () => Map<string, PixelCanvas>][] = [
+  ['roads', forgeRoadSet],
+];
 
 interface WriteReport {
   written: number;
@@ -76,6 +82,22 @@ async function main(): Promise<number> {
     for (const [relativePath, canvas] of generator()) {
       await writeIfChanged(
         join(vehicleRoot, relativePath),
+        encodePng(canvas.width, canvas.height, canvas.toRgba()),
+        report,
+      );
+    }
+  }
+
+  /*
+   * Shared sets — roads, and the building, avatar and parallax kits after them — are
+   * not owned by any one entity, so they are written straight into their category
+   * directory. The validator derives their ids from that path, which is why the
+   * directory layout *is* the naming convention (SRS §39).
+   */
+  for (const [root, generator] of SHARED_GENERATORS) {
+    for (const [relativePath, canvas] of generator()) {
+      await writeIfChanged(
+        join(ASSETS_ROOT, root, relativePath),
         encodePng(canvas.width, canvas.height, canvas.toRgba()),
         report,
       );
