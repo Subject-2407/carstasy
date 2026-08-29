@@ -1,0 +1,40 @@
+{
+  "acousticZone": "garage",
+  "ambientScale": 0.55,
+  "assetId": "building_brick_ground_01",
+  "buildingId": "building_losangeles_garage_001",
+  "depthM": 5,
+  "displayName": "Meridian Garage",
+  "doors": [
+    {
+      "exitsToSpawnPointId": "spawn_losangeles_garage_exit",
+      "facing": -1,
+      "id": "door_garage_street",
+      "standY": 0,
+      "xM": 3
+    }
+  ],
+  "endM": 22,
+  "fixtures": [
+    {
+      "id": "fixture_garage_storage",
+      "promptRadiusM": 2,
+      "service": "garage_storage",
+      "standY": 0,
+      "xM": 9
+    },
+    {
+      "id": "fixture_garage_bench",
+      "promptRadiusM": 2,
+      "service": "garage_upgrade",
+      "standY": 0,
+      "xM": 16
+    }
+  ],
+  "floorY": 0,
+  "heightM": 6,
+  "id": "interior_losangeles_garage_001",
+  "regionId": "losangeles",
+  "schemaVersion": 1,
+  "startM": 0
+}

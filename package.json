@@ -16,7 +16,8 @@
     "gate": "bash scripts/gate.sh",
     "assets:forge": "turbo run forge --filter=@carstasy/asset-forge --filter=@carstasy/audio-forge",
     "assets:validate": "turbo run validate --filter=@carstasy/asset-validator",
-    "assets:atlas": "turbo run atlas --filter=@carstasy/sprite-atlas-builder"
+    "assets:atlas": "turbo run atlas --filter=@carstasy/sprite-atlas-builder",
+    "regions:build": "turbo run build:regions --filter=@carstasy/region-builder"
   },
   "devDependencies": {
     "turbo": "^2.3.3",
