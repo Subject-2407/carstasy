@@ -131,6 +131,21 @@ importers:
         specifier: workspace:*
         version: link:../../packages/utilities
 
+  tools/region-builder:
+    dependencies:
+      '@carstasy/game-data':
+        specifier: workspace:*
+        version: link:../../packages/game-data
+      '@carstasy/region-schema':
+        specifier: workspace:*
+        version: link:../../packages/region-schema
+      '@carstasy/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
+      '@carstasy/utilities':
+        specifier: workspace:*
+        version: link:../../packages/utilities
+
 packages:
 
   '@esbuild/aix-ppc64@0.21.5':

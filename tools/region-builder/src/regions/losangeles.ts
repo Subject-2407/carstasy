@@ -1,0 +1,479 @@
+/**
+ * The Los Angeles prototype corridor — region *source* data.
+ *
+ * A kilometre of boulevard with pavements, crossings, a terrace of buildings, a garage
+ * and a shop you can walk into, somewhere to park and somewhere to arrive. Enough to
+ * walk down a street, go inside, get in a car and drive away, which is the Phase 2 exit
+ * criterion; **not** the real Los Angeles, which P7 imports from OSM and lays out
+ * properly. This is here so the pipeline has something true to bake and the engine has
+ * a street to prove itself on.
+ *
+ * Source lives in the builder rather than in `@carstasy/game-data` for a concrete
+ * reason: `region-schema` depends on `game-data` for the canonical constants, so a
+ * region living in `game-data` would close a dependency cycle. It also belongs here in
+ * spirit — the client and server load a *baked* region, never this file.
+ *
+ * Coordinates: x runs along the street in metres. y is depth, down-positive toward the
+ * camera, so the far pavement is negative and the near one positive. Buildings stand on
+ * the far side only; the near side is pavement and foreground props, because a building
+ * in front of the road would hide the game.
+ */
+
+import { LANE_SPACING_M } from '@carstasy/game-data';
+import type { LightingProfileEntry, Region, TimeState } from '@carstasy/shared-types';
+import { TIME_STATES } from '@carstasy/shared-types';
+import type { InteriorDefinition, RegionDefinition } from '@carstasy/region-schema';
+
+/** How long the corridor runs, metres. Eight streaming chunks. */
+const WIDTH_M = 1024;
+
+/** Depth of the far pavement, where every building stands. */
+const FAR_WALK_Y = -3;
+/** Depth of the near pavement, between the road and the camera. */
+const NEAR_WALK_Y = 6;
+/** Ground line the buildings stand on, one metre behind the far pavement. */
+const FACADE_Y = -4.5;
+
+/**
+ * Lighting through the day, tuned to the sunset reference.
+ *
+ * Applied at runtime over neutral assets, never baked into them (invariant 7). The
+ * warm end of the day is where Los Angeles is most itself, so dusk gets the strongest
+ * colour and the shortest transition either side of it.
+ */
+const LIGHTING: Readonly<Record<TimeState, LightingProfileEntry>> = {
+  dawn: {
+    ambientColour: '#7a6a8a',
+    ambientIntensity: 0.45,
+    worldLightColour: '#d1704f',
+    worldLightIntensity: 0.35,
+    artificialLightsOn: true,
+  },
+  morning: {
+    ambientColour: '#b8c4d6',
+    ambientIntensity: 0.8,
+    worldLightColour: '#ffe9c4',
+    worldLightIntensity: 0.85,
+    artificialLightsOn: false,
+  },
+  noon: {
+    ambientColour: '#d6e2f0',
+    ambientIntensity: 1,
+    worldLightColour: '#fff6e2',
+    worldLightIntensity: 1,
+    artificialLightsOn: false,
+  },
+  afternoon: {
+    ambientColour: '#ddd6c8',
+    ambientIntensity: 0.92,
+    worldLightColour: '#ffeec6',
+    worldLightIntensity: 0.9,
+    artificialLightsOn: false,
+  },
+  sunset: {
+    ambientColour: '#c4906a',
+    ambientIntensity: 0.7,
+    worldLightColour: '#ec9a58',
+    worldLightIntensity: 0.75,
+    artificialLightsOn: true,
+  },
+  evening: {
+    ambientColour: '#7a3a55',
+    ambientIntensity: 0.4,
+    worldLightColour: '#a85055',
+    worldLightIntensity: 0.3,
+    artificialLightsOn: true,
+  },
+  night: {
+    ambientColour: '#2c3a52',
+    ambientIntensity: 0.22,
+    worldLightColour: '#4a5a7a',
+    worldLightIntensity: 0.12,
+    artificialLightsOn: true,
+  },
+  midnight: {
+    ambientColour: '#1e2838',
+    ambientIntensity: 0.16,
+    worldLightColour: '#38455e',
+    worldLightIntensity: 0.08,
+    artificialLightsOn: true,
+  },
+};
+
+const REGION: Region = {
+  id: 'losangeles',
+  name: 'Los Angeles',
+  country: 'US',
+  timezone: 'America/Los_Angeles',
+  latitude: 34.0522,
+  longitude: -118.2437,
+  widthM: WIDTH_M,
+  defaultSpawnM: 120,
+  audioProfile: {
+    ambienceByTimeState: Object.fromEntries(
+      TIME_STATES.map((state) => [state, `sfx_env_losangeles_ambience_${state}`]),
+    ) as Readonly<Record<TimeState, string>>,
+    musicTrackIds: [],
+    defaultAcousticZone: 'open_street',
+  },
+  lightingProfile: LIGHTING,
+  weatherConfig: {
+    latitude: 34.0522,
+    longitude: -118.2437,
+    // A quarter of an hour: weather does not change faster than that and a shorter
+    // poll would just be load on the provider.
+    pollIntervalSeconds: 900,
+    transitionSeconds: 45,
+  },
+};
+
+/** Terrace along the far pavement: style, x, width, height and what it is. */
+interface Frontage {
+  id: string;
+  style: 'stucco' | 'brick' | 'office';
+  xM: number;
+  widthM: number;
+  heightM: number;
+  service?: string;
+  interiorId?: string;
+}
+
+/**
+ * The frontages, laid out so the street has rhythm rather than a uniform wall.
+ *
+ * Gaps between some of them are deliberate: a continuous terrace for a kilometre reads
+ * as a corridor, and Los Angeles is not a corridor. The two enterable buildings sit
+ * either side of the default spawn, so the first thing a player can do is walk into one.
+ */
+const FRONTAGES: readonly Frontage[] = [
+  { id: 'building_losangeles_shop_001', style: 'stucco', xM: 40, widthM: 16, heightM: 7 },
+  {
+    id: 'building_losangeles_garage_001',
+    style: 'brick',
+    xM: 74,
+    widthM: 24,
+    heightM: 8,
+    service: 'garage',
+    interiorId: 'interior_losangeles_garage_001',
+  },
+  { id: 'building_losangeles_block_001', style: 'stucco', xM: 108, widthM: 20, heightM: 10 },
+  {
+    id: 'building_losangeles_store_001',
+    style: 'brick',
+    xM: 140,
+    widthM: 18,
+    heightM: 9,
+    interiorId: 'interior_losangeles_store_001',
+  },
+  { id: 'building_losangeles_tower_001', style: 'office', xM: 190, widthM: 32, heightM: 26 },
+  { id: 'building_losangeles_block_002', style: 'stucco', xM: 240, widthM: 24, heightM: 7 },
+  { id: 'building_losangeles_block_003', style: 'brick', xM: 300, widthM: 28, heightM: 13 },
+  { id: 'building_losangeles_tower_002', style: 'office', xM: 360, widthM: 36, heightM: 32 },
+  { id: 'building_losangeles_block_004', style: 'stucco', xM: 430, widthM: 22, heightM: 7 },
+  { id: 'building_losangeles_block_005', style: 'brick', xM: 470, widthM: 26, heightM: 10 },
+  { id: 'building_losangeles_tower_003', style: 'office', xM: 540, widthM: 30, heightM: 29 },
+  { id: 'building_losangeles_block_006', style: 'stucco', xM: 620, widthM: 24, heightM: 7 },
+  { id: 'building_losangeles_block_007', style: 'brick', xM: 700, widthM: 30, heightM: 16 },
+  { id: 'building_losangeles_block_008', style: 'stucco', xM: 790, widthM: 26, heightM: 7 },
+  { id: 'building_losangeles_tower_004', style: 'office', xM: 860, widthM: 34, heightM: 23 },
+  { id: 'building_losangeles_block_009', style: 'stucco', xM: 940, widthM: 28, heightM: 10 },
+];
+
+function buildingFrom(frontage: Frontage): RegionDefinition['buildings'][number] {
+  const kind =
+    frontage.service !== undefined
+      ? ('special' as const)
+      : frontage.interiorId !== undefined
+        ? ('enterable' as const)
+        : ('decorative' as const);
+
+  const base = {
+    id: frontage.id,
+    kind,
+    xM: frontage.xM,
+    widthM: frontage.widthM,
+    heightM: frontage.heightM,
+    groundY: FACADE_Y,
+    assetId: `building_${frontage.style}_ground_01`,
+    parallaxLayerId: 'buildings_main',
+  };
+
+  if (frontage.interiorId === undefined) return base;
+
+  return {
+    ...base,
+    ...(frontage.service === undefined ? {} : { service: frontage.service }),
+    entrance: {
+      // The door sits at the middle of the frontage, on the far pavement.
+      xM: frontage.xM + frontage.widthM / 2,
+      standY: FAR_WALK_Y,
+      promptRadiusM: 2,
+      interiorId: frontage.interiorId,
+    },
+  };
+}
+
+/** Where the two zebra crossings are, metres. */
+const CROSSINGS: readonly number[] = [128, 512];
+
+/** The prototype corridor. */
+export function losAngelesRegion(): RegionDefinition {
+  const laneIds = ['road_losangeles_main_0', 'road_losangeles_main_1', 'road_losangeles_main_2', 'road_losangeles_main_3'];
+
+  return {
+    schemaVersion: 1,
+    region: REGION,
+    /*
+     * The six-layer structure from the design specification. The gameplay layer at exactly 1.0 is the
+     * anchor every other factor is defined against; `buildings_mid` and `buildings_main`
+     * carry placed objects rather than tiled artwork, which is why they declare no asset.
+     */
+    parallaxLayers: [
+      { id: 'sky', depth: 0, factor: 0 },
+      {
+        id: 'skyline_far',
+        depth: 1,
+        factor: 0.1,
+        assetId: 'env_losangeles_skyline_far_01',
+        tile: true,
+        yOffsetPx: 60,
+      },
+      {
+        id: 'buildings_mid',
+        depth: 2,
+        factor: 0.3,
+        assetId: 'env_losangeles_skyline_mid_01',
+        tile: true,
+        yOffsetPx: 150,
+      },
+      { id: 'buildings_main', depth: 3, factor: 0.7 },
+      { id: 'gameplay', depth: 4, factor: 1 },
+      { id: 'foreground', depth: 5, factor: 1.15 },
+    ],
+
+    roads: [
+      {
+        id: 'road_losangeles_main',
+        name: 'Sunset Boulevard',
+        kind: 'boulevard',
+        startM: 0,
+        endM: WIDTH_M,
+        baselineY: 0,
+        surface: 'asphalt',
+        speedLimitKph: 55,
+        /*
+         * Four lanes: the two far ones run left, the two near ones run right. Lane
+         * changes within a carriageway are free; crossing the centre line into
+         * oncoming traffic asks for a handling rating, because threading it is a real
+         * decision rather than a drift.
+         */
+        lanes: [
+          {
+            id: laneIds[0] as string,
+            index: 0,
+            direction: -1,
+            links: [{ to: laneIds[1] as string, kind: 'adjacent' }],
+          },
+          {
+            id: laneIds[1] as string,
+            index: 1,
+            direction: -1,
+            links: [
+              { to: laneIds[0] as string, kind: 'adjacent' },
+              { to: laneIds[2] as string, kind: 'adjacent', minHandling: 35 },
+            ],
+          },
+          {
+            id: laneIds[2] as string,
+            index: 2,
+            direction: 1,
+            links: [
+              { to: laneIds[1] as string, kind: 'adjacent', minHandling: 35 },
+              { to: laneIds[3] as string, kind: 'adjacent' },
+            ],
+          },
+          {
+            id: laneIds[3] as string,
+            index: 3,
+            direction: 1,
+            links: [{ to: laneIds[2] as string, kind: 'adjacent' }],
+          },
+        ],
+      },
+    ],
+
+    nodes: [],
+
+    pedestrianPaths: [
+      {
+        id: 'path_losangeles_far',
+        kind: 'sidewalk',
+        startM: 0,
+        endM: WIDTH_M,
+        centreY: FAR_WALK_Y,
+        widthM: 2,
+        servesBuildingIds: FRONTAGES.filter((f) => f.interiorId !== undefined).map((f) => f.id),
+        connectsToPathIds: CROSSINGS.map((_, index) => `path_losangeles_crossing_${index + 1}`),
+      },
+      {
+        id: 'path_losangeles_near',
+        kind: 'sidewalk',
+        startM: 0,
+        endM: WIDTH_M,
+        centreY: NEAR_WALK_Y,
+        widthM: 2,
+        connectsToPathIds: CROSSINGS.map((_, index) => `path_losangeles_crossing_${index + 1}`),
+      },
+      ...CROSSINGS.map((xM, index) => ({
+        id: `path_losangeles_crossing_${index + 1}`,
+        kind: 'crossing' as const,
+        startM: xM - 2,
+        endM: xM + 2,
+        // Deep enough to reach both pavements, or an avatar would jump the gap.
+        centreY: (FAR_WALK_Y + NEAR_WALK_Y) / 2,
+        widthM: NEAR_WALK_Y - FAR_WALK_Y + 3,
+        crossesLaneIds: laneIds,
+        connectsToPathIds: ['path_losangeles_far', 'path_losangeles_near'],
+      })),
+    ],
+
+    buildings: FRONTAGES.map(buildingFrom),
+
+    spawnPoints: [
+      { id: 'spawn_losangeles_default', kind: 'player_default', xM: 120, yM: FAR_WALK_Y, facing: 1 },
+      { id: 'spawn_losangeles_arrival', kind: 'travel_arrival', xM: 126, yM: FAR_WALK_Y, facing: 1 },
+      {
+        id: 'spawn_losangeles_park_01',
+        kind: 'vehicle_parking',
+        xM: 132,
+        laneId: laneIds[3] as string,
+        facing: 1,
+      },
+      {
+        id: 'spawn_losangeles_park_02',
+        kind: 'vehicle_parking',
+        xM: 480,
+        laneId: laneIds[3] as string,
+        facing: 1,
+      },
+      {
+        id: 'spawn_losangeles_garage_exit',
+        kind: 'interior_exit',
+        xM: 86,
+        yM: FAR_WALK_Y,
+        facing: 1,
+        fromInteriorId: 'interior_losangeles_garage_001',
+      },
+      {
+        id: 'spawn_losangeles_store_exit',
+        kind: 'interior_exit',
+        xM: 149,
+        yM: FAR_WALK_Y,
+        facing: 1,
+        fromInteriorId: 'interior_losangeles_store_001',
+      },
+    ],
+
+    zones: [
+      {
+        id: 'zone_losangeles_underpass',
+        kind: 'acoustic',
+        startM: 640,
+        endM: 700,
+        acousticZone: 'underpass',
+        reverbMix: 0.45,
+      },
+      {
+        // A pedestrianised plaza. Vehicles are barred by data, not by a wall.
+        id: 'zone_losangeles_plaza',
+        kind: 'no_vehicles',
+        startM: 264,
+        endM: 300,
+        topY: FACADE_Y,
+        bottomY: FAR_WALK_Y + 1,
+      },
+      {
+        id: 'zone_losangeles_lot',
+        kind: 'surface',
+        startM: 900,
+        endM: 940,
+        surface: 'dirt',
+        topY: FAR_WALK_Y - 2,
+        bottomY: FAR_WALK_Y + 1,
+      },
+    ],
+  };
+}
+
+/** The two rooms the corridor's doors open onto. */
+export function losAngelesInteriors(): readonly InteriorDefinition[] {
+  return [
+    {
+      schemaVersion: 1,
+      id: 'interior_losangeles_garage_001',
+      regionId: 'losangeles',
+      buildingId: 'building_losangeles_garage_001',
+      displayName: 'Meridian Garage',
+      startM: 0,
+      endM: 22,
+      floorY: 0,
+      depthM: 5,
+      heightM: 6,
+      assetId: 'building_brick_ground_01',
+      acousticZone: 'garage',
+      // Dim: a garage is lit by strip lights, not by the sky outside.
+      ambientScale: 0.55,
+      doors: [
+        {
+          id: 'door_garage_street',
+          xM: 3,
+          standY: 0,
+          facing: -1,
+          exitsToSpawnPointId: 'spawn_losangeles_garage_exit',
+        },
+      ],
+      fixtures: [
+        { id: 'fixture_garage_storage', service: 'garage_storage', xM: 9, standY: 0, promptRadiusM: 2 },
+        { id: 'fixture_garage_bench', service: 'garage_upgrade', xM: 16, standY: 0, promptRadiusM: 2 },
+      ],
+    },
+    {
+      schemaVersion: 1,
+      id: 'interior_losangeles_store_001',
+      regionId: 'losangeles',
+      buildingId: 'building_losangeles_store_001',
+      displayName: 'Boulevard Store',
+      startM: 0,
+      endM: 16,
+      floorY: 0,
+      depthM: 4,
+      heightM: 5,
+      assetId: 'building_brick_ground_01',
+      acousticZone: 'interior',
+      ambientScale: 0.75,
+      doors: [
+        {
+          id: 'door_store_street',
+          xM: 2,
+          standY: 0,
+          facing: -1,
+          exitsToSpawnPointId: 'spawn_losangeles_store_exit',
+        },
+      ],
+      fixtures: [
+        { id: 'fixture_store_counter', service: 'shop_counter', xM: 11, standY: 0, promptRadiusM: 2 },
+      ],
+    },
+  ];
+}
+
+/** Lane spacing this corridor was laid out against, for the tests to check. */
+export const LOSANGELES_LAYOUT = Object.freeze({
+  widthM: WIDTH_M,
+  laneCount: 4,
+  laneSpacingM: LANE_SPACING_M,
+  farWalkY: FAR_WALK_Y,
+  nearWalkY: NEAR_WALK_Y,
+  crossings: CROSSINGS,
+  frontageCount: FRONTAGES.length,
+});

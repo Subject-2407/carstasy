@@ -1,0 +1,709 @@
+{
+  "chunkWidthM": 128,
+  "chunks": [
+    {
+      "buildingIds": [
+        "building_losangeles_shop_001",
+        "building_losangeles_garage_001",
+        "building_losangeles_block_001"
+      ],
+      "endM": 128,
+      "index": 0,
+      "pedestrianPathIds": [
+        "path_losangeles_far",
+        "path_losangeles_near",
+        "path_losangeles_crossing_1"
+      ],
+      "roadIds": [
+        "road_losangeles_main"
+      ],
+      "spawnPointIds": [
+        "spawn_losangeles_default",
+        "spawn_losangeles_arrival",
+        "spawn_losangeles_garage_exit"
+      ],
+      "startM": 0,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_losangeles_block_001",
+        "building_losangeles_store_001",
+        "building_losangeles_tower_001",
+        "building_losangeles_block_002"
+      ],
+      "endM": 256,
+      "index": 1,
+      "pedestrianPathIds": [
+        "path_losangeles_far",
+        "path_losangeles_near",
+        "path_losangeles_crossing_1"
+      ],
+      "roadIds": [
+        "road_losangeles_main"
+      ],
+      "spawnPointIds": [
+        "spawn_losangeles_park_01",
+        "spawn_losangeles_store_exit"
+      ],
+      "startM": 128,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_losangeles_block_002",
+        "building_losangeles_block_003",
+        "building_losangeles_tower_002"
+      ],
+      "endM": 384,
+      "index": 2,
+      "pedestrianPathIds": [
+        "path_losangeles_far",
+        "path_losangeles_near"
+      ],
+      "roadIds": [
+        "road_losangeles_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 256,
+      "zoneIds": [
+        "zone_losangeles_plaza"
+      ]
+    },
+    {
+      "buildingIds": [
+        "building_losangeles_tower_002",
+        "building_losangeles_block_004",
+        "building_losangeles_block_005"
+      ],
+      "endM": 512,
+      "index": 3,
+      "pedestrianPathIds": [
+        "path_losangeles_far",
+        "path_losangeles_near",
+        "path_losangeles_crossing_2"
+      ],
+      "roadIds": [
+        "road_losangeles_main"
+      ],
+      "spawnPointIds": [
+        "spawn_losangeles_park_02"
+      ],
+      "startM": 384,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_losangeles_tower_003",
+        "building_losangeles_block_006"
+      ],
+      "endM": 640,
+      "index": 4,
+      "pedestrianPathIds": [
+        "path_losangeles_far",
+        "path_losangeles_near",
+        "path_losangeles_crossing_2"
+      ],
+      "roadIds": [
+        "road_losangeles_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 512,
+      "zoneIds": [
+        "zone_losangeles_underpass"
+      ]
+    },
+    {
+      "buildingIds": [
+        "building_losangeles_block_006",
+        "building_losangeles_block_007"
+      ],
+      "endM": 768,
+      "index": 5,
+      "pedestrianPathIds": [
+        "path_losangeles_far",
+        "path_losangeles_near"
+      ],
+      "roadIds": [
+        "road_losangeles_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 640,
+      "zoneIds": [
+        "zone_losangeles_underpass"
+      ]
+    },
+    {
+      "buildingIds": [
+        "building_losangeles_block_008",
+        "building_losangeles_tower_004"
+      ],
+      "endM": 896,
+      "index": 6,
+      "pedestrianPathIds": [
+        "path_losangeles_far",
+        "path_losangeles_near"
+      ],
+      "roadIds": [
+        "road_losangeles_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 768,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_losangeles_block_009"
+      ],
+      "endM": 1024,
+      "index": 7,
+      "pedestrianPathIds": [
+        "path_losangeles_far",
+        "path_losangeles_near"
+      ],
+      "roadIds": [
+        "road_losangeles_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 896,
+      "zoneIds": [
+        "zone_losangeles_lot"
+      ]
+    }
+  ],
+  "definition": {
+    "buildings": [
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -4.5,
+        "heightM": 7,
+        "id": "building_losangeles_shop_001",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 16,
+        "xM": 40
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "entrance": {
+          "interiorId": "interior_losangeles_garage_001",
+          "promptRadiusM": 2,
+          "standY": -3,
+          "xM": 86
+        },
+        "groundY": -4.5,
+        "heightM": 8,
+        "id": "building_losangeles_garage_001",
+        "kind": "special",
+        "parallaxLayerId": "buildings_main",
+        "service": "garage",
+        "widthM": 24,
+        "xM": 74
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -4.5,
+        "heightM": 10,
+        "id": "building_losangeles_block_001",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 20,
+        "xM": 108
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "entrance": {
+          "interiorId": "interior_losangeles_store_001",
+          "promptRadiusM": 2,
+          "standY": -3,
+          "xM": 149
+        },
+        "groundY": -4.5,
+        "heightM": 9,
+        "id": "building_losangeles_store_001",
+        "kind": "enterable",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 18,
+        "xM": 140
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -4.5,
+        "heightM": 26,
+        "id": "building_losangeles_tower_001",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 32,
+        "xM": 190
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -4.5,
+        "heightM": 7,
+        "id": "building_losangeles_block_002",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 24,
+        "xM": 240
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -4.5,
+        "heightM": 13,
+        "id": "building_losangeles_block_003",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 28,
+        "xM": 300
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -4.5,
+        "heightM": 32,
+        "id": "building_losangeles_tower_002",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 36,
+        "xM": 360
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -4.5,
+        "heightM": 7,
+        "id": "building_losangeles_block_004",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 22,
+        "xM": 430
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -4.5,
+        "heightM": 10,
+        "id": "building_losangeles_block_005",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 26,
+        "xM": 470
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -4.5,
+        "heightM": 29,
+        "id": "building_losangeles_tower_003",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 30,
+        "xM": 540
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -4.5,
+        "heightM": 7,
+        "id": "building_losangeles_block_006",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 24,
+        "xM": 620
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -4.5,
+        "heightM": 16,
+        "id": "building_losangeles_block_007",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 30,
+        "xM": 700
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -4.5,
+        "heightM": 7,
+        "id": "building_losangeles_block_008",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 26,
+        "xM": 790
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -4.5,
+        "heightM": 23,
+        "id": "building_losangeles_tower_004",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 34,
+        "xM": 860
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -4.5,
+        "heightM": 10,
+        "id": "building_losangeles_block_009",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 28,
+        "xM": 940
+      }
+    ],
+    "nodes": [],
+    "parallaxLayers": [
+      {
+        "depth": 0,
+        "factor": 0,
+        "id": "sky"
+      },
+      {
+        "assetId": "env_losangeles_skyline_far_01",
+        "depth": 1,
+        "factor": 0.1,
+        "id": "skyline_far",
+        "tile": true,
+        "yOffsetPx": 60
+      },
+      {
+        "assetId": "env_losangeles_skyline_mid_01",
+        "depth": 2,
+        "factor": 0.3,
+        "id": "buildings_mid",
+        "tile": true,
+        "yOffsetPx": 150
+      },
+      {
+        "depth": 3,
+        "factor": 0.7,
+        "id": "buildings_main"
+      },
+      {
+        "depth": 4,
+        "factor": 1,
+        "id": "gameplay"
+      },
+      {
+        "depth": 5,
+        "factor": 1.15,
+        "id": "foreground"
+      }
+    ],
+    "pedestrianPaths": [
+      {
+        "centreY": -3,
+        "connectsToPathIds": [
+          "path_losangeles_crossing_1",
+          "path_losangeles_crossing_2"
+        ],
+        "endM": 1024,
+        "id": "path_losangeles_far",
+        "kind": "sidewalk",
+        "servesBuildingIds": [
+          "building_losangeles_garage_001",
+          "building_losangeles_store_001"
+        ],
+        "startM": 0,
+        "widthM": 2
+      },
+      {
+        "centreY": 6,
+        "connectsToPathIds": [
+          "path_losangeles_crossing_1",
+          "path_losangeles_crossing_2"
+        ],
+        "endM": 1024,
+        "id": "path_losangeles_near",
+        "kind": "sidewalk",
+        "startM": 0,
+        "widthM": 2
+      },
+      {
+        "centreY": 1.5,
+        "connectsToPathIds": [
+          "path_losangeles_far",
+          "path_losangeles_near"
+        ],
+        "crossesLaneIds": [
+          "road_losangeles_main_0",
+          "road_losangeles_main_1",
+          "road_losangeles_main_2",
+          "road_losangeles_main_3"
+        ],
+        "endM": 130,
+        "id": "path_losangeles_crossing_1",
+        "kind": "crossing",
+        "startM": 126,
+        "widthM": 12
+      },
+      {
+        "centreY": 1.5,
+        "connectsToPathIds": [
+          "path_losangeles_far",
+          "path_losangeles_near"
+        ],
+        "crossesLaneIds": [
+          "road_losangeles_main_0",
+          "road_losangeles_main_1",
+          "road_losangeles_main_2",
+          "road_losangeles_main_3"
+        ],
+        "endM": 514,
+        "id": "path_losangeles_crossing_2",
+        "kind": "crossing",
+        "startM": 510,
+        "widthM": 12
+      }
+    ],
+    "region": {
+      "audioProfile": {
+        "ambienceByTimeState": {
+          "afternoon": "sfx_env_losangeles_ambience_afternoon",
+          "dawn": "sfx_env_losangeles_ambience_dawn",
+          "evening": "sfx_env_losangeles_ambience_evening",
+          "midnight": "sfx_env_losangeles_ambience_midnight",
+          "morning": "sfx_env_losangeles_ambience_morning",
+          "night": "sfx_env_losangeles_ambience_night",
+          "noon": "sfx_env_losangeles_ambience_noon",
+          "sunset": "sfx_env_losangeles_ambience_sunset"
+        },
+        "defaultAcousticZone": "open_street",
+        "musicTrackIds": []
+      },
+      "country": "US",
+      "defaultSpawnM": 120,
+      "id": "losangeles",
+      "latitude": 34.0522,
+      "lightingProfile": {
+        "afternoon": {
+          "ambientColour": "#ddd6c8",
+          "ambientIntensity": 0.92,
+          "artificialLightsOn": false,
+          "worldLightColour": "#ffeec6",
+          "worldLightIntensity": 0.9
+        },
+        "dawn": {
+          "ambientColour": "#7a6a8a",
+          "ambientIntensity": 0.45,
+          "artificialLightsOn": true,
+          "worldLightColour": "#d1704f",
+          "worldLightIntensity": 0.35
+        },
+        "evening": {
+          "ambientColour": "#7a3a55",
+          "ambientIntensity": 0.4,
+          "artificialLightsOn": true,
+          "worldLightColour": "#a85055",
+          "worldLightIntensity": 0.3
+        },
+        "midnight": {
+          "ambientColour": "#1e2838",
+          "ambientIntensity": 0.16,
+          "artificialLightsOn": true,
+          "worldLightColour": "#38455e",
+          "worldLightIntensity": 0.08
+        },
+        "morning": {
+          "ambientColour": "#b8c4d6",
+          "ambientIntensity": 0.8,
+          "artificialLightsOn": false,
+          "worldLightColour": "#ffe9c4",
+          "worldLightIntensity": 0.85
+        },
+        "night": {
+          "ambientColour": "#2c3a52",
+          "ambientIntensity": 0.22,
+          "artificialLightsOn": true,
+          "worldLightColour": "#4a5a7a",
+          "worldLightIntensity": 0.12
+        },
+        "noon": {
+          "ambientColour": "#d6e2f0",
+          "ambientIntensity": 1,
+          "artificialLightsOn": false,
+          "worldLightColour": "#fff6e2",
+          "worldLightIntensity": 1
+        },
+        "sunset": {
+          "ambientColour": "#c4906a",
+          "ambientIntensity": 0.7,
+          "artificialLightsOn": true,
+          "worldLightColour": "#ec9a58",
+          "worldLightIntensity": 0.75
+        }
+      },
+      "longitude": -118.2437,
+      "name": "Los Angeles",
+      "timezone": "America/Los_Angeles",
+      "weatherConfig": {
+        "latitude": 34.0522,
+        "longitude": -118.2437,
+        "pollIntervalSeconds": 900,
+        "transitionSeconds": 45
+      },
+      "widthM": 1024
+    },
+    "roads": [
+      {
+        "baselineY": 0,
+        "endM": 1024,
+        "id": "road_losangeles_main",
+        "kind": "boulevard",
+        "lanes": [
+          {
+            "direction": -1,
+            "id": "road_losangeles_main_0",
+            "index": 0,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_losangeles_main_1"
+              }
+            ]
+          },
+          {
+            "direction": -1,
+            "id": "road_losangeles_main_1",
+            "index": 1,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_losangeles_main_0"
+              },
+              {
+                "kind": "adjacent",
+                "minHandling": 35,
+                "to": "road_losangeles_main_2"
+              }
+            ]
+          },
+          {
+            "direction": 1,
+            "id": "road_losangeles_main_2",
+            "index": 2,
+            "links": [
+              {
+                "kind": "adjacent",
+                "minHandling": 35,
+                "to": "road_losangeles_main_1"
+              },
+              {
+                "kind": "adjacent",
+                "to": "road_losangeles_main_3"
+              }
+            ]
+          },
+          {
+            "direction": 1,
+            "id": "road_losangeles_main_3",
+            "index": 3,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_losangeles_main_2"
+              }
+            ]
+          }
+        ],
+        "name": "Sunset Boulevard",
+        "speedLimitKph": 55,
+        "startM": 0,
+        "surface": "asphalt"
+      }
+    ],
+    "schemaVersion": 1,
+    "spawnPoints": [
+      {
+        "facing": 1,
+        "id": "spawn_losangeles_default",
+        "kind": "player_default",
+        "xM": 120,
+        "yM": -3
+      },
+      {
+        "facing": 1,
+        "id": "spawn_losangeles_arrival",
+        "kind": "travel_arrival",
+        "xM": 126,
+        "yM": -3
+      },
+      {
+        "facing": 1,
+        "id": "spawn_losangeles_park_01",
+        "kind": "vehicle_parking",
+        "laneId": "road_losangeles_main_3",
+        "xM": 132
+      },
+      {
+        "facing": 1,
+        "id": "spawn_losangeles_park_02",
+        "kind": "vehicle_parking",
+        "laneId": "road_losangeles_main_3",
+        "xM": 480
+      },
+      {
+        "facing": 1,
+        "fromInteriorId": "interior_losangeles_garage_001",
+        "id": "spawn_losangeles_garage_exit",
+        "kind": "interior_exit",
+        "xM": 86,
+        "yM": -3
+      },
+      {
+        "facing": 1,
+        "fromInteriorId": "interior_losangeles_store_001",
+        "id": "spawn_losangeles_store_exit",
+        "kind": "interior_exit",
+        "xM": 149,
+        "yM": -3
+      }
+    ],
+    "zones": [
+      {
+        "acousticZone": "underpass",
+        "endM": 700,
+        "id": "zone_losangeles_underpass",
+        "kind": "acoustic",
+        "reverbMix": 0.45,
+        "startM": 640
+      },
+      {
+        "bottomY": -2,
+        "endM": 300,
+        "id": "zone_losangeles_plaza",
+        "kind": "no_vehicles",
+        "startM": 264,
+        "topY": -4.5
+      },
+      {
+        "bottomY": -2,
+        "endM": 940,
+        "id": "zone_losangeles_lot",
+        "kind": "surface",
+        "startM": 900,
+        "surface": "dirt",
+        "topY": -5
+      }
+    ]
+  },
+  "manifest": {
+    "assetIds": [
+      "building_brick_ground_01",
+      "building_office_ground_01",
+      "building_stucco_ground_01",
+      "env_losangeles_skyline_far_01",
+      "env_losangeles_skyline_mid_01",
+      "sfx_env_losangeles_ambience_afternoon",
+      "sfx_env_losangeles_ambience_dawn",
+      "sfx_env_losangeles_ambience_evening",
+      "sfx_env_losangeles_ambience_midnight",
+      "sfx_env_losangeles_ambience_morning",
+      "sfx_env_losangeles_ambience_night",
+      "sfx_env_losangeles_ambience_noon",
+      "sfx_env_losangeles_ambience_sunset"
+    ],
+    "chunkCount": 8,
+    "interiorIds": [
+      "interior_losangeles_garage_001",
+      "interior_losangeles_store_001"
+    ]
+  },
+  "schemaVersion": 1
+}

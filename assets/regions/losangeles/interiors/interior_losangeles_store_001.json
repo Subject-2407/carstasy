@@ -1,0 +1,33 @@
+{
+  "acousticZone": "interior",
+  "ambientScale": 0.75,
+  "assetId": "building_brick_ground_01",
+  "buildingId": "building_losangeles_store_001",
+  "depthM": 4,
+  "displayName": "Boulevard Store",
+  "doors": [
+    {
+      "exitsToSpawnPointId": "spawn_losangeles_store_exit",
+      "facing": -1,
+      "id": "door_store_street",
+      "standY": 0,
+      "xM": 2
+    }
+  ],
+  "endM": 16,
+  "fixtures": [
+    {
+      "id": "fixture_store_counter",
+      "promptRadiusM": 2,
+      "service": "shop_counter",
+      "standY": 0,
+      "xM": 11
+    }
+  ],
+  "floorY": 0,
+  "heightM": 5,
+  "id": "interior_losangeles_store_001",
+  "regionId": "losangeles",
+  "schemaVersion": 1,
+  "startM": 0
+}
