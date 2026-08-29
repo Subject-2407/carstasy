@@ -15,6 +15,8 @@
 
 import type { SurfaceType, TyreSpec } from '@carstasy/shared-types';
 import { getSurfaceProperties } from '@carstasy/game-data';
+import { SINGLE_LANE_ENVIRONMENT } from './lane.js';
+import type { LaneEnvironment } from './lane.js';
 
 /**
  * The environment a vehicle is driving through, as the sim sees it.
@@ -36,6 +38,17 @@ export interface VehicleEnvironment {
   gripMultiplier: number;
   /** Road gradient as rise over run. Positive climbs in `+x`. */
   slopeRatio: number;
+  /**
+   * The lane geometry around the vehicle, already resolved against the region.
+   *
+   * Same discipline as the surface above: the sim is handed the answer rather than
+   * the network to work it out from. `laneUpY` and `laneDownY` are `null` for every
+   * reason a change can be refused — no lane there, lanes not linked, category
+   * barred, handling too low — and the sim neither knows nor needs to know which.
+   *
+   * Optional because a test strip has one lane and Phase 1 had no region at all.
+   */
+  lane?: LaneEnvironment;
 }
 
 /** A flat, dry test strip. The Phase 1 default. */
@@ -43,6 +56,7 @@ export const DRY_ASPHALT_ENVIRONMENT: Readonly<VehicleEnvironment> = Object.free
   surface: 'asphalt',
   gripMultiplier: 1,
   slopeRatio: 0,
+  lane: SINGLE_LANE_ENVIRONMENT,
 });
 
 export interface ResolvedGrip {

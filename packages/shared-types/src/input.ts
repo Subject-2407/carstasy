@@ -47,7 +47,12 @@ export interface InputFrame {
   brake: number;
   /** `0..1` clutch *pedal travel*: `0` is fully engaged, `1` is fully disengaged. */
   clutch: number;
-  /** `-1..1` steering / lane intent. Negative is left. */
+  /**
+   * `-1..1` steering. Negative is left.
+   *
+   * Continuous, and about the *x* axis: it is what turns the car around and what
+   * provokes a spin. Lane changes are discrete and have their own edge signals below.
+   */
   steer: number;
 
   handbrake: boolean;
@@ -55,6 +60,18 @@ export interface InputFrame {
   shiftDown: boolean;
   toggleReverse: boolean;
   interact: boolean;
+
+  /**
+   * Move one lane up the screen — away from the camera, toward a lower lane index.
+   *
+   * An edge signal, like a gear change, because a lane change is discrete: you move
+   * to the *next* lane, not a bit of the way toward it. Holding the key must not
+   * walk the car across four lanes, and a replayed input stream must produce exactly
+   * one lane change per press however the frame rate varied when it was recorded.
+   */
+  laneUp: boolean;
+  /** Move one lane down the screen — toward the camera, toward a higher lane index. */
+  laneDown: boolean;
 }
 
 /** A frame with no intent at all. Used for padding gaps in the input buffer. */
@@ -70,6 +87,8 @@ export const NEUTRAL_INPUT_FRAME: Readonly<InputFrame> = Object.freeze({
   shiftDown: false,
   toggleReverse: false,
   interact: false,
+  laneUp: false,
+  laneDown: false,
 });
 
 /** Every rebindable action (SRS §54 accessibility: controls must be rebindable). */
@@ -84,6 +103,8 @@ export const InputAction = {
   ShiftDown: 'shift_down',
   ToggleReverse: 'toggle_reverse',
   Interact: 'interact',
+  LaneUp: 'lane_up',
+  LaneDown: 'lane_down',
   WalkLeft: 'walk_left',
   WalkRight: 'walk_right',
   ToggleDebugHud: 'toggle_debug_hud',

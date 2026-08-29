@@ -27,6 +27,15 @@ import type { DirectionState } from './direction.js';
 import { createDirectionState } from './direction.js';
 
 export interface VehicleSimState extends VehicleDynamicState {
+  /**
+   * World y a lane change in flight is heading for, metres.
+   *
+   * Equal to `lateralM` when the vehicle is settled in its lane. Carried in the state
+   * because a lane change spans many ticks and the step must be able to resume one it
+   * did not start — without it a replay would abandon every change part way across.
+   */
+  targetLateralM: number;
+
   /** Whether the rev limiter was cutting fuel last tick. Carries the hysteresis. */
   revLimiterLatched: boolean;
 
@@ -109,6 +118,7 @@ export function createVehicleSimState(
   const base: VehicleSimState = {
     positionM: 0,
     altitudeM: 0,
+    lateralM: 0,
     velocityMs: 0,
     facing: Facing.Right,
 
@@ -129,6 +139,7 @@ export function createVehicleSimState(
     perfectShiftRewardSeconds: 0,
     perfectShiftCount: 0,
 
+    targetLateralM: 0,
     revLimiterLatched: false,
     previousAccelerationMs2: 0,
     clutchOpenSeconds: 0,
@@ -161,6 +172,7 @@ export function toDynamicState(state: VehicleSimState): VehicleDynamicState {
   return {
     positionM: state.positionM,
     altitudeM: state.altitudeM,
+    lateralM: state.lateralM,
     velocityMs: state.velocityMs,
     facing: state.facing,
     engineRpm: state.engineRpm,
@@ -193,6 +205,8 @@ export function hashVehicleSimState(state: VehicleSimState): string {
 
   hasher.float(state.positionM);
   hasher.float(state.altitudeM);
+  hasher.float(state.lateralM);
+  hasher.float(state.targetLateralM);
   hasher.float(state.velocityMs);
   hasher.int(state.facing);
 

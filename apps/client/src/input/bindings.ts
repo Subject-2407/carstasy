@@ -41,6 +41,14 @@ export const DEFAULT_BINDINGS: readonly ActionBinding[] = Object.freeze([
   { action: InputAction.ShiftDown, sources: [{ kind: 'key', code: 'KeyQ' }] },
   { action: InputAction.ToggleReverse, sources: [{ kind: 'key', code: 'KeyR' }] },
   { action: InputAction.Interact, sources: [{ kind: 'key', code: 'KeyF' }] },
+  /*
+   * Lane changes get their own keys rather than sharing the steering ones. Steering is
+   * continuous and about the x axis — it is what turns the car around; a lane change is
+   * a discrete press that moves the car one lane up or down the screen. Binding both to
+   * the same key would make a turnaround attempt at a junction jump a lane instead.
+   */
+  { action: InputAction.LaneUp, sources: [{ kind: 'key', code: 'KeyQ' }] },
+  { action: InputAction.LaneDown, sources: [{ kind: 'key', code: 'KeyE' }] },
   { action: InputAction.WalkLeft, sources: [{ kind: 'key', code: 'ArrowLeft' }] },
   { action: InputAction.WalkRight, sources: [{ kind: 'key', code: 'ArrowRight' }] },
   { action: InputAction.ToggleDebugHud, sources: [{ kind: 'key', code: 'F3' }] },

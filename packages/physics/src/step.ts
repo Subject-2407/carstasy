@@ -62,6 +62,7 @@ import {
 } from './tyre.js';
 import { resolveGrip, tractionLimitN } from './surface.js';
 import type { ResolvedGrip, VehicleEnvironment } from './surface.js';
+import { SINGLE_LANE_ENVIRONMENT, laneChangeSpeedMs, stepLateral } from './lane.js';
 import { forwardSpeedMs, resolveMotionState, updateDirection } from './direction.js';
 import type { VehicleSimState } from './state.js';
 import { cloneVehicleSimState } from './state.js';
@@ -125,6 +126,20 @@ export interface StepTelemetry {
   /** Set on the tick facing flipped. */
   facingFlipped: boolean;
   perfectShift: PerfectShiftOutcome;
+
+  /** Set on the tick a lane change was accepted and began. */
+  laneChangeStarted: boolean;
+  /**
+   * Set when a lane change was asked for and there was nowhere to go.
+   *
+   * The sim cannot say *why* — the environment handed it a `null`, not a reason. The
+   * caller that resolved the lane knows, and is the one that should tell the player.
+   */
+  laneChangeRefused: boolean;
+  /** Set on the tick the vehicle settled into the lane it was heading for. */
+  laneChangeArrived: boolean;
+  /** Lateral speed used this tick, m/s. Zero when settled. */
+  lateralSpeedMs: number;
 }
 
 export interface StepResult {
@@ -179,6 +194,34 @@ export function stepVehicle(
     // Measure this shift's clutch time, not the previous one's.
     state.shiftClutchOpenSeconds = state.clutchOpenSeconds;
     state.gear = gearChange.gear;
+  }
+
+  /*
+   * Lane intent, on the same edge-signal footing as a gear change. A press picks a
+   * target; the crossing itself is integrated at the end of the tick, once this tick's
+   * velocity is known, because a car's lateral speed is capped by its forward one.
+   *
+   * A change already in flight ignores further presses. Letting a second press retarget
+   * mid-crossing would let a player walk across a carriageway without ever settling in
+   * a lane, and every intermediate lane's rules — its limit, what it admits — would go
+   * unapplied on the way through.
+   */
+  const laneEnvironment = environment.lane ?? SINGLE_LANE_ENVIRONMENT;
+  const changingLane = state.targetLateralM !== state.lateralM;
+  const laneRequested = input.laneUp !== input.laneDown;
+  let laneChangeStarted = false;
+  let laneChangeRefused = false;
+
+  if (laneRequested && !changingLane) {
+    const destination = input.laneUp ? laneEnvironment.laneUpY : laneEnvironment.laneDownY;
+    if (destination === null) {
+      laneChangeRefused = true;
+    } else {
+      state.targetLateralM = destination;
+      laneChangeStarted = true;
+    }
+  } else if (laneRequested) {
+    laneChangeRefused = true;
   }
 
   // The starter shares the interact control: while driving there is nothing else to
@@ -378,6 +421,24 @@ export function stepVehicle(
   state.previousAccelerationMs2 = accelerationMs2;
   state.positionM += state.velocityMs * dt;
 
+  /*
+   * Lateral motion, integrated with this tick's velocity rather than last tick's,
+   * because the cap on lateral speed is a fraction of the forward speed and a car that
+   * has just stopped must stop crossing on the same tick it stops moving.
+   */
+  const lateralSpeedMs =
+    state.targetLateralM === state.lateralM
+      ? 0
+      : laneChangeSpeedMs({
+          handling: model.ratings.handling,
+          velocityMs: state.velocityMs,
+          peakFrictionCoefficient: grip.peakFrictionCoefficient,
+          referenceFrictionCoefficient: tyres.peakFrictionCoefficient,
+        });
+  const lateral = stepLateral(state.lateralM, state.targetLateralM, lateralSpeedMs, dt);
+  const laneChangeArrived = lateral.arrived && state.lateralM !== state.targetLateralM;
+  state.lateralM = lateral.lateralM;
+
   // --- 6. Stall, direction and reporting -----------------------------------
 
   let stalled = false;
@@ -454,6 +515,10 @@ export function stepVehicle(
       started,
       facingFlipped: directionResult.facingFlipped,
       perfectShift,
+      laneChangeStarted,
+      laneChangeRefused,
+      laneChangeArrived,
+      lateralSpeedMs,
     },
   };
 }

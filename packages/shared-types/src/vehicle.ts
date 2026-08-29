@@ -246,8 +246,22 @@ export interface Vehicle {
 export interface VehicleDynamicState {
   /** World position of the ground-contact origin along x, metres. */
   positionM: number;
-  /** Vertical world position, metres. Side-view: ground height. */
+  /**
+   * Elevation above the ground plane, metres. Up-positive.
+   *
+   * Distinct from `lateralM` even though both end up as screen y. This is *height* —
+   * a ramp, a bridge, a jump — and it moves the sprite up the screen.
+   */
   altitudeM: number;
+  /**
+   * Position across the road, metres, in world y. Down-positive, toward the camera.
+   *
+   * A lane's centreline is a value on this axis. In a side view the two vertical
+   * quantities a vehicle has are genuinely different: a car on a flyover in the near
+   * lane has both an altitude and a lateral offset, and collapsing them into one
+   * number would make "which lane am I in" unanswerable the moment the road climbed.
+   */
+  lateralM: number;
   /** Signed velocity along world x, m/s. Sign is direction of travel, not facing. */
   velocityMs: number;
   facing: Facing;

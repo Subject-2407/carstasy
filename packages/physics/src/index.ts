@@ -14,6 +14,7 @@ export * from './driveline.js';
 export * from './tyre.js';
 export * from './chassis.js';
 export * from './surface.js';
+export * from './lane.js';
 export * from './direction.js';
 export * from './perfect-shift.js';
 export * from './state.js';
