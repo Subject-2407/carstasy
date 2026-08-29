@@ -21,3 +21,4 @@ export * from './state.js';
 export * from './step.js';
 export * from './collision.js';
 export * from './avatar.js';
+export * from './boarding.js';
