@@ -15,6 +15,7 @@ import type {
   EngineSpec,
   TransmissionSpec,
   TyreSpec,
+  VehicleClass,
   VehicleRatings,
 } from '@carstasy/shared-types';
 import { clamp01, radPerSecondToRpm, remapClamped, samplePiecewiseLinear } from '@carstasy/utilities';
@@ -171,4 +172,19 @@ export function computeVehicleRatings(inputs: RatingInputs): VehicleRatings {
   );
 
   return { topSpeed, acceleration, handling, braking, total };
+}
+
+/**
+ * Performance tier from the total rating.
+ *
+ * Bands are even fifths of the 0-100 scale, so a class is always the direct
+ * consequence of the physics spec a vehicle was built from — never a separate
+ * label that a later tuning pass could leave stale (see `computeVehicleRatings`).
+ */
+export function classForTotalRating(total: number): VehicleClass {
+  if (total >= 80) return 'S';
+  if (total >= 60) return 'A';
+  if (total >= 40) return 'B';
+  if (total >= 20) return 'C';
+  return 'D';
 }

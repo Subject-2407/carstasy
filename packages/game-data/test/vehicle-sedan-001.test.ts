@@ -3,6 +3,7 @@ import { VEHICLE_SIZE_CLASSES } from '@carstasy/shared-types';
 import { findCurveProblem, metresPerSecondToKph } from '@carstasy/utilities';
 import { getVehicleSpriteContract } from '../src/constants.js';
 import {
+  classForTotalRating,
   computeBrakingG,
   computeLaunchAccelerationMs2,
   computePeakPowerW,
@@ -173,6 +174,15 @@ describe('computeVehicleRatings', () => {
     expect(sedan.ratings.total).toBeGreaterThan(15);
   });
 
+  it("assigns every model's class from its own total rating, never by hand", () => {
+    // Retuning a car must move its class label along with its stats — a model
+    // whose `vehicleClass` disagrees with its own `ratings.total` is the exact
+    // silent drift this derivation exists to rule out.
+    for (const model of VEHICLE_MODELS) {
+      expect(model.vehicleClass, model.id).toBe(classForTotalRating(model.ratings.total));
+    }
+  });
+
   it('responds to the spec rather than being hand-written', () => {
     // This is what stops the garage screen from lying once performance upgrades
     // land in P5-T4: a fitted part must move the number it claims to move.
@@ -273,5 +283,20 @@ describe('sedan_001 sprite geometry', () => {
 
   it('fits the declared body length on the canvas', () => {
     expect(sedan.chassis.bodyLengthM * 16).toBeLessThanOrEqual(sedan.sprite.canvasWidth);
+  });
+});
+
+describe('classForTotalRating', () => {
+  it('bands the 0-100 total rating into even fifths, S best', () => {
+    expect(classForTotalRating(0)).toBe('D');
+    expect(classForTotalRating(19)).toBe('D');
+    expect(classForTotalRating(20)).toBe('C');
+    expect(classForTotalRating(39)).toBe('C');
+    expect(classForTotalRating(40)).toBe('B');
+    expect(classForTotalRating(59)).toBe('B');
+    expect(classForTotalRating(60)).toBe('A');
+    expect(classForTotalRating(79)).toBe('A');
+    expect(classForTotalRating(80)).toBe('S');
+    expect(classForTotalRating(100)).toBe('S');
   });
 });
