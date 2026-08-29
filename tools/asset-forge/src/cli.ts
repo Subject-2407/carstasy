@@ -17,6 +17,7 @@ import { buildVehicleMetadata, serializeMetadata } from './metadata.js';
 import { forgeSedanSprites } from './vehicles/sedan-001.js';
 import { forgeRoadSet } from './roads/road-set.js';
 import { forgeBuildingKit } from './buildings/building-kit.js';
+import { forgeAvatarSet } from './avatars/avatar-set.js';
 import type { PixelCanvas } from './canvas.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -32,6 +33,7 @@ const VEHICLE_GENERATORS: Record<string, () => Map<string, PixelCanvas>> = {
 const SHARED_GENERATORS: readonly [string, () => Map<string, PixelCanvas>][] = [
   ['roads', forgeRoadSet],
   ['buildings', forgeBuildingKit],
+  ['avatars', forgeAvatarSet],
 ];
 
 interface WriteReport {
