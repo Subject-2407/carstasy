@@ -151,6 +151,18 @@ export interface PerfectShiftSpec {
 }
 
 /** Per-aspect ratings, `0..100`. Derived, never hand-authored. */
+/**
+ * How many people a vehicle carries.
+ *
+ * Named rather than inline because seat assignment reads it: seat index 0
+ * is the driver and passengers run upward from one, so the total is what bounds the
+ * search for a free one.
+ */
+export interface VehicleSeats {
+  driver: number;
+  passenger: number;
+}
+
 export interface VehicleRatings {
   topSpeed: number;
   acceleration: number;
@@ -191,7 +203,7 @@ export interface VehicleModel {
   perfectShift: PerfectShiftSpec;
   sprite: VehicleSpriteSpec;
   ratings: VehicleRatings;
-  seats: { driver: number; passenger: number };
+  seats: VehicleSeats;
   /** Showroom price in game currency. */
   priceCredits: number;
 }
