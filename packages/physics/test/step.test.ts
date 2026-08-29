@@ -159,7 +159,7 @@ describe('stalling and restarting', () => {
     let state = run(readyToLaunch(model.engine.idleRpm), { clutch: 0 }, 1.5).state;
     expect(state.engineRunning).toBe(false);
 
-    const restarted = run(state, { clutch: 1, interact: true }, 2);
+    const restarted = run(state, { clutch: 1, startEngine: true }, 2);
     expect(restarted.state.engineRunning).toBe(true);
     expect(restarted.state.engineRpm).toBeGreaterThan(model.engine.idleRpm - 40);
   });
@@ -172,7 +172,7 @@ describe('stalling and restarting', () => {
       engineRunning: false,
       engineRpm: 0,
     });
-    const { state, telemetry } = run(stalled, { interact: true }, 0.5);
+    const { state, telemetry } = run(stalled, { startEngine: true }, 0.5);
     expect(telemetry.started).toBe(false);
     expect(state.engineRunning).toBe(false);
   });
@@ -444,7 +444,7 @@ describe('numerical health', () => {
         shiftUp: i % 23 === 0,
         shiftDown: i % 31 === 0,
         toggleReverse: i % 97 === 0,
-        interact: i % 41 === 0,
+        startEngine: i % 41 === 0,
       });
       state = stepVehicle(state, input, model, i % 2 === 0 ? DRY : ICE, DT).state;
 

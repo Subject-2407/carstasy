@@ -275,6 +275,38 @@ describe('the state machine', () => {
     expect(state.state).toBe(PlayerState.InInterior);
   });
 
+  it('will not leave an interior away from its door', () => {
+    /*
+     * The prompt and the action have to agree. Without this the player is told there is
+     * nothing to do in the middle of the room and can still teleport onto the street by
+     * pressing the button anyway — which is worse than either behaviour on its own,
+     * because it teaches that the prompt is not to be trusted.
+     */
+    const inside = createAvatarSimState({
+      state: PlayerState.InInterior,
+      interiorId: 'interior_garage',
+    });
+    const away: AvatarEnvironment = { ...atDoor, exitInReach: false };
+
+    const refused = stepAvatar(inside, frame({ interact: true }), away, dt);
+    expect(refused.state.state).toBe(PlayerState.InInterior);
+    expect(refused.telemetry.interactionRefused).toBe(true);
+
+    const allowed = stepAvatar(inside, frame({ interact: true }), { ...atDoor, exitInReach: true }, dt);
+    expect(allowed.state.state).toBe(PlayerState.Exiting);
+  });
+
+  it('always lets a player out of a car, whatever the environment says', () => {
+    // You can always get out of a car. `exitInReach` defaults to true for exactly that.
+    const riding = createAvatarSimState({
+      state: PlayerState.Driving,
+      vehicleId: 'vehicle_1',
+      seatRole: SeatRole.Driver,
+    });
+    const result = stepAvatar(riding, frame({ interact: true }), OPEN_PAVEMENT_ENVIRONMENT, dt);
+    expect(result.state.state).toBe(PlayerState.Exiting);
+  });
+
   it('comes back out of an interior onto a surface', () => {
     let state = createAvatarSimState({
       state: PlayerState.InInterior,

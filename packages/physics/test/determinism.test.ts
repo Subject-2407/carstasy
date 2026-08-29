@@ -62,6 +62,7 @@ function makeInputStream(seed: string, length: number): InputFrame[] {
       shiftDown: rng.chance(0.02),
       toggleReverse: rng.chance(0.004),
       interact: rng.chance(0.05),
+      startEngine: rng.chance(0.05),
     });
   }
   return frames;

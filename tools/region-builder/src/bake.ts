@@ -33,42 +33,13 @@ import {
   validateRegionDefinition,
   validateRegionInteriors,
 } from '@carstasy/region-schema';
-import type { InteriorDefinition, RegionDefinition, RegionIssue } from '@carstasy/region-schema';
-
-/** What a chunk holds, as ids. The definition is already in the package. */
-export interface BakedChunk {
-  index: number;
-  startM: number;
-  endM: number;
-  roadIds: readonly string[];
-  pedestrianPathIds: readonly string[];
-  buildingIds: readonly string[];
-  zoneIds: readonly string[];
-  spawnPointIds: readonly string[];
-}
-
-export interface RegionManifest {
-  /**
-   * Every asset id the region references, sorted and deduplicated.
-   *
-   * Ids, not paths. The atlas builder decides where an asset ends up, and a manifest
-   * of paths would be stale the moment anything was repacked.
-   */
-  assetIds: readonly string[];
-  /** Interiors that belong to this region, loaded separately when a door opens. */
-  interiorIds: readonly string[];
-  /** Chunks the region spans, so a loader can size its cache before it starts. */
-  chunkCount: number;
-}
-
-export interface BakedRegion {
-  schemaVersion: 1;
-  /** The width of a chunk this package was indexed against. */
-  chunkWidthM: number;
-  definition: RegionDefinition;
-  chunks: readonly BakedChunk[];
-  manifest: RegionManifest;
-}
+import type {
+  BakedChunk,
+  BakedRegion,
+  InteriorDefinition,
+  RegionDefinition,
+  RegionIssue,
+} from '@carstasy/region-schema';
 
 export interface BakeResult {
   region: BakedRegion | null;

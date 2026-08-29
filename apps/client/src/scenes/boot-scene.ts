@@ -1,15 +1,26 @@
 /**
  * The boot scene.
  *
- * For P0 this is deliberately almost empty: a black 640x360 canvas plus a pixel
- * alignment target, which is the P0 exit criterion. The driving scene arrives in
- * Phase 1.
+ * Fetches the baked region and hands it to the world scene. It has to happen here
+ * rather than in the world scene's `preload`, because Phaser's loader is not
+ * asynchronous in the way a `fetch` is — and the region is what decides *which* assets
+ * the world scene then queues, so it has to be in hand before that runs.
+ *
+ * The alignment targets are still drawn underneath. They exist to make a scaling
+ * regression visible immediately: at a correct integer scale each mark is a crisp
+ * square of exactly `zoom` device pixels, and under a fractional scale they smear.
  */
 
 import Phaser from 'phaser';
 import { NATIVE_HEIGHT, NATIVE_WIDTH, getPaletteColour } from '@carstasy/game-data';
+import { loadBakedRegion } from '../world/region-source.js';
+import { WORLD_SCENE_KEY } from './world-scene.js';
+import { createPixelText } from '../ui/pixel-font.js';
 
 export const BOOT_SCENE_KEY = 'boot';
+
+/** The region the client opens in. Region selection arrives with the travel system. */
+const DEFAULT_REGION_ID = 'losangeles';
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -19,18 +30,43 @@ export class BootScene extends Phaser.Scene {
   create(): void {
     this.cameras.main.setBackgroundColor(getPaletteColour('ui_00').hex);
     this.drawAlignmentTargets();
-    // Phase 1 is about the car, so boot straight onto the test strip.
-    this.scene.start('driving');
+
+    const status = createPixelText(
+      this,
+      Math.round(NATIVE_WIDTH / 2),
+      Math.round(NATIVE_HEIGHT / 2) + 16,
+      'LOADING LOS ANGELES',
+      getPaletteColour('ui_04').hex,
+    ).setOrigin(0.5, 0.5);
+
+    /*
+     * The Phase 1 test strip is still reachable with `?scene=driving`. It is where the
+     * car is tuned — a flat strip with distance markers and surface switches is a far
+     * better instrument for that than a street with buildings in the way.
+     */
+    const requested = new URLSearchParams(globalThis.location?.search ?? '').get('scene');
+    if (requested === 'driving') {
+      this.scene.start('driving');
+      return;
+    }
+
+    void loadBakedRegion(DEFAULT_REGION_ID)
+      .then((baked) => {
+        status.destroy();
+        this.scene.start(WORLD_SCENE_KEY, { baked });
+      })
+      .catch((cause: unknown) => {
+        // Failing visibly beats a black screen: the usual cause is that the region has
+        // never been baked, and the message says so.
+        status.setText(
+          `CANNOT LOAD REGION\n${cause instanceof Error ? cause.message : String(cause)}`
+            .toUpperCase()
+            .slice(0, 200),
+        );
+        status.setTint(Number.parseInt(getPaletteColour('alert_00').hex.slice(1), 16));
+      });
   }
 
-  /**
-   * Single-pixel corner marks and a centre cross.
-   *
-   * These exist to make a scaling regression visible immediately: at a correct
-   * integer scale each mark is a crisp square of exactly `zoom` device pixels. Under
-   * a fractional scale they smear or disappear, which is far easier to spot than
-   * subtly soft artwork.
-   */
   private drawAlignmentTargets(): void {
     const graphics = this.add.graphics();
     const mark = getPaletteColour('ui_04');

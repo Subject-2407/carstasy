@@ -31,8 +31,13 @@ export interface ActionBinding {
  * produced.
  */
 export const DEFAULT_BINDINGS: readonly ActionBinding[] = Object.freeze([
-  { action: InputAction.Throttle, sources: [{ kind: 'key', code: 'ArrowUp' }, { kind: 'key', code: 'KeyW' }] },
-  { action: InputAction.Brake, sources: [{ kind: 'key', code: 'ArrowDown' }, { kind: 'key', code: 'KeyS' }] },
+  /*
+   * The vertical arrows are lane changes, not the pedals, so throttle and brake are
+   * W and S alone. Sharing them was the first arrangement and it made every attempt to
+   * pull out overlap with the accelerator.
+   */
+  { action: InputAction.Throttle, sources: [{ kind: 'key', code: 'KeyW' }] },
+  { action: InputAction.Brake, sources: [{ kind: 'key', code: 'KeyS' }] },
   { action: InputAction.Clutch, sources: [{ kind: 'key', code: 'ShiftLeft' }] },
   { action: InputAction.SteerLeft, sources: [{ kind: 'key', code: 'ArrowLeft' }, { kind: 'key', code: 'KeyA' }] },
   { action: InputAction.SteerRight, sources: [{ kind: 'key', code: 'ArrowRight' }, { kind: 'key', code: 'KeyD' }] },
@@ -41,14 +46,15 @@ export const DEFAULT_BINDINGS: readonly ActionBinding[] = Object.freeze([
   { action: InputAction.ShiftDown, sources: [{ kind: 'key', code: 'KeyQ' }] },
   { action: InputAction.ToggleReverse, sources: [{ kind: 'key', code: 'KeyR' }] },
   { action: InputAction.Interact, sources: [{ kind: 'key', code: 'KeyF' }] },
+  { action: InputAction.StartEngine, sources: [{ kind: 'key', code: 'KeyG' }] },
   /*
-   * Lane changes get their own keys rather than sharing the steering ones. Steering is
-   * continuous and about the x axis — it is what turns the car around; a lane change is
-   * a discrete press that moves the car one lane up or down the screen. Binding both to
-   * the same key would make a turnaround attempt at a junction jump a lane instead.
+   * Lane changes get the vertical arrows. Steering is continuous and about the x axis —
+   * it is what turns the car around; a lane change is a discrete press that moves one
+   * lane up or down the screen, and on foot the same press steps across the road. They
+   * started on Q and E, which are the gear shifts, so every upshift also changed lane.
    */
-  { action: InputAction.LaneUp, sources: [{ kind: 'key', code: 'KeyQ' }] },
-  { action: InputAction.LaneDown, sources: [{ kind: 'key', code: 'KeyE' }] },
+  { action: InputAction.LaneUp, sources: [{ kind: 'key', code: 'ArrowUp' }] },
+  { action: InputAction.LaneDown, sources: [{ kind: 'key', code: 'ArrowDown' }] },
   { action: InputAction.WalkLeft, sources: [{ kind: 'key', code: 'ArrowLeft' }] },
   { action: InputAction.WalkRight, sources: [{ kind: 'key', code: 'ArrowRight' }] },
   { action: InputAction.ToggleDebugHud, sources: [{ kind: 'key', code: 'F3' }] },

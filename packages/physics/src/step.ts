@@ -224,10 +224,14 @@ export function stepVehicle(
     laneChangeRefused = true;
   }
 
-  // The starter shares the interact control: while driving there is nothing else to
-  // interact with, and it avoids inventing a binding for a once-in-a-while action.
+  /*
+   * The starter has its own control. It used to share `interact`, on the reasoning that
+   * there is nothing else to interact with while driving — which stopped being true the
+   * moment `interact` also meant "get out of the car", and the two then did opposite
+   * things on the same button.
+   */
   let started = false;
-  if (input.interact && canStartEngine(state.engineRunning, state.gear, state.clutchEngagement)) {
+  if (input.startEngine && canStartEngine(state.engineRunning, state.gear, state.clutchEngagement)) {
     state.engineRunning = true;
     state.engineRpm = starterRpm(engine);
     state.revLimiterLatched = false;

@@ -27,12 +27,40 @@ import type { InteriorDefinition, RegionDefinition } from '@carstasy/region-sche
 /** How long the corridor runs, metres. Eight streaming chunks. */
 const WIDTH_M = 1024;
 
-/** Depth of the far pavement, where every building stands. */
-const FAR_WALK_Y = -3;
-/** Depth of the near pavement, between the road and the camera. */
-const NEAR_WALK_Y = 6;
-/** Ground line the buildings stand on, one metre behind the far pavement. */
-const FACADE_Y = -4.5;
+/*
+ * The cross-section of the street, derived rather than chosen.
+ *
+ * Every one of these edges has to meet the next exactly. A pavement that stops short of
+ * its kerb leaves a strip of nothing between them, and in a side view "nothing" is the
+ * sky — a band of blue running down the middle of the street. Writing the edges down
+ * and computing the centres from them is the only version where that cannot happen; a
+ * hand-picked centre and width is a subtraction waiting to be got wrong.
+ */
+
+/** Where the carriageway begins and ends: half a lane either side of the outer lanes. */
+const FAR_ROAD_EDGE_Y = -LANE_SPACING_M / 2;
+const NEAR_ROAD_EDGE_Y = LANE_SPACING_M * 3 + LANE_SPACING_M / 2;
+/** The kerb face is four native pixels — a quarter of a metre at 16 px/m. */
+const KERB_DEPTH_M = 0.25;
+
+/** The far pavement: from the building line to the kerb. */
+const FACADE_Y = -4;
+const FAR_WALK_NEAR_EDGE_Y = FAR_ROAD_EDGE_Y - KERB_DEPTH_M;
+const FAR_WALK_Y = (FACADE_Y + FAR_WALK_NEAR_EDGE_Y) / 2;
+const FAR_WALK_WIDTH_M = FAR_WALK_NEAR_EDGE_Y - FACADE_Y;
+
+/**
+ * The near pavement: from its kerb to below the bottom of the frame.
+ *
+ * Deeper than anyone needs to walk, because it is also the *foreground plane*. A side
+ * view has nothing behind the camera, so the nearest surface has to reach the bottom of
+ * the view or the game shows sky under the road. Nine metres is the 144 px from the
+ * ground line to the bottom of a 360 px frame, with a metre in hand.
+ */
+const NEAR_WALK_FAR_EDGE_Y = NEAR_ROAD_EDGE_Y + KERB_DEPTH_M;
+const NEAR_WALK_NEAR_EDGE_Y = 10;
+const NEAR_WALK_Y = (NEAR_WALK_FAR_EDGE_Y + NEAR_WALK_NEAR_EDGE_Y) / 2;
+const NEAR_WALK_WIDTH_M = NEAR_WALK_NEAR_EDGE_Y - NEAR_WALK_FAR_EDGE_Y;
 
 /**
  * Lighting through the day, tuned to the sunset reference.
@@ -108,7 +136,7 @@ const REGION: Region = {
   latitude: 34.0522,
   longitude: -118.2437,
   widthM: WIDTH_M,
-  defaultSpawnM: 120,
+  defaultSpawnM: 96,
   audioProfile: {
     ambienceByTimeState: Object.fromEntries(
       TIME_STATES.map((state) => [state, `sfx_env_losangeles_ambience_${state}`]),
@@ -142,8 +170,11 @@ interface Frontage {
  * The frontages, laid out so the street has rhythm rather than a uniform wall.
  *
  * Gaps between some of them are deliberate: a continuous terrace for a kilometre reads
- * as a corridor, and Los Angeles is not a corridor. The two enterable buildings sit
- * either side of the default spawn, so the first thing a player can do is walk into one.
+ * as a corridor, and Los Angeles is not a corridor.
+ *
+ * The garage's door is ten metres from where a player spawns and the parked car is
+ * sixteen the other way — near enough that the first minute of the game is the whole
+ * loop rather than half a minute of walking to reach it.
  */
 const FRONTAGES: readonly Frontage[] = [
   { id: 'building_losangeles_shop_001', style: 'stucco', xM: 40, widthM: 16, heightM: 7 },
@@ -195,7 +226,13 @@ function buildingFrom(frontage: Frontage): RegionDefinition['buildings'][number]
     heightM: frontage.heightM,
     groundY: FACADE_Y,
     assetId: `building_${frontage.style}_ground_01`,
-    parallaxLayerId: 'buildings_main',
+    /*
+     * The gameplay layer, not `buildings_main`. A street frontage is *at* the street:
+     * a player walks up to its door, so it has to be drawn where it is. Parallax is
+     * visual only, and a building whose drawn position slides relative to its own
+     * entrance would put the door somewhere the prompt is not.
+     */
+    parallaxLayerId: 'gameplay',
   };
 
   if (frontage.interiorId === undefined) return base;
@@ -230,13 +267,18 @@ export function losAngelesRegion(): RegionDefinition {
      */
     parallaxLayers: [
       { id: 'sky', depth: 0, factor: 0 },
+      /*
+       * Both distance panels bottom out on the far pavement's line, so the city stands
+       * behind the street rather than through it. The offsets are the panel heights
+       * subtracted from where that line falls on screen: 160 and 96 below 152.
+       */
       {
         id: 'skyline_far',
         depth: 1,
         factor: 0.1,
         assetId: 'env_losangeles_skyline_far_01',
         tile: true,
-        yOffsetPx: 60,
+        yOffsetPx: 152 - 160,
       },
       {
         id: 'buildings_mid',
@@ -244,7 +286,7 @@ export function losAngelesRegion(): RegionDefinition {
         factor: 0.3,
         assetId: 'env_losangeles_skyline_mid_01',
         tile: true,
-        yOffsetPx: 150,
+        yOffsetPx: 152 - 96,
       },
       { id: 'buildings_main', depth: 3, factor: 0.7 },
       { id: 'gameplay', depth: 4, factor: 1 },
@@ -311,7 +353,7 @@ export function losAngelesRegion(): RegionDefinition {
         startM: 0,
         endM: WIDTH_M,
         centreY: FAR_WALK_Y,
-        widthM: 2,
+        widthM: FAR_WALK_WIDTH_M,
         servesBuildingIds: FRONTAGES.filter((f) => f.interiorId !== undefined).map((f) => f.id),
         connectsToPathIds: CROSSINGS.map((_, index) => `path_losangeles_crossing_${index + 1}`),
       },
@@ -321,7 +363,7 @@ export function losAngelesRegion(): RegionDefinition {
         startM: 0,
         endM: WIDTH_M,
         centreY: NEAR_WALK_Y,
-        widthM: 2,
+        widthM: NEAR_WALK_WIDTH_M,
         connectsToPathIds: CROSSINGS.map((_, index) => `path_losangeles_crossing_${index + 1}`),
       },
       ...CROSSINGS.map((xM, index) => ({
@@ -340,12 +382,12 @@ export function losAngelesRegion(): RegionDefinition {
     buildings: FRONTAGES.map(buildingFrom),
 
     spawnPoints: [
-      { id: 'spawn_losangeles_default', kind: 'player_default', xM: 120, yM: FAR_WALK_Y, facing: 1 },
-      { id: 'spawn_losangeles_arrival', kind: 'travel_arrival', xM: 126, yM: FAR_WALK_Y, facing: 1 },
+      { id: 'spawn_losangeles_default', kind: 'player_default', xM: 96, yM: FAR_WALK_Y, facing: 1 },
+      { id: 'spawn_losangeles_arrival', kind: 'travel_arrival', xM: 100, yM: FAR_WALK_Y, facing: 1 },
       {
         id: 'spawn_losangeles_park_01',
         kind: 'vehicle_parking',
-        xM: 132,
+        xM: 112,
         laneId: laneIds[3] as string,
         facing: 1,
       },

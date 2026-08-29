@@ -9,6 +9,7 @@ import Phaser from 'phaser';
 import { NATIVE_HEIGHT, NATIVE_WIDTH, getPaletteColour } from '@carstasy/game-data';
 import { BootScene } from '../scenes/boot-scene.js';
 import { DrivingScene } from '../scenes/driving-scene.js';
+import { WorldScene } from '../scenes/world-scene.js';
 import { DebugOverlayScene } from '../scenes/debug-overlay-scene.js';
 
 export function createGameConfig(parent: HTMLElement): Phaser.Types.Core.GameConfig {
@@ -50,6 +51,11 @@ export function createGameConfig(parent: HTMLElement): Phaser.Types.Core.GameCon
     },
 
     banner: false,
-    scene: [BootScene, DrivingScene, DebugOverlayScene],
+    /*
+     * `BootScene` fetches the region and starts `WorldScene`. `DrivingScene` is the
+     * Phase 1 test strip, still registered because it is the right instrument for
+     * tuning the car — reachable with `?scene=driving`.
+     */
+    scene: [BootScene, WorldScene, DrivingScene, DebugOverlayScene],
   };
 }

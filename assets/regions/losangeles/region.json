@@ -20,6 +20,7 @@
       "spawnPointIds": [
         "spawn_losangeles_default",
         "spawn_losangeles_arrival",
+        "spawn_losangeles_park_01",
         "spawn_losangeles_garage_exit"
       ],
       "startM": 0,
@@ -43,7 +44,6 @@
         "road_losangeles_main"
       ],
       "spawnPointIds": [
-        "spawn_losangeles_park_01",
         "spawn_losangeles_store_exit"
       ],
       "startM": 128,
@@ -175,11 +175,11 @@
     "buildings": [
       {
         "assetId": "building_stucco_ground_01",
-        "groundY": -4.5,
+        "groundY": -4,
         "heightM": 7,
         "id": "building_losangeles_shop_001",
         "kind": "decorative",
-        "parallaxLayerId": "buildings_main",
+        "parallaxLayerId": "gameplay",
         "widthM": 16,
         "xM": 40
       },
@@ -188,25 +188,25 @@
         "entrance": {
           "interiorId": "interior_losangeles_garage_001",
           "promptRadiusM": 2,
-          "standY": -3,
+          "standY": -2.4375,
           "xM": 86
         },
-        "groundY": -4.5,
+        "groundY": -4,
         "heightM": 8,
         "id": "building_losangeles_garage_001",
         "kind": "special",
-        "parallaxLayerId": "buildings_main",
+        "parallaxLayerId": "gameplay",
         "service": "garage",
         "widthM": 24,
         "xM": 74
       },
       {
         "assetId": "building_stucco_ground_01",
-        "groundY": -4.5,
+        "groundY": -4,
         "heightM": 10,
         "id": "building_losangeles_block_001",
         "kind": "decorative",
-        "parallaxLayerId": "buildings_main",
+        "parallaxLayerId": "gameplay",
         "widthM": 20,
         "xM": 108
       },
@@ -215,134 +215,134 @@
         "entrance": {
           "interiorId": "interior_losangeles_store_001",
           "promptRadiusM": 2,
-          "standY": -3,
+          "standY": -2.4375,
           "xM": 149
         },
-        "groundY": -4.5,
+        "groundY": -4,
         "heightM": 9,
         "id": "building_losangeles_store_001",
         "kind": "enterable",
-        "parallaxLayerId": "buildings_main",
+        "parallaxLayerId": "gameplay",
         "widthM": 18,
         "xM": 140
       },
       {
         "assetId": "building_office_ground_01",
-        "groundY": -4.5,
+        "groundY": -4,
         "heightM": 26,
         "id": "building_losangeles_tower_001",
         "kind": "decorative",
-        "parallaxLayerId": "buildings_main",
+        "parallaxLayerId": "gameplay",
         "widthM": 32,
         "xM": 190
       },
       {
         "assetId": "building_stucco_ground_01",
-        "groundY": -4.5,
+        "groundY": -4,
         "heightM": 7,
         "id": "building_losangeles_block_002",
         "kind": "decorative",
-        "parallaxLayerId": "buildings_main",
+        "parallaxLayerId": "gameplay",
         "widthM": 24,
         "xM": 240
       },
       {
         "assetId": "building_brick_ground_01",
-        "groundY": -4.5,
+        "groundY": -4,
         "heightM": 13,
         "id": "building_losangeles_block_003",
         "kind": "decorative",
-        "parallaxLayerId": "buildings_main",
+        "parallaxLayerId": "gameplay",
         "widthM": 28,
         "xM": 300
       },
       {
         "assetId": "building_office_ground_01",
-        "groundY": -4.5,
+        "groundY": -4,
         "heightM": 32,
         "id": "building_losangeles_tower_002",
         "kind": "decorative",
-        "parallaxLayerId": "buildings_main",
+        "parallaxLayerId": "gameplay",
         "widthM": 36,
         "xM": 360
       },
       {
         "assetId": "building_stucco_ground_01",
-        "groundY": -4.5,
+        "groundY": -4,
         "heightM": 7,
         "id": "building_losangeles_block_004",
         "kind": "decorative",
-        "parallaxLayerId": "buildings_main",
+        "parallaxLayerId": "gameplay",
         "widthM": 22,
         "xM": 430
       },
       {
         "assetId": "building_brick_ground_01",
-        "groundY": -4.5,
+        "groundY": -4,
         "heightM": 10,
         "id": "building_losangeles_block_005",
         "kind": "decorative",
-        "parallaxLayerId": "buildings_main",
+        "parallaxLayerId": "gameplay",
         "widthM": 26,
         "xM": 470
       },
       {
         "assetId": "building_office_ground_01",
-        "groundY": -4.5,
+        "groundY": -4,
         "heightM": 29,
         "id": "building_losangeles_tower_003",
         "kind": "decorative",
-        "parallaxLayerId": "buildings_main",
+        "parallaxLayerId": "gameplay",
         "widthM": 30,
         "xM": 540
       },
       {
         "assetId": "building_stucco_ground_01",
-        "groundY": -4.5,
+        "groundY": -4,
         "heightM": 7,
         "id": "building_losangeles_block_006",
         "kind": "decorative",
-        "parallaxLayerId": "buildings_main",
+        "parallaxLayerId": "gameplay",
         "widthM": 24,
         "xM": 620
       },
       {
         "assetId": "building_brick_ground_01",
-        "groundY": -4.5,
+        "groundY": -4,
         "heightM": 16,
         "id": "building_losangeles_block_007",
         "kind": "decorative",
-        "parallaxLayerId": "buildings_main",
+        "parallaxLayerId": "gameplay",
         "widthM": 30,
         "xM": 700
       },
       {
         "assetId": "building_stucco_ground_01",
-        "groundY": -4.5,
+        "groundY": -4,
         "heightM": 7,
         "id": "building_losangeles_block_008",
         "kind": "decorative",
-        "parallaxLayerId": "buildings_main",
+        "parallaxLayerId": "gameplay",
         "widthM": 26,
         "xM": 790
       },
       {
         "assetId": "building_office_ground_01",
-        "groundY": -4.5,
+        "groundY": -4,
         "heightM": 23,
         "id": "building_losangeles_tower_004",
         "kind": "decorative",
-        "parallaxLayerId": "buildings_main",
+        "parallaxLayerId": "gameplay",
         "widthM": 34,
         "xM": 860
       },
       {
         "assetId": "building_stucco_ground_01",
-        "groundY": -4.5,
+        "groundY": -4,
         "heightM": 10,
         "id": "building_losangeles_block_009",
         "kind": "decorative",
-        "parallaxLayerId": "buildings_main",
+        "parallaxLayerId": "gameplay",
         "widthM": 28,
         "xM": 940
       }
@@ -360,7 +360,7 @@
         "factor": 0.1,
         "id": "skyline_far",
         "tile": true,
-        "yOffsetPx": 60
+        "yOffsetPx": -8
       },
       {
         "assetId": "env_losangeles_skyline_mid_01",
@@ -368,7 +368,7 @@
         "factor": 0.3,
         "id": "buildings_mid",
         "tile": true,
-        "yOffsetPx": 150
+        "yOffsetPx": 56
       },
       {
         "depth": 3,
@@ -388,7 +388,7 @@
     ],
     "pedestrianPaths": [
       {
-        "centreY": -3,
+        "centreY": -2.4375,
         "connectsToPathIds": [
           "path_losangeles_crossing_1",
           "path_losangeles_crossing_2"
@@ -401,10 +401,10 @@
           "building_losangeles_store_001"
         ],
         "startM": 0,
-        "widthM": 2
+        "widthM": 3.125
       },
       {
-        "centreY": 6,
+        "centreY": 7.3125,
         "connectsToPathIds": [
           "path_losangeles_crossing_1",
           "path_losangeles_crossing_2"
@@ -413,10 +413,10 @@
         "id": "path_losangeles_near",
         "kind": "sidewalk",
         "startM": 0,
-        "widthM": 2
+        "widthM": 5.375
       },
       {
-        "centreY": 1.5,
+        "centreY": 2.4375,
         "connectsToPathIds": [
           "path_losangeles_far",
           "path_losangeles_near"
@@ -431,10 +431,10 @@
         "id": "path_losangeles_crossing_1",
         "kind": "crossing",
         "startM": 126,
-        "widthM": 12
+        "widthM": 12.75
       },
       {
-        "centreY": 1.5,
+        "centreY": 2.4375,
         "connectsToPathIds": [
           "path_losangeles_far",
           "path_losangeles_near"
@@ -449,7 +449,7 @@
         "id": "path_losangeles_crossing_2",
         "kind": "crossing",
         "startM": 510,
-        "widthM": 12
+        "widthM": 12.75
       }
     ],
     "region": {
@@ -468,7 +468,7 @@
         "musicTrackIds": []
       },
       "country": "US",
-      "defaultSpawnM": 120,
+      "defaultSpawnM": 96,
       "id": "losangeles",
       "latitude": 34.0522,
       "lightingProfile": {
@@ -614,22 +614,22 @@
         "facing": 1,
         "id": "spawn_losangeles_default",
         "kind": "player_default",
-        "xM": 120,
-        "yM": -3
+        "xM": 96,
+        "yM": -2.4375
       },
       {
         "facing": 1,
         "id": "spawn_losangeles_arrival",
         "kind": "travel_arrival",
-        "xM": 126,
-        "yM": -3
+        "xM": 100,
+        "yM": -2.4375
       },
       {
         "facing": 1,
         "id": "spawn_losangeles_park_01",
         "kind": "vehicle_parking",
         "laneId": "road_losangeles_main_3",
-        "xM": 132
+        "xM": 112
       },
       {
         "facing": 1,
@@ -644,7 +644,7 @@
         "id": "spawn_losangeles_garage_exit",
         "kind": "interior_exit",
         "xM": 86,
-        "yM": -3
+        "yM": -2.4375
       },
       {
         "facing": 1,
@@ -652,7 +652,7 @@
         "id": "spawn_losangeles_store_exit",
         "kind": "interior_exit",
         "xM": 149,
-        "yM": -3
+        "yM": -2.4375
       }
     ],
     "zones": [
@@ -665,21 +665,21 @@
         "startM": 640
       },
       {
-        "bottomY": -2,
+        "bottomY": -1.4375,
         "endM": 300,
         "id": "zone_losangeles_plaza",
         "kind": "no_vehicles",
         "startM": 264,
-        "topY": -4.5
+        "topY": -4
       },
       {
-        "bottomY": -2,
+        "bottomY": -1.4375,
         "endM": 940,
         "id": "zone_losangeles_lot",
         "kind": "surface",
         "startM": 900,
         "surface": "dirt",
-        "topY": -5
+        "topY": -4.4375
       }
     ]
   },
