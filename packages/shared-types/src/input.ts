@@ -55,6 +55,16 @@ export interface InputFrame {
    */
   steer: number;
 
+  /**
+   * `-1..1` walking, for a player on foot. Negative is left.
+   *
+   * Its own axis rather than a second use of `steer`, even though a player is never
+   * driving and walking at once. The two are separately rebindable, so a
+   * player who steers with the arrows and walks with A and D would otherwise have
+   * every footstep also turn whatever car they were in.
+   */
+  walk: number;
+
   handbrake: boolean;
   shiftUp: boolean;
   shiftDown: boolean;
@@ -82,6 +92,7 @@ export const NEUTRAL_INPUT_FRAME: Readonly<InputFrame> = Object.freeze({
   brake: 0,
   clutch: 0,
   steer: 0,
+  walk: 0,
   handbrake: false,
   shiftUp: false,
   shiftDown: false,

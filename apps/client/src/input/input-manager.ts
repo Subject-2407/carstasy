@@ -47,6 +47,7 @@ export class InputManager {
   private brakeAxis = 0;
   private clutchAxis = 0;
   private steerAxis = 0;
+  private walkAxis = 0;
 
   private sequence = 0;
   private gamepadIndex: number | null;
@@ -190,18 +191,41 @@ export class InputManager {
         deltaSeconds,
       );
 
+    this.walkAxis = this.advanceDigitalAxisPair(
+      this.walkAxis,
+      InputAction.WalkLeft,
+      InputAction.WalkRight,
+      deltaSeconds,
+    );
+
     const analogSteer = this.readAnalog(InputAction.SteerRight);
-    if (analogSteer !== null) {
-      this.steerAxis = analogSteer;
-    } else {
-      const left = this.isActionHeld(InputAction.SteerLeft);
-      const right = this.isActionHeld(InputAction.SteerRight);
-      // Both held cancels out and centres, rather than favouring one arbitrarily.
-      const target = left === right ? 0 : right ? 1 : -1;
-      const seconds = target === 0 ? rates.steerReleaseSeconds : rates.steerPressSeconds;
-      this.steerAxis =
-        seconds <= 0 ? target : moveTowards(this.steerAxis, target, deltaSeconds / seconds);
-    }
+    this.steerAxis =
+      analogSteer ?? this.advanceDigitalAxisPair(
+        this.steerAxis,
+        InputAction.SteerLeft,
+        InputAction.SteerRight,
+        deltaSeconds,
+      );
+  }
+
+  /**
+   * Advance a bipolar digital axis from a left/right action pair.
+   *
+   * Both held cancels out and centres, rather than favouring one arbitrarily — a
+   * player rolling their fingers across two keys should not get a lurch out of it.
+   */
+  private advanceDigitalAxisPair(
+    current: number,
+    leftAction: InputAction,
+    rightAction: InputAction,
+    deltaSeconds: number,
+  ): number {
+    const rates = this.axisRates;
+    const left = this.isActionHeld(leftAction);
+    const right = this.isActionHeld(rightAction);
+    const target = left === right ? 0 : right ? 1 : -1;
+    const seconds = target === 0 ? rates.steerReleaseSeconds : rates.steerPressSeconds;
+    return seconds <= 0 ? target : moveTowards(current, target, deltaSeconds / seconds);
   }
 
   /**
@@ -232,6 +256,7 @@ export class InputManager {
       brake: quantizeUnitAxis(clamp01(this.brakeAxis)),
       clutch: quantizeUnitAxis(clamp01(this.clutchAxis)),
       steer: quantizeSignedAxis(clampSigned(this.steerAxis)),
+      walk: quantizeSignedAxis(clampSigned(this.walkAxis)),
       handbrake: this.isActionHeld(InputAction.Handbrake),
       shiftUp: consumeEdges && this.wasPressed(InputAction.ShiftUp),
       shiftDown: consumeEdges && this.wasPressed(InputAction.ShiftDown),
@@ -269,5 +294,6 @@ export class InputManager {
     this.brakeAxis = 0;
     this.clutchAxis = 0;
     this.steerAxis = 0;
+    this.walkAxis = 0;
   }
 }

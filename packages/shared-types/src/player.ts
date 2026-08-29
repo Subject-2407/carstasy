@@ -87,6 +87,13 @@ export interface PlayerDynamicState {
   playerId: PlayerId;
   state: PlayerState;
   positionM: number;
+  /**
+   * Position across the scene, metres, in world y. Down-positive, toward the camera.
+   *
+   * The same axis a vehicle's `lateralM` uses. It is which pavement or lane the player
+   * is on, and it is why an avatar can walk behind a parked car rather than through it.
+   */
+  lateralM: number;
   velocityMs: number;
   facing: Facing;
   /** Set while driving or riding; `null` on foot. */
