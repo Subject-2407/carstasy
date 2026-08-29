@@ -127,6 +127,25 @@ async function checkPhysicsIsHeadlessAndDeterministic() {
   }
 }
 
+/**
+ * No package may import a renderer.
+ *
+ * `packages/physics` has its own, stricter rule; this is the general one. Region data,
+ * game data and shared types are all read by the server and by build tools that have
+ * no DOM at all, and a stray Phaser import in any of them takes the whole server down
+ * at require time rather than at a point that would explain itself.
+ */
+async function checkPackagesAreRendererFree() {
+  for (const file of await collectSources(join(ROOT, 'packages'))) {
+    const source = await readFile(file, 'utf8');
+    for (const specifier of importsOf(source)) {
+      if (/^phaser/.test(specifier)) {
+        fail(rel(file), `imports "${specifier}"`, 'Phaser is a renderer and belongs in apps/client only');
+      }
+    }
+  }
+}
+
 async function checkSharedTypesHasNoRuntimeDependencies() {
   const manifestPath = join(ROOT, 'packages', 'shared-types', 'package.json');
   let manifest;
@@ -178,6 +197,7 @@ async function checkUtilitiesIsALeaf() {
 // ---------------------------------------------------------------------------
 
 await checkPackagesDoNotImportApps();
+await checkPackagesAreRendererFree();
 await checkPhysicsIsHeadlessAndDeterministic();
 await checkSharedTypesHasNoRuntimeDependencies();
 await checkClientDoesNotImportServer();

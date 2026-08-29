@@ -17,6 +17,23 @@ export type GarageId = string;
 export type RegionId = string;
 /** A single running simulation instance of a region. */
 export type RegionInstanceId = string;
+
+/** A road in a region's network. e.g. `road_losangeles_042`. */
+export type RoadId = string;
+/** One lane of one road. e.g. `road_losangeles_042_1`. */
+export type LaneId = string;
+/** A pedestrian navigation surface — a separate surface, not a lane. */
+export type PedestrianPathId = string;
+/** An intersection or junction node that lanes enter and leave through. */
+export type NodeId = string;
+export type BuildingId = string;
+/** An interior sub-map, loaded separately from the region that links to it. */
+export type InteriorId = string;
+export type SpawnPointId = string;
+/** A region area that overrides acoustics, surface or access. */
+export type ZoneId = string;
+/** One parallax depth layer of a region. */
+export type ParallaxLayerId = string;
 export type EventId = string;
 export type EventInstanceId = string;
 export type LicenseId = string;
