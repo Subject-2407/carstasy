@@ -146,6 +146,21 @@ importers:
         specifier: workspace:*
         version: link:../../packages/utilities
 
+  tools/sprite-atlas-builder:
+    dependencies:
+      '@carstasy/asset-forge':
+        specifier: workspace:*
+        version: link:../asset-forge
+      '@carstasy/asset-validator':
+        specifier: workspace:*
+        version: link:../asset-validator
+      '@carstasy/game-data':
+        specifier: workspace:*
+        version: link:../../packages/game-data
+      '@carstasy/utilities':
+        specifier: workspace:*
+        version: link:../../packages/utilities
+
 packages:
 
   '@esbuild/aix-ppc64@0.21.5':

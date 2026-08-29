@@ -1,0 +1,6 @@
+{
+  "_comment": "Exemptions for tools/asset-validator. Every entry needs a reason.",
+  "ignore": [
+    "atlases/**"
+  ]
+}
