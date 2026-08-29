@@ -20,6 +20,7 @@
 export * from './road.js';
 export * from './surfaces.js';
 export * from './occupancy.js';
+export * from './pedestrian.js';
 export * from './parallax.js';
 export * from './definition.js';
 export * from './validate.js';
