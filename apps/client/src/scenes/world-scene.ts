@@ -161,8 +161,8 @@ export class WorldScene extends Phaser.Scene {
      * before `pnpm dev` will run is a client that fails on a fresh checkout. Consuming
      * them is a texture-bind optimisation and belongs with the performance pass.
      */
-    const queue = (assetId: string): void => {
-      const path = spritePathFor(assetId);
+    const queue = (assetId: string, vehicleBrandId?: string): void => {
+      const path = spritePathFor(assetId, vehicleBrandId);
       if (path !== null) this.load.image(assetId, path);
     };
 
@@ -181,7 +181,7 @@ export class WorldScene extends Phaser.Scene {
       if (layer.assetId !== undefined) queue(layer.assetId);
     }
 
-    queue(`${VEHICLE_SEDAN_001.id}_body_right`);
+    queue(`${VEHICLE_SEDAN_001.id}_body_right`, VEHICLE_SEDAN_001.manufacturer);
   }
 
   create(): void {

@@ -208,6 +208,7 @@ describe('the runtime manifest', () => {
 
   it('records what the runtime needs to crossfade without hardcoding it', () => {
     expect(manifest.vehicleId).toBe(model.id);
+    expect(manifest.brandId).toBe(model.manufacturer);
     expect(manifest.firingOrderDivisor).toBe(30);
     expect(manifest.idleRpm).toBe(model.engine.idleRpm);
     expect(manifest.layers).toHaveLength(5);

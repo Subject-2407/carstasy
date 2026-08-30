@@ -110,6 +110,18 @@ describe('a well-formed vehicle', () => {
   });
 });
 
+describe('a vehicle grouped under a brand folder', () => {
+  it('passes identically, brand folder dropped from the id', async () => {
+    await write('vehicles/meridian/vehicle_sedan_001/metadata/vehicle.json', vehicleMetadata());
+    await write('vehicles/meridian/vehicle_sedan_001/sprites/base/body_right.png', sedanBody());
+
+    const report = await validateAssets({ assetsRoot: root });
+    expect(report.issues).toEqual([]);
+    expect(report.ok).toBe(true);
+    expect(report.checked).toBe(2);
+  });
+});
+
 describe('naming rules', () => {
   it('rejects a file outside any asset category', async () => {
     await write('nonsense/thing.png', sedanBody());

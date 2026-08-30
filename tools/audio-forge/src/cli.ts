@@ -48,7 +48,9 @@ async function writeIfChanged(path: string, bytes: Uint8Array): Promise<void> {
 
 async function main(): Promise<number> {
   for (const model of VEHICLE_MODELS) {
-    const engineDir = join(ASSETS_ROOT, 'vehicles', model.id, 'audio', 'engine');
+    // Brand-nested, matching tools/asset-forge: `vehicles/<brand>/<model_id>/...`.
+    const vehicleRoot = join(ASSETS_ROOT, 'vehicles', model.manufacturer, model.id);
+    const engineDir = join(vehicleRoot, 'audio', 'engine');
     const layers = renderEngineLayers(model);
 
     for (const layer of layers) {
@@ -62,7 +64,7 @@ async function main(): Promise<number> {
 
     const manifest = buildEngineManifest(model, layers);
     await writeIfChanged(
-      join(ASSETS_ROOT, 'vehicles', model.id, 'metadata', 'audio.json'),
+      join(vehicleRoot, 'metadata', 'audio.json'),
       new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`),
     );
 

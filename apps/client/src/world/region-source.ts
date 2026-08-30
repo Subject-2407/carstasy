@@ -44,19 +44,26 @@ const ROOT_BY_TOKEN: Readonly<Record<string, string>> = {
  * `road_asphalt_lane_01` becomes `roads/asphalt/lane_01.png`: the first token picks
  * the directory, and the rest are path segments in order. Vehicles are the one shape
  * that needs more than that, because their id carries an owning entity folder and a
- * structural one the id dropped.
+ * structural one the id dropped — and because the file tree also groups vehicles by
+ * brand (`vehicles/<brand>/<model_id>/...`), a folder the asset id itself does not
+ * carry (a model id is already globally unique; see `deriveAssetIdentity` in
+ * `tools/asset-validator`). The brand has to come from the caller, which is why
+ * vehicle ids are the one case `spritePathFor` cannot resolve from the string alone.
  */
-export function spritePathFor(assetId: string): string | null {
+export function spritePathFor(assetId: string, vehicleBrandId?: string): string | null {
   const [token, ...rest] = assetId.split('_');
   if (token === undefined || rest.length === 0) return null;
   const root = ROOT_BY_TOKEN[token];
   if (root === undefined) return null;
 
   if (token === 'vehicle') {
-    // `vehicle_sedan_001_body_right` -> `vehicles/vehicle_sedan_001/sprites/base/body_right.png`
+    if (vehicleBrandId === undefined) {
+      throw new Error(`spritePathFor: vehicle asset "${assetId}" requires a brand id`);
+    }
+    // `vehicle_sedan_001_body_right` -> `vehicles/<brand>/vehicle_sedan_001/sprites/base/body_right.png`
     const owner = `vehicle_${rest.slice(0, 2).join('_')}`;
     const leaf = rest.slice(2).join('_');
-    return `${ASSET_BASE}/${root}/${owner}/sprites/base/${leaf}.png`;
+    return `${ASSET_BASE}/${root}/${vehicleBrandId}/${owner}/sprites/base/${leaf}.png`;
   }
 
   if (token === 'avatar') {

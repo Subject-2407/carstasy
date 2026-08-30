@@ -184,6 +184,8 @@ export function renderEngineLayers(
  */
 export interface EngineAudioManifest {
   vehicleId: string;
+  /** The manufacturer folder the audio lives under: `vehicles/<brandId>/<vehicleId>/`. */
+  brandId: string;
   generatedBy: string;
   sampleRateHz: number;
   cylinders: number;
@@ -209,6 +211,7 @@ export function buildEngineManifest(
 ): EngineAudioManifest {
   return {
     vehicleId: model.id,
+    brandId: model.manufacturer,
     generatedBy: 'tools/audio-forge — regenerate with pnpm assets:forge',
     sampleRateHz,
     cylinders: 4,

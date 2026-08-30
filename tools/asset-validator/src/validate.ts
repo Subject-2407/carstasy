@@ -141,7 +141,10 @@ export async function validateAssets(options: ValidationOptions): Promise<Valida
     }
 
     if (metadata !== null) {
-      const directoryId = asset.relativePath.split('/')[1] as string;
+      // Not a fixed path-split index: a brand grouping folder can sit between the
+      // category root and the model directory (`vehicles/<brand>/vehicle_sedan_001/`),
+      // so the owner is whichever segment the id derivation already found.
+      const directoryId = asset.ownerId ?? '';
       if (metadata.id !== directoryId) {
         issues.push({
           level: 'error',
