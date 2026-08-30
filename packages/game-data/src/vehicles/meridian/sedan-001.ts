@@ -6,7 +6,7 @@
  * core skill mechanic (SRS §12).
  *
  * This TypeScript file is the **single source of truth** for the model. It is data,
- * not code — no logic lives here — and `assets/vehicles/vehicle_sedan_001/metadata/`
+ * not code — no logic lives here — and `assets/vehicles/meridian/vehicle_sedan_001/metadata/`
  * is generated from it by `tools/asset-forge` rather than hand-written, so the
  * on-disk metadata the validator checks and the spec the physics runs cannot drift
  * apart. Being TypeScript rather than JSON also keeps it importable by the headless
@@ -14,8 +14,8 @@
  */
 
 import type { VehicleModel } from '@carstasy/shared-types';
-import { getVehicleSpriteContract } from '../constants.js';
-import { classForTotalRating, computeVehicleRatings } from '../ratings.js';
+import { getVehicleSpriteContract } from '../../constants.js';
+import { classForTotalRating, computeVehicleRatings } from '../../ratings.js';
 
 const SEDAN_CONTRACT = getVehicleSpriteContract('sedan');
 

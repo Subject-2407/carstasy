@@ -11,7 +11,7 @@ import {
   computeVehicleRatings,
 } from '../src/ratings.js';
 import { VEHICLE_MODELS, getVehicleModel, hasVehicleModel } from '../src/vehicles/index.js';
-import { VEHICLE_SEDAN_001 as sedan } from '../src/vehicles/vehicle-sedan-001.js';
+import { VEHICLE_SEDAN_001 as sedan } from '../src/vehicles/meridian/sedan-001.js';
 
 describe('vehicle registry', () => {
   it('resolves models by id and reports unknown ones loudly', () => {
