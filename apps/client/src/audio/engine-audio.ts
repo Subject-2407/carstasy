@@ -52,7 +52,7 @@ export class EngineAudio {
   static preloadKeys(manifest: EngineAudioManifest): { key: string; url: string }[] {
     return manifest.layers.map((layer) => ({
       key: `engine_${manifest.vehicleId}_${layer.name}`,
-      url: `/vehicles/${manifest.vehicleId}/audio/engine/${layer.file}`,
+      url: `/vehicles/${manifest.brandId}/${manifest.vehicleId}/audio/engine/${layer.file}`,
     }));
   }
 

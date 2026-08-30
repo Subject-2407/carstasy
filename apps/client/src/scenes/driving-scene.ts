@@ -38,7 +38,7 @@ import { FollowCamera } from '../game/camera.js';
 import { InputManager } from '../input/input-manager.js';
 import { EngineAudio } from '../audio/engine-audio.js';
 import { registerVehicleDebugSection } from '../ui/vehicle-debug-section.js';
-import engineManifest from '../../../../assets/vehicles/vehicle_sedan_001/metadata/audio.json';
+import engineManifest from '../../../../assets/vehicles/meridian/vehicle_sedan_001/metadata/audio.json';
 import type { EngineAudioManifest } from '@carstasy/audio-forge';
 
 export const DRIVING_SCENE_KEY = 'driving';
@@ -112,7 +112,7 @@ export class DrivingScene extends Phaser.Scene {
      */
     this.load.image(
       `${model.id}_body`,
-      `/vehicles/${model.id}/sprites/base/body_right.png`,
+      `/vehicles/${model.manufacturer}/${model.id}/sprites/base/body_right.png`,
     );
     for (const { key, url } of EngineAudio.preloadKeys(engineManifest as EngineAudioManifest)) {
       this.load.audio(key, url);

@@ -75,7 +75,10 @@ async function main(): Promise<number> {
       continue;
     }
 
-    const vehicleRoot = join(ASSETS_ROOT, 'vehicles', model.id);
+    // Brand-nested: `vehicles/<brand>/<model_id>/...`. The brand folder groups a
+    // manufacturer's lineup for humans browsing the tree; it carries no naming
+    // information of its own; the model id is already globally unique.
+    const vehicleRoot = join(ASSETS_ROOT, 'vehicles', model.manufacturer, model.id);
 
     // Metadata first: the validator checks every sprite against it, so a run that
     // failed halfway should still leave the contract on disk.

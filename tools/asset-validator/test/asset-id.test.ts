@@ -43,6 +43,22 @@ describe('deriveAssetIdentity', () => {
     expect(deriveAssetIdentity('roads/road_asphalt_lane_03.png')?.ownerId).toBeNull();
   });
 
+  it('drops a brand grouping folder ahead of the model directory', () => {
+    // `vehicles/<brand>/<model_id>/...` groups a manufacturer's lineup for humans
+    // browsing the tree. The model id is already globally unique, so the brand
+    // folder contributes nothing to the id or the owner — same treatment as a
+    // structural folder like `sprites/` or `base/`.
+    const identity = deriveAssetIdentity(
+      'vehicles/meridian/vehicle_sedan_001/sprites/base/body_right.png',
+    );
+    expect(identity?.id).toBe('vehicle_sedan_001_body_right');
+    expect(identity?.ownerId).toBe('vehicle_sedan_001');
+
+    expect(idOf('vehicles/meridian/vehicle_sedan_001/audio/engine/high_01.ogg')).toBe(
+      'sfx_vehicle_sedan_001_engine_high_01',
+    );
+  });
+
   it('classifies file kinds', () => {
     expect(deriveAssetIdentity('roads/road_a.png')?.kind).toBe('sprite');
     expect(deriveAssetIdentity('audio/rain_01.ogg')?.kind).toBe('audio');

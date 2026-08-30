@@ -118,14 +118,18 @@ export function deriveAssetIdentity(relativePath: string): DerivedAssetIdentity 
 
   // An entity folder is one that already carries a category prefix, e.g.
   // `vehicles/vehicle_sedan_001/`. That folder names the thing the asset belongs to.
-  const first = middle[0];
-  const ownerId =
-    first !== undefined && ASSET_CATEGORY_TOKENS.some((token) => first.startsWith(`${token}_`))
-      ? first
-      : null;
+  // It is searched for rather than assumed to be first, because an entity may sit
+  // inside a purely organisational grouping folder — `vehicles/<brand>/vehicle_sedan_001/`
+  // — that groups files for humans browsing the tree without being part of the name.
+  // The model id is already globally unique, so the grouping folder contributes
+  // nothing to the id and is dropped exactly like a structural folder would be.
+  const ownerIndex = middle.findIndex((segment) =>
+    ASSET_CATEGORY_TOKENS.some((token) => segment.startsWith(`${token}_`)),
+  );
+  const ownerId = ownerIndex === -1 ? null : (middle[ownerIndex] as string);
 
   const token = TOKEN_BY_CATEGORY[category];
-  const parts = [...middle, stem];
+  const parts = [...(ownerIndex === -1 ? middle : middle.slice(ownerIndex)), stem];
 
   // Do not prefix a category token that the path already supplies.
   if (parts[0] !== token && !(parts[0] as string).startsWith(`${token}_`)) {
