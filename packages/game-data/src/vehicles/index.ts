@@ -1,13 +1,15 @@
 /**
  * The vehicle registry.
  *
- * Adding a vehicle means adding a data module here and nothing else. If a new
- * vehicle ever requires touching engine code, the system design is wrong and should
- * be flagged.
+ * Adding a vehicle means adding a data module under `<brand_id>/` here and nothing
+ * else. If a new vehicle ever requires touching engine code, the system design is
+ * wrong and should be flagged. The brand-folder nesting mirrors
+ * `assets/vehicles/<brand_id>/<model_id>/` — the two trees group the same lineup
+ * the same way, so a new manufacturer means one new folder in each.
  */
 
 import type { VehicleModel, VehicleModelId } from '@carstasy/shared-types';
-import { VEHICLE_SEDAN_001 } from './vehicle-sedan-001.js';
+import { VEHICLE_SEDAN_001 } from './meridian/sedan-001.js';
 
 export { VEHICLE_SEDAN_001 };
 
