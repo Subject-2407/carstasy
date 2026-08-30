@@ -224,6 +224,19 @@ export type VehicleClass = (typeof VehicleClass)[keyof typeof VehicleClass];
 /** Ordered best-first, so index doubles as rank. */
 export const VEHICLE_CLASSES = Object.freeze(['S', 'A', 'B', 'C', 'D'] as const);
 
+/**
+ * A brand's market position. Independent of `VehicleClass`:
+ * a premium marque can still sell a C-class model, the way a real luxury brand's
+ * base trim is not its flagship.
+ */
+export const BrandTier = {
+  Economy: 'economy',
+  Mainstream: 'mainstream',
+  Premium: 'premium',
+  Exotic: 'exotic',
+} as const;
+export type BrandTier = (typeof BrandTier)[keyof typeof BrandTier];
+
 export const DriveType = {
   Fwd: 'fwd',
   Rwd: 'rwd',

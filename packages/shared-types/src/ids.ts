@@ -11,6 +11,8 @@ export type AvatarId = string;
 export type VehicleId = string;
 /** Id of a vehicle *model* (the design), not an owned instance. e.g. `vehicle_sedan_001`. */
 export type VehicleModelId = string;
+/** Id of a vehicle manufacturer. e.g. `meridian`. */
+export type BrandId = string;
 export type PartId = string;
 export type UpgradeId = string;
 export type GarageId = string;
