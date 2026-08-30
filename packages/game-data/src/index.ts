@@ -14,4 +14,5 @@ export * from './palette.js';
 export * from './surfaces.js';
 export * from './time-state.js';
 export * from './ratings.js';
+export * from './brands.js';
 export * from './vehicles/index.js';

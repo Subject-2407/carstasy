@@ -9,8 +9,17 @@
  * - `VehicleDynamicState` — the per-tick physics state produced by `@carstasy/physics`.
  */
 
-import type { GarageId, PartId, PlayerId, UpgradeId, VehicleId, VehicleModelId } from './ids.js';
 import type {
+  BrandId,
+  GarageId,
+  PartId,
+  PlayerId,
+  UpgradeId,
+  VehicleId,
+  VehicleModelId,
+} from './ids.js';
+import type {
+  BrandTier,
   DriveType,
   DrivelineState,
   Facing,
@@ -188,11 +197,27 @@ export interface VehicleSpriteSpec {
   bodyBaselineY: number;
 }
 
+/**
+ * A vehicle manufacturer (SRS §11.1 Identity), loaded from data. Fictional — Carstasy
+ * stylizes real places but does not use real car brands (CLAUDE.md §7 "Real places,
+ * stylized worlds" extends to marques).
+ */
+export interface VehicleBrand {
+  id: BrandId;
+  displayName: string;
+  /** Flavor text: the real-world country the brand's identity draws from. */
+  countryOfOrigin: string;
+  tier: BrandTier;
+  tagline: string;
+  /** Categories this brand is expected to produce. Descriptive, not enforced. */
+  focusCategories: readonly VehicleCategory[];
+}
+
 /** The immutable design of a vehicle, loaded from data. */
 export interface VehicleModel {
   id: VehicleModelId;
   displayName: string;
-  manufacturer: string;
+  manufacturer: BrandId;
   category: VehicleCategory;
   vehicleClass: VehicleClass;
   driveType: DriveType;
