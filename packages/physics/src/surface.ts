@@ -49,6 +49,12 @@ export interface VehicleEnvironment {
    * Optional because a test strip has one lane and Phase 1 had no region at all.
    */
   lane?: LaneEnvironment;
+  /**
+   * Longitudinal extent of the drivable world, world metres — where a barrier or the
+   * region's own edge stops the car. `undefined` when the road has no ends, which is
+   * why the Phase 1 test strip and every existing fixture need not supply it.
+   */
+  roadBounds?: { minM: number; maxM: number };
 }
 
 /** A flat, dry test strip. The Phase 1 default. */

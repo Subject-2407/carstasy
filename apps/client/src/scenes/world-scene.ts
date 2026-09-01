@@ -30,7 +30,9 @@ import {
   AVATAR_EXIT_SECONDS,
   AVATAR_INTERACT_SECONDS,
   CHUNK_WIDTH_M,
+  DEFAULT_PEDESTRIAN_PATH_WIDTH_M,
   FIXED_TIMESTEP_HZ,
+  FIXED_TIMESTEP_SECONDS,
   LANE_SPACING_M,
   NATIVE_WIDTH,
   VEHICLE_SEDAN_001,
@@ -43,6 +45,7 @@ import {
   disembarkPosition,
   isRiding,
   resolveBoarding,
+  resolveVehicleCollision,
   stepAvatar,
   stepVehicle,
 } from '@carstasy/physics';
@@ -61,9 +64,10 @@ import {
   doorInReach,
   laneAtPosition,
   laneCentreY,
-  laneChangeTargets,
+  resolveLaneChange,
   nearestEntrance,
   pathAt,
+  pathBand,
   pathsAt,
 } from '@carstasy/region-schema';
 import type {
@@ -73,8 +77,8 @@ import type {
   RegionDefinition,
   Road,
 } from '@carstasy/region-schema';
-import { Facing, PlayerState, SeatRole } from '@carstasy/shared-types';
-import type { InputFrame } from '@carstasy/shared-types';
+import { Facing, NEUTRAL_INPUT_FRAME, PlayerState, SeatRole } from '@carstasy/shared-types';
+import type { InputFrame, VehicleId } from '@carstasy/shared-types';
 import { createFixedStep } from '@carstasy/utilities';
 
 import { FollowCamera } from '../game/camera.js';
@@ -92,12 +96,26 @@ import {
   exitPrompt,
 } from '../ui/interaction-prompt.js';
 import { labelled, registerDebugSection } from '../ui/debug-hud.js';
+import { registerHudFloor } from '../ui/hud-floor.js';
+import {
+  registerVehicleHudSection,
+  registerVehicleTelemetrySection,
+} from '../ui/vehicle-hud-section.js';
 import { AvatarView, avatarTextureKeys } from '../world/avatar-view.js';
 import { InteriorView } from '../world/interior-view.js';
 import { STREET_TEXTURES, StreetView } from '../world/street-view.js';
 import type { ChunkContent } from '../world/street-view.js';
 import { loadInterior, spritePathFor } from '../world/region-source.js';
-import { DEPTH_BIAS, GROUND_SCREEN_Y, depthFor, localPosition } from '../world/world-geometry.js';
+import { WheelView, wheelTextureKeys } from '../world/wheel-view.js';
+import {
+  DEPTH_BIAS,
+  GROUND_SCREEN_Y,
+  depthFor,
+  interpolatePose,
+  localPositionOnCamera,
+  localY,
+} from '../world/world-geometry.js';
+import type { CameraSnapshot, InterpolatablePose } from '../world/world-geometry.js';
 
 export const WORLD_SCENE_KEY = 'world';
 
@@ -111,6 +129,43 @@ const BUILDING_PIECES = ['ground_01', 'door_01', 'floor_01', 'floor_02', 'roof_0
 /** Keys the prompts name. These match the default bindings. */
 const USE_KEY = 'F';
 const START_KEY = 'G';
+
+/**
+ * Paint tints for the parked cars, so more than one on screen reads as distinct
+ * vehicles rather than the same car twice. Cycled by spawn order rather than tied to a
+ * spawn point, because the paint is cosmetic and the spawn point is not.
+ *
+ * Runtime tint rather than a second sprite: the body is drawn once, in the neutral
+ * `bodybase` ramp, and recoloured per instance (CLAUDE.md invariant 10, SRS §43.1).
+ */
+const PARKED_CAR_PAINTS = ['ui_accent_01', 'accent_blue_02'] as const;
+
+/**
+ * What a car with nobody driving it feels, every tick.
+ *
+ * Not simply neutral: a parked car has its handbrake set, the way leaving one
+ * actually works, and that is what stops a car a collision has just shoved from
+ * coasting for a suspiciously long time on rolling resistance and drag alone. The
+ * handbrake torque is the same one the player's own handbrake applies — grip- and
+ * load-limited per axle (`computeBrakeTorques`), so heavier cars and lower-grip
+ * surfaces still take a moment longer to stop, exactly as pressing it while driving
+ * would.
+ */
+const PARKED_INPUT_FRAME: Readonly<InputFrame> = Object.freeze({
+  ...NEUTRAL_INPUT_FRAME,
+  handbrake: true,
+});
+
+/** A parked or driven car: its simulation state and everything drawing it needs. */
+interface VehicleInstance {
+  /** Distinct per instance, even though every car here shares one model. */
+  id: VehicleId;
+  state: VehicleSimState;
+  /** Pose as of the tick before this one, for render-time interpolation. */
+  previousPose: InterpolatablePose;
+  car: Phaser.GameObjects.Image;
+  wheels: WheelView;
+}
 
 export interface WorldSceneData {
   baked: BakedRegion;
@@ -126,9 +181,10 @@ export class WorldScene extends Phaser.Scene {
 
   private readonly clock = createFixedStep(FIXED_TIMESTEP_HZ);
   private avatar!: AvatarSimState;
-  private vehicle!: VehicleSimState;
+  /** The avatar's pose as of the tick before this one, for render-time interpolation. */
+  private previousAvatarPose!: InterpolatablePose;
+  private vehicles: VehicleInstance[] = [];
   private vehicleTelemetry: StepTelemetry | null = null;
-
   private parallax!: ParallaxRenderer;
   private streamer!: ChunkStreamer<ChunkContent>;
   private street!: StreetView;
@@ -136,7 +192,6 @@ export class WorldScene extends Phaser.Scene {
   private outdoorAvatar!: AvatarView;
   private indoorAvatar!: AvatarView;
   private interiorView!: InteriorView;
-  private car!: Phaser.GameObjects.Image;
   private prompt!: InteractionPrompt;
 
   private readonly camera = new FollowCamera();
@@ -182,6 +237,9 @@ export class WorldScene extends Phaser.Scene {
     }
 
     queue(`${VEHICLE_SEDAN_001.id}_body_right`, VEHICLE_SEDAN_001.manufacturer);
+    for (const key of wheelTextureKeys(VEHICLE_SEDAN_001)) {
+      queue(key, VEHICLE_SEDAN_001.manufacturer);
+    }
   }
 
   create(): void {
@@ -258,9 +316,8 @@ export class WorldScene extends Phaser.Scene {
 
     this.prompt = new InteractionPrompt(this);
 
-    this.buildCar(gameplay.container);
+    this.buildVehicles(gameplay.container);
     this.spawnPlayer();
-    this.spawnParkedCar();
 
     this.camera.snapTo(this.cameraTarget());
     this.disposeDebug = this.registerDebug();
@@ -295,8 +352,10 @@ export class WorldScene extends Phaser.Scene {
     if (!import.meta.env.DEV) return;
     (globalThis as unknown as { carstasy?: unknown }).carstasy = {
       avatar: () => ({ ...this.avatar }),
-      vehicle: () => ({ ...this.vehicle }),
+      vehicles: () => this.vehicles.map((vehicle) => ({ id: vehicle.id, ...vehicle.state })),
       interiorId: () => this.activeInterior?.id ?? null,
+      band: () => this.walkableBand(this.avatar.positionM, this.avatar.lateralM),
+      walkableAt: (lateralM: number) => this.isWalkable(this.avatar.positionM, lateralM),
       residentChunks: () => [...this.streamer.residentChunks],
       boarding: () => this.boardingOffer,
     };
@@ -306,10 +365,20 @@ export class WorldScene extends Phaser.Scene {
   // Setup
   // -------------------------------------------------------------------------
 
-  private buildCar(container: Phaser.GameObjects.Container): void {
+  /** Park a car at every parking spot the region declares, so there is more than one to get into. */
+  private buildVehicles(container: Phaser.GameObjects.Container): void {
+    const spots = this.definition.spawnPoints.filter((point) => point.kind === 'vehicle_parking');
+    this.vehicles = spots.map((spot, index) => this.buildVehicleAt(container, spot, index));
+  }
+
+  private buildVehicleAt(
+    container: Phaser.GameObjects.Container,
+    spot: RegionDefinition['spawnPoints'][number],
+    index: number,
+  ): VehicleInstance {
     const { sprite, id } = VEHICLE_SEDAN_001;
     const key = `${id}_body_right`;
-    this.car = this.add
+    const car = this.add
       .image(0, 0, key)
       /*
        * The contract states the origin in pixels and Phaser wants a fraction of the
@@ -317,7 +386,35 @@ export class WorldScene extends Phaser.Scene {
        * contract moves the art with it.
        */
       .setOrigin(sprite.origin.x / sprite.canvasWidth, sprite.origin.y / sprite.canvasHeight);
-    container.add(this.car);
+    const paintId = PARKED_CAR_PAINTS[index % PARKED_CAR_PAINTS.length] as string;
+    car.setTint(Number.parseInt(getPaletteColour(paintId).hex.slice(1), 16));
+    container.add(car);
+
+    // After the body, so the rolling wheels cover the resting pair baked into it.
+    const wheels = new WheelView(this, container, VEHICLE_SEDAN_001);
+
+    const placement = spot.laneId === undefined ? null : this.findLane(spot.laneId);
+    const lateralM = placement === null ? 0 : laneCentreY(placement.road, placement.lane);
+
+    const state = createVehicleSimState(VEHICLE_SEDAN_001, {
+      positionM: spot.xM,
+      lateralM,
+      targetLateralM: lateralM,
+      facing: spot.facing,
+      // Parked and cold: the player has to start it, which is what the clutch and the
+      // starter are for.
+      engineRunning: false,
+      engineRpm: 0,
+    });
+
+    return {
+      id: spot.id,
+      state,
+      // Same as `state` at spawn, so the first frame has nothing to interpolate from.
+      previousPose: { positionM: state.positionM, lateralM: state.lateralM, altitudeM: state.altitudeM },
+      car,
+      wheels,
+    };
   }
 
   /** Put the player where the region says a player with no saved position starts. */
@@ -333,24 +430,12 @@ export class WorldScene extends Phaser.Scene {
       targetLateralM: lateralM,
       facing: spawn?.facing ?? Facing.Right,
     });
-  }
-
-  /** Park a car at the region's first parking spot, so there is one to get into. */
-  private spawnParkedCar(): void {
-    const spot = this.definition.spawnPoints.find((point) => point.kind === 'vehicle_parking');
-    const placement = spot?.laneId === undefined ? null : this.findLane(spot.laneId);
-    const lateralM = placement === null ? 0 : laneCentreY(placement.road, placement.lane);
-
-    this.vehicle = createVehicleSimState(VEHICLE_SEDAN_001, {
-      positionM: spot?.xM ?? this.definition.region.defaultSpawnM + 12,
-      lateralM,
-      targetLateralM: lateralM,
-      facing: spot?.facing ?? Facing.Right,
-      // Parked and cold: the player has to start it, which is what the clutch and the
-      // starter are for.
-      engineRunning: false,
-      engineRpm: 0,
-    });
+    // Same as `avatar` at spawn, so the first frame has nothing to interpolate from.
+    this.previousAvatarPose = {
+      positionM: this.avatar.positionM,
+      lateralM: this.avatar.lateralM,
+      altitudeM: this.avatar.altitudeM,
+    };
   }
 
   private findLane(laneId: string): { road: Road; lane: Lane } | null {
@@ -366,26 +451,101 @@ export class WorldScene extends Phaser.Scene {
   // Environments — the resolved answers each simulation is handed
   // -------------------------------------------------------------------------
 
-  /** What the car can see: its lane, and where a change either way would land. */
-  private vehicleEnvironment(): VehicleEnvironment {
-    const placement = laneAtPosition(this.definition, this.vehicle.positionM, this.vehicle.lateralM);
-    if (placement === null) return DRY_ASPHALT_ENVIRONMENT;
-
-    const targets = laneChangeTargets({
-      from: placement,
-      handling: VEHICLE_SEDAN_001.ratings.handling,
-      category: VEHICLE_SEDAN_001.category,
-      travelDirection: this.vehicle.velocityMs >= 0 ? 1 : -1,
-    });
+  /** What a car can see: the lane it is in, and how far across it may go. */
+  private vehicleEnvironment(vehicle: VehicleSimState): VehicleEnvironment {
+    const placement = laneAtPosition(this.definition, vehicle.positionM, vehicle.lateralM);
+    const roadBounds = this.roadBounds();
+    if (placement === null) return { ...DRY_ASPHALT_ENVIRONMENT, roadBounds };
 
     return {
       ...DRY_ASPHALT_ENVIRONMENT,
       surface: placement.lane.surface ?? placement.road.surface,
       lane: {
         currentLaneY: laneCentreY(placement.road, placement.lane),
-        laneUpY: targets.upY,
-        laneDownY: targets.downY,
+        ...this.drivableBand(placement, vehicle),
       },
+      roadBounds,
+    };
+  }
+
+  /**
+   * How far along the road the car may travel before a barrier stops it, world metres.
+   *
+   * Bounded by the vehicle's own half-length rather than the bare region width, so it
+   * is the car's *front* that stops at the barrier rather than its centreline passing
+   * through it — the origin is the ground-contact centreline (CLAUDE.md §3), not the
+   * bumper.
+   */
+  private roadBounds(): { minM: number; maxM: number } {
+    const halfLengthM = VEHICLE_SEDAN_001.chassis.bodyLengthM / 2;
+    return {
+      minM: halfLengthM,
+      maxM: this.definition.region.widthM - halfLengthM,
+    };
+  }
+
+  /**
+   * How far across the carriageway the car may go, world metres.
+   *
+   * The outer edges of the lanes it is *permitted* to reach, walked outward from where
+   * it is. Permission is still `region-schema`'s to grant — every step out asks
+   * `laneChangeTargets` the same question a discrete lane change used to — but the
+   * answer is turned into a continuous band rather than a destination, so a car can
+   * stop anywhere inside it, straddling a line included.
+   *
+   * Walking lane by lane rather than taking the road's full extent is what keeps a
+   * barred lane barred: a bus lane or a link the car does not handle well enough still
+   * stops the band there, and no amount of holding the key slides past it.
+   */
+  private drivableBand(
+    from: { road: Road; lane: Lane },
+    vehicle: VehicleSimState,
+  ): {
+    lateralMinY: number;
+    lateralMaxY: number;
+  } {
+    const reach = (travelDirection: -1 | 1, towards: -1 | 1): number => {
+      const request = {
+        handling: VEHICLE_SEDAN_001.ratings.handling,
+        category: VEHICLE_SEDAN_001.category,
+        travelDirection,
+      };
+      let placement = from;
+      let edge = laneCentreY(placement.road, placement.lane);
+      // Bounded by the lane count: a road cannot offer more steps than it has lanes.
+      for (let step = 0; step < placement.road.lanes.length; step++) {
+        const next = resolveLaneChange({ from: placement, towards, ...request });
+        if (!next.ok) break;
+        placement = next.target;
+        edge = next.targetY;
+      }
+      // Half a lane past the last centreline, so the outermost lane is fully usable.
+      return edge + towards * (LANE_SPACING_M / 2);
+    };
+
+    /*
+     * A turnaround gets both carriageways' lanes at once, because crossing between them
+     * is the entire manoeuvre. Resolving only the live travel direction re-grants
+     * permissions the instant the flip reverses the velocity sign — mid-crossing — and
+     * the band it hands back excludes where the car was heading, so the clamp drags it
+     * straight back toward the lane it was in the act of leaving. The road tearing the
+     * manoeuvre in half is not a lane rule doing its job; the car is *allowed* to be on
+     * the other side, that is what it is turning around to do.
+     */
+    const turningAround =
+      vehicle.direction.turnaroundArcRemainingSeconds > 0 ||
+      vehicle.direction.turnaroundSlipRemainingSeconds > 0;
+    const travelDirections: readonly (-1 | 1)[] = turningAround
+      ? [1, -1]
+      : [vehicle.velocityMs >= 0 ? 1 : -1];
+
+    const min = Math.min(...travelDirections.map((direction) => reach(direction, -1)));
+    const max = Math.max(...travelDirections.map((direction) => reach(direction, 1)));
+    // Never exclude where the car already is, or a car nudged outside its band by a
+    // collision could never steer back in.
+    return {
+      lateralMinY: Math.min(min, vehicle.lateralM),
+      lateralMaxY: Math.max(max, vehicle.lateralM),
     };
   }
 
@@ -395,24 +555,7 @@ export class WorldScene extends Phaser.Scene {
 
     const path = pathAt(this.definition, this.avatar.positionM, this.avatar.lateralM);
 
-    /*
-     * A sideways step moves one lane spacing, not one surface.
-     *
-     * The first version jumped to the centre of whatever other surface the avatar was
-     * standing on, and it was wrong in both directions: stepping onto a crossing put
-     * the player in the middle of the road in a single move, and stepping onto the far
-     * pavement from a crossing landed them deep in it rather than at the kerb — far
-     * enough from a car parked in the near lane that they could never reach it.
-     *
-     * One lane at a time also makes crossing a road *feel* like crossing a road, and it
-     * is the same movement a vehicle's lane change is, which is why they share an input.
-     */
-    const step = (direction: -1 | 1): number | null => {
-      const candidate = this.avatar.lateralM + direction * LANE_SPACING_M;
-      return this.isWalkable(this.avatar.positionM, candidate) ? candidate : null;
-    };
-    const up = step(-1);
-    const down = step(1);
+    const band = this.walkableBand(this.avatar.positionM, this.avatar.lateralM);
 
     const door = nearestEntrance(this.definition, this.avatar.positionM);
     // Fetch a room while the player is still walking up to it, so the door does not
@@ -423,10 +566,11 @@ export class WorldScene extends Phaser.Scene {
 
     this.boardingOffer = resolveBoarding(
       { positionM: this.avatar.positionM, lateralM: this.avatar.lateralM },
-      [this.boardableVehicle()],
+      this.boardableVehicles(),
     );
 
-    const beside = disembarkPosition(this.vehicle);
+    // Beside whichever car is actually being left, not just any parked one.
+    const beside = disembarkPosition(this.describedVehicle().state);
     // Put the player down on a pavement beside the car, not in the lane it is parked in.
     const pavement = pathAt(this.definition, beside.positionM, beside.lateralM);
 
@@ -434,8 +578,8 @@ export class WorldScene extends Phaser.Scene {
       // Off a pavement the whole region is walkable along x; the road has no ends.
       surfaceMinM: path?.startM ?? 0,
       surfaceMaxM: path?.endM ?? this.definition.region.widthM,
-      surfaceUpY: up,
-      surfaceDownY: down,
+      depthMinM: band.minM,
+      depthMaxM: band.maxM,
       vehicleInReach: this.boardingOffer?.vehicleId ?? null,
       seatInReach: this.boardingOffer?.role ?? null,
       interiorInReach: door?.entrance.interiorId ?? null,
@@ -457,6 +601,63 @@ export class WorldScene extends Phaser.Scene {
     return laneAtPosition(this.definition, xM, lateralM) !== null;
   }
 
+  /**
+   * How far across the scene the avatar may walk from where it stands.
+   *
+   * Found by probing outward from the current position rather than by unioning every
+   * surface, which is the point: the answer is the *contiguous* stretch the avatar can
+   * actually reach on foot. A pavement across an unwalkable gap is not somewhere you can
+   * walk to, and unioning would say it was — then the glide would sail over the gap.
+   *
+   * Probed at a fraction of a lane, fine enough that no real surface edge is missed and
+   * coarse enough to stay cheap at sixty ticks a second.
+   *
+   * A kerb-sized gap is stepped over rather than treated as a wall. Between a pavement's
+   * edge and the carriageway sits the kerb face — a quarter-metre strip that is neither
+   * pedestrian surface nor lane — and stopping at it walls the player onto the pavement
+   * they spawned on, unable to reach a car parked at that very kerb. People step off
+   * kerbs; the probe has to know that. The tolerance is deliberately far narrower than a
+   * lane, so it bridges a kerb and never a genuinely separate surface across a gap.
+   */
+  private walkableBand(xM: number, fromLateralM: number): { minM: number | null; maxM: number | null } {
+    const PROBE_M = LANE_SPACING_M / 8;
+    const KERB_STEP_TOLERANCE_M = 0.4;
+    const LIMIT = 96;
+    const tolerated = Math.ceil(KERB_STEP_TOLERANCE_M / PROBE_M);
+
+    const edge = (direction: -1 | 1): number => {
+      let last = fromLateralM;
+      let gap = 0;
+      for (let step = 1; step <= LIMIT; step++) {
+        const candidate = fromLateralM + direction * PROBE_M * step;
+        if (this.isWalkable(xM, candidate)) {
+          gap = 0;
+          last = candidate;
+          continue;
+        }
+        // Keep looking a little further: ground may resume just past a kerb.
+        gap++;
+        if (gap > tolerated) break;
+      }
+      return last;
+    };
+
+    /*
+     * The scan runs from wherever the avatar is, walkable or not.
+     *
+     * Mid-stride off a kerb the avatar is *standing on the gap*, and bailing out there
+     * collapsed the band to nothing and stranded them: the step down was reachable, and
+     * taking it was a one-way trip. Crossing a gap means occupying it for a few ticks,
+     * so a position inside one has to be a legitimate transient rather than a wall.
+     */
+    const minM = edge(-1);
+    const maxM = edge(1);
+    if (minM === fromLateralM && maxM === fromLateralM && !this.isWalkable(xM, fromLateralM)) {
+      return { minM: null, maxM: null };
+    }
+    return { minM, maxM };
+  }
+
   /** Inside a room, the walls are the only thing in reach except the way out. */
   private interiorEnvironment(interior: InteriorDefinition): AvatarEnvironment {
     const door = doorInReach(interior, this.avatar.positionM);
@@ -472,8 +673,9 @@ export class WorldScene extends Phaser.Scene {
     return {
       surfaceMinM: interior.startM,
       surfaceMaxM: interior.endM,
-      surfaceUpY: null,
-      surfaceDownY: null,
+      // A room is drawn flat on: there is no depth to walk into.
+      depthMinM: null,
+      depthMaxM: null,
       vehicleInReach: null,
       seatInReach: null,
       interiorInReach: null,
@@ -484,16 +686,32 @@ export class WorldScene extends Phaser.Scene {
     };
   }
 
-  private boardableVehicle(): BoardableVehicle {
-    return {
-      id: VEHICLE_SEDAN_001.id,
-      positionM: this.vehicle.positionM,
-      lateralM: this.vehicle.lateralM,
+  private boardableVehicles(): BoardableVehicle[] {
+    return this.vehicles.map((vehicle) => ({
+      id: vehicle.id,
+      positionM: vehicle.state.positionM,
+      lateralM: vehicle.state.lateralM,
       seats: VEHICLE_SEDAN_001.seats,
-      occupancy: isRiding(this.avatar.state)
-        ? [{ seatIndex: 0, role: SeatRole.Driver, playerId: 'local' }]
-        : [],
-    };
+      occupancy:
+        this.avatar.vehicleId === vehicle.id && isRiding(this.avatar.state)
+          ? [{ seatIndex: 0, role: SeatRole.Driver, playerId: 'local' }]
+          : [],
+    }));
+  }
+
+  /** Whichever car the avatar is currently entering, driving, or leaving — or `null` on foot. */
+  private riddenVehicle(): VehicleInstance | null {
+    return this.vehicles.find((vehicle) => vehicle.id === this.avatar.vehicleId) ?? null;
+  }
+
+  /**
+   * The ridden car, or an arbitrary parked one when the avatar is on foot — for
+   * readouts that need *some* vehicle to describe and are correct either way: the
+   * on-foot HUD fallback compares this id against the (null) ridden id and loses, and
+   * disembarking lands beside whichever car was actually left.
+   */
+  private describedVehicle(): VehicleInstance {
+    return this.riddenVehicle() ?? (this.vehicles[0] as VehicleInstance);
   }
 
   // -------------------------------------------------------------------------
@@ -516,20 +734,71 @@ export class WorldScene extends Phaser.Scene {
 
   /** One fixed-step tick. Whichever body the player is driving gets the input. */
   private tick(frame: InputFrame): void {
-    if (isRiding(this.avatar.state)) {
-      const result = stepVehicle(this.vehicle, frame, VEHICLE_SEDAN_001, this.vehicleEnvironment());
-      this.vehicle = result.state;
-      this.vehicleTelemetry = result.telemetry;
+    /*
+     * Captured before anything this tick moves, so `render()` has a genuine "before"
+     * to interpolate from. Read off `this.avatar` directly rather than kept as a
+     * reference to it: the avatar-sync block below mutates that same object in place,
+     * and a reference would silently become the "after" too.
+     */
+    const previousAvatarPose: InterpolatablePose = {
+      positionM: this.avatar.positionM,
+      lateralM: this.avatar.lateralM,
+      altitudeM: this.avatar.altitudeM,
+    };
+
+    /*
+     * Captured before the avatar steps, because exiting clears `avatar.vehicleId` in
+     * the same call that reports it — by the time `stepAvatar` returns, looking the
+     * vehicle back up by id is too late. Every other use below reads it fresh instead.
+     */
+    const ridden = this.riddenVehicle();
+
+    /*
+     * Every vehicle is stepped every tick, not just the one being driven — a parked car
+     * that a collision has just shoved has to actually roll to a stop under its own
+     * brakes rather than coasting for a suspiciously long time on rolling resistance and
+     * drag alone. Only the vehicle actually being driven, and only while the avatar is
+     * really in the driving seat rather than still climbing in, feels the player's own
+     * input; every other car gets `PARKED_INPUT_FRAME`, handbrake set, which is a no-op
+     * for one genuinely at rest and a proper mass- and grip-limited stop for one that
+     * has just been hit.
+     */
+    const isDriving = isRiding(this.avatar.state);
+    for (const vehicle of this.vehicles) {
+      vehicle.previousPose = {
+        positionM: vehicle.state.positionM,
+        lateralM: vehicle.state.lateralM,
+        altitudeM: vehicle.state.altitudeM,
+      };
+
+      const driven = isDriving && vehicle === ridden;
+      const handbrake = driven ? frame.handbrake : true;
+      vehicle.wheels.advance(vehicle.state, handbrake, FIXED_TIMESTEP_SECONDS);
+
+      const result = stepVehicle(
+        vehicle.state,
+        driven ? frame : PARKED_INPUT_FRAME,
+        VEHICLE_SEDAN_001,
+        this.vehicleEnvironment(vehicle.state),
+      );
+      vehicle.state = result.state;
+      if (driven) this.vehicleTelemetry = result.telemetry;
+    }
+
+    if (isDriving && ridden !== null) {
       /*
        * The avatar rides along. Keeping it in step with the car is what makes getting
        * out work with no special case: the state machine puts the player down relative
        * to wherever the car ended up, which is the entire point of parking somewhere.
        */
-      this.avatar.positionM = this.vehicle.positionM;
-      this.avatar.lateralM = this.vehicle.lateralM;
-      this.avatar.targetLateralM = this.vehicle.lateralM;
-      this.avatar.facing = this.vehicle.facing;
+      this.avatar.positionM = ridden.state.positionM;
+      this.avatar.lateralM = ridden.state.lateralM;
+      this.avatar.targetLateralM = ridden.state.lateralM;
+      this.avatar.facing = ridden.state.facing;
     }
+
+    // Two cars occupying the same stretch of road push each other apart, driven or not.
+    this.resolveVehicleCollisions();
 
     const before = this.avatar.state;
     const result = stepAvatar(this.avatar, frame, this.avatarEnvironment());
@@ -561,22 +830,48 @@ export class WorldScene extends Phaser.Scene {
      * starter still exists on its own control for the far more interesting case, which
      * is recovering from a stall.
      */
-    if (result.telemetry.enteredVehicle && !this.vehicle.engineRunning) {
-      this.vehicle.engineRunning = true;
-      this.vehicle.engineRpm = VEHICLE_SEDAN_001.engine.idleRpm;
+    if (result.telemetry.enteredVehicle && ridden !== null && !ridden.state.engineRunning) {
+      ridden.state.engineRunning = true;
+      ridden.state.engineRpm = VEHICLE_SEDAN_001.engine.idleRpm;
     }
 
     // Getting out leaves the car where it stands rather than idling away without a
     // driver. The engine keeps running; that is the player's business.
-    if (result.telemetry.exitedVehicle) {
-      this.vehicle.velocityMs = 0;
-      this.vehicle.targetLateralM = this.vehicle.lateralM;
+    if (result.telemetry.exitedVehicle && ridden !== null) {
+      ridden.state.velocityMs = 0;
+      ridden.state.targetLateralM = ridden.state.lateralM;
     }
 
     // Taking the wheel of a cold car snaps the camera rather than sweeping the length
     // of the street to reach it.
     if (before !== this.avatar.state && this.avatar.state === PlayerState.Entering) {
       this.camera.snapTo(this.cameraTarget());
+    }
+
+    this.previousAvatarPose = previousAvatarPose;
+  }
+
+  /**
+   * Two cars occupying the same stretch of road push each other apart rather than pass
+   * through — the same solver a multiplayer room would run between two players' cars,
+   * run here against the region's own parked traffic. Cheap when they are nowhere near
+   * each other: the AABB test fails immediately and nothing else runs.
+   */
+  private resolveVehicleCollisions(): void {
+    const { chassis } = VEHICLE_SEDAN_001;
+    for (let i = 0; i < this.vehicles.length; i++) {
+      for (let j = i + 1; j < this.vehicles.length; j++) {
+        const a = this.vehicles[i] as VehicleInstance;
+        const b = this.vehicles[j] as VehicleInstance;
+        const bodyA = { ...a.state, ...chassis };
+        const bodyB = { ...b.state, ...chassis };
+        const result = resolveVehicleCollision(bodyA, bodyB);
+        if (!result.collided) continue;
+        a.state.positionM += result.separationA;
+        b.state.positionM += result.separationB;
+        a.state.velocityMs = result.velocityA;
+        b.state.velocityMs = result.velocityB;
+      }
     }
   }
 
@@ -623,21 +918,34 @@ export class WorldScene extends Phaser.Scene {
   // -------------------------------------------------------------------------
 
   private cameraTarget(): CameraTarget {
+    // Interpolated, like everything else the render side reads — the camera chasing
+    // a position that itself steps at 60 Hz would still look stepped even though the
+    // car and the avatar no longer do.
+    const avatarPose = interpolatePose(this.previousAvatarPose, this.avatar, this.clock.alpha);
+    const ridden = this.riddenVehicle();
+    const riddenPose =
+      ridden === null ? null : interpolatePose(ridden.previousPose, ridden.state, this.clock.alpha);
+
     return handoffTarget({
       playerState: this.avatar.state,
       transitionRemainingSeconds: this.avatar.transitionRemainingSeconds,
       avatar: {
-        positionM: this.avatar.positionM,
+        positionM: avatarPose.positionM,
         velocityMs: this.avatar.velocityMs,
-        altitudeM: this.avatar.altitudeM,
+        altitudeM: avatarPose.altitudeM,
         facing: this.avatar.facing,
       },
-      vehicle: {
-        positionM: this.vehicle.positionM,
-        velocityMs: this.vehicle.velocityMs,
-        altitudeM: this.vehicle.altitudeM,
-        facing: this.vehicle.facing,
-      },
+      // `null` on foot, same as no car to look at at all — `handoffTarget` already
+      // falls back to the avatar in exactly that case.
+      vehicle:
+        ridden === null || riddenPose === null
+          ? null
+          : {
+              positionM: riddenPose.positionM,
+              velocityMs: ridden.state.velocityMs,
+              altitudeM: riddenPose.altitudeM,
+              facing: ridden.state.facing,
+            },
     });
   }
 
@@ -655,22 +963,49 @@ export class WorldScene extends Phaser.Scene {
     this.cameras.main.setScroll(0, 0);
     this.parallax.update(scrollX, 0);
 
+    /*
+     * What a *moving* entity places itself against, as opposed to the static world.
+     * Vertical scroll is not actually applied to the parallax above (it is always
+     * called with `0`), so this carries `0` on that axis too rather than inventing an
+     * offset nothing else respects. Indoors, the room camera does not move at all —
+     * `targetX` equal to `scrollX` makes the relative rounding below collapse back to
+     * an ordinary single snap, which is all a stationary camera ever needed.
+     */
+    const entityCamera: CameraSnapshot = inside
+      ? { targetX: scrollX, targetY: 0, scrollX, scrollY: 0 }
+      : { targetX: view.targetX, targetY: 0, scrollX: view.scrollX, scrollY: 0 };
+
     for (const layer of this.parallax.layers) {
       layer.container.setVisible(!inside);
       layer.tile?.setVisible(!inside);
     }
-    this.car.setVisible(!inside);
+    for (const vehicle of this.vehicles) {
+      vehicle.car.setVisible(!inside);
+      vehicle.wheels.setVisible(!inside);
+    }
+
+    /*
+     * Blended between the last two ticks rather than read off `this.avatar` outright,
+     * for the same reason the car is: the simulation moves in 60 Hz steps and the
+     * display does not, and drawing the latest tick's position verbatim holds the
+     * avatar still for however many render frames land between ticks and then jumps
+     * it — visibly stepped motion at any refresh rate above 60 Hz. Every field beside
+     * position stays the current tick's — `state`, `facing` and `walkPhase` are not
+     * positions and blending them would not mean anything.
+     */
+    const avatarPose = interpolatePose(this.previousAvatarPose, this.avatar, this.clock.alpha);
+    const renderAvatar: AvatarSimState = { ...this.avatar, ...avatarPose };
 
     if (inside) {
       this.interiorView.setView(scrollX, GROUND_SCREEN_Y);
-      this.indoorAvatar.update(this.avatar);
-      this.outdoorAvatar.update({ ...this.avatar, state: PlayerState.Driving });
+      this.indoorAvatar.update(renderAvatar, entityCamera);
+      this.outdoorAvatar.update({ ...renderAvatar, state: PlayerState.Driving }, entityCamera);
     } else {
       const visible = this.camera.visibleRangeM(scrollX);
       this.streamer.update(visible.fromM, visible.toM);
-      this.outdoorAvatar.update(this.avatar);
-      this.indoorAvatar.update({ ...this.avatar, state: PlayerState.Driving });
-      this.renderCar();
+      this.outdoorAvatar.update(renderAvatar, entityCamera);
+      this.indoorAvatar.update({ ...renderAvatar, state: PlayerState.Driving }, entityCamera);
+      this.renderCars(entityCamera);
       /*
        * Last, and every frame. Depth *is* lateral position here, so a car changing lane
        * changes its depth continuously — and the container ignores depth entirely until
@@ -682,16 +1017,22 @@ export class WorldScene extends Phaser.Scene {
     this.renderPrompt();
   }
 
-  private renderCar(): void {
-    const at = localPosition({
-      xM: this.vehicle.positionM,
-      lateralM: this.vehicle.lateralM,
-      altitudeM: this.vehicle.altitudeM,
-    });
-    this.car.setPosition(at.x, at.y);
-    // Left-facing is the mirrored base sprite, not separate artwork (invariant 4).
-    this.car.setFlipX(this.vehicle.facing === Facing.Left);
-    this.car.setDepth(depthFor(this.vehicle.lateralM, DEPTH_BIAS.entity));
+  private renderCars(camera: CameraSnapshot): void {
+    for (const vehicle of this.vehicles) {
+      // Blended between the last two ticks, same reasoning as the avatar above: a
+      // car's own position steps at 60 Hz, and drawing it straight holds the car (and
+      // the wheels, which are placed from this same point) still between ticks and
+      // then jumps it, which reads as stuttering at any higher refresh rate.
+      const pose = interpolatePose(vehicle.previousPose, vehicle.state, this.clock.alpha);
+      const at = localPositionOnCamera({ xM: pose.positionM, lateralM: pose.lateralM, altitudeM: pose.altitudeM }, camera);
+      vehicle.car.setPosition(at.x, at.y);
+      // Left-facing is the mirrored base sprite, not separate artwork (invariant 4).
+      vehicle.car.setFlipX(vehicle.state.facing === Facing.Left);
+      const depth = depthFor(vehicle.state.lateralM, DEPTH_BIAS.entity);
+      vehicle.car.setDepth(depth);
+      // A hair in front of the body, so the rolling wheels sit over its baked ones.
+      vehicle.wheels.render(at.x, at.y, depth + 1, vehicle.state.facing);
+    }
   }
 
   /** What pressing use would do, right now. */
@@ -699,7 +1040,7 @@ export class WorldScene extends Phaser.Scene {
     if (isRiding(this.avatar.state)) {
       // A stalled engine is the one thing more urgent than the door.
       this.prompt.set(
-        this.vehicle.engineRunning
+        this.riddenVehicle()?.state.engineRunning ?? false
           ? exitPrompt(USE_KEY, 'CAR')
           : { kind: 'vehicle', binding: START_KEY, action: 'START', subject: 'ENGINE' },
       );
@@ -728,27 +1069,78 @@ export class WorldScene extends Phaser.Scene {
   // -------------------------------------------------------------------------
 
   private registerDebug(): () => void {
-    return registerDebugSection('world', () => {
-      const lane = laneAtPosition(this.definition, this.vehicle.positionM, this.vehicle.lateralM);
-      return [
-        labelled('STATE', this.avatar.state),
-        labelled(
-          'POS',
-          `${this.avatar.positionM.toFixed(1)}m LAT ${this.avatar.lateralM.toFixed(2)}`,
-        ),
-        labelled(
-          'CHUNK',
-          `${Math.floor(this.avatar.positionM / CHUNK_WIDTH_M)} OF ${this.streamer.residentChunks.join(',')}`,
-        ),
-        labelled('LANE', lane?.lane.id ?? '-'),
-        labelled('INSIDE', this.activeInterior?.displayName ?? '-'),
-        labelled(
-          'CAR',
-          `${(Math.abs(this.vehicle.velocityMs) * 3.6).toFixed(0)}kph G${this.vehicle.gear}${
-            this.vehicleTelemetry?.laneChangeStarted === true ? ' LANE' : ''
-          }`,
-        ),
-      ];
+    // Left column: world/pedestrian context. Ordered ahead of `core`'s FPS line (order
+    // 50 in debug-overlay-scene.ts), so this survives first if the bar is too short for
+    // both — the lane and chunk a player is standing in matter more than frame rate.
+    const disposeWorld = registerDebugSection(
+      'world',
+      () => {
+        const lane = laneAtPosition(this.definition, this.avatar.positionM, this.avatar.lateralM);
+        return [
+          labelled('STATE', this.avatar.state),
+          labelled(
+            'POS',
+            `${this.avatar.positionM.toFixed(1)}m LAT ${this.avatar.lateralM.toFixed(2)}`,
+          ),
+          labelled(
+            'CHUNK',
+            `${Math.floor(this.avatar.positionM / CHUNK_WIDTH_M)} OF ${this.streamer.residentChunks.join(',')}`,
+          ),
+          labelled('LANE', lane?.lane.id ?? '-'),
+          labelled('INSIDE', this.activeInterior?.displayName ?? '-'),
+        ];
+      },
+      5,
+      'left',
+    );
+
+    // Centre column: the always-on driving HUD, gated on which vehicle (if any) the
+    // avatar is actually in rather than on the F3 toggle.
+    const disposeVehicleHud = registerVehicleHudSection({
+      getState: () => this.describedVehicle().state,
+      getModel: () => VEHICLE_SEDAN_001,
+      getVehicleId: () => this.describedVehicle().id,
+      getRiddenVehicleId: () => this.avatar.vehicleId,
+      getAvatarState: () => this.avatar.state,
+      getAvatarPositionM: () => this.avatar.positionM,
+      getAvatarSpeedMs: () => this.avatar.velocityMs,
+      getThrottleAxis: () => this.controls.axes.throttle,
+      getClutchAxis: () => this.controls.axes.clutch,
     });
+
+    // Right column: tyre and steering detail, the same "which vehicle" gate as centre.
+    const disposeVehicleTelemetry = registerVehicleTelemetrySection({
+      getState: () => this.describedVehicle().state,
+      getVehicleId: () => this.describedVehicle().id,
+      getRiddenVehicleId: () => this.avatar.vehicleId,
+      getSteerAxis: () => this.controls.axes.steer,
+      getGripUtilisation: () => this.vehicleTelemetry?.gripUtilisation ?? 0,
+      getLateralSpeedMs: () => this.vehicleTelemetry?.lateralSpeedMs ?? 0,
+    });
+
+    const disposeHudFloor = registerHudFloor(() => this.hudFloorScreenY());
+
+    return () => {
+      disposeWorld();
+      disposeVehicleHud();
+      disposeVehicleTelemetry();
+      disposeHudFloor();
+    };
+  }
+
+  /**
+   * The absolute screen row where the world's near-side pavement ends — the row the
+   * bottom HUD's top edge is pinned to, so the two meet exactly with no gap and no
+   * overlap. Read from the region's own pedestrian paths rather than a duplicated
+   * constant, so moving that pavement in the source moves the HUD with it.
+   */
+  private hudFloorScreenY(): number {
+    let deepestY = 0;
+    for (const path of this.definition.pedestrianPaths) {
+      if (path.kind === 'crossing') continue;
+      const band = pathBand(path, DEFAULT_PEDESTRIAN_PATH_WIDTH_M);
+      deepestY = Math.max(deepestY, band.bottomY);
+    }
+    return GROUND_SCREEN_Y + localY({ lateralM: deepestY });
   }
 }

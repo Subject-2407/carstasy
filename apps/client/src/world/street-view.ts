@@ -31,6 +31,7 @@ export const STREET_TEXTURES = Object.freeze({
   kerbFar: 'road_kerb_far_01',
   kerbNear: 'road_kerb_near_01',
   paving: 'road_sidewalk_paving_01',
+  barrier: 'road_barrier_concrete_01',
   streetLight: 'road_light_street_01',
   speedSign: 'road_sign_speed_01',
   palm: ['env_losangeles_palm_01', 'env_losangeles_palm_02'],
@@ -152,6 +153,7 @@ export class StreetView {
     for (const road of this.definition.roads) {
       if (road.endM < bounds.startM || road.startM > bounds.endM) continue;
       this.drawRoad(content, road, bounds, startPx, widthPx);
+      this.drawBarriers(content, road, bounds);
     }
 
     for (const path of this.definition.pedestrianPaths) {
@@ -258,6 +260,41 @@ export class StreetView {
     }
   }
 
+  /**
+   * A barrier across every lane at each end of a road that actually ends here, so a
+   * road that simply stops reads as closed rather than as the world running out.
+   *
+   * One image per lane rather than one wide band: a run of segments across the
+   * carriageway reads the same way a real lane closure does, and it lines up with the
+   * per-lane collision the physics side already stops a car at (`roadBounds` in
+   * `world-scene.ts`'s `vehicleEnvironment`) — there is something visibly in the way of
+   * whatever actually stopped the car.
+   */
+  private drawBarriers(
+    content: ChunkContent,
+    road: Road,
+    bounds: { startM: number; endM: number },
+  ): void {
+    const ends: number[] = [];
+    if (road.startM >= bounds.startM && road.startM <= bounds.endM) ends.push(road.startM);
+    if (road.endM >= bounds.startM && road.endM <= bounds.endM) ends.push(road.endM);
+    if (ends.length === 0) return;
+
+    for (const xM of ends) {
+      for (const lane of road.lanes) {
+        const centreY = laneCentreY(road, lane);
+        this.image(
+          content,
+          STREET_TEXTURES.barrier,
+          metresToPixels(xM),
+          localY({ lateralM: centreY }),
+          depthFor(centreY, DEPTH_BIAS.prop),
+          { x: 0.5, y: 0.5 },
+        );
+      }
+    }
+  }
+
   private drawPath(
     content: ChunkContent,
     path: PedestrianPath,
@@ -269,13 +306,8 @@ export class StreetView {
     const band = pathBand(path, 1.5);
     const from = Math.max(path.startM, bounds.startM);
     const to = Math.min(path.endM, bounds.endM);
-    /*
-     * The paving is as deep as the path the region declares, not a fixed strip. That
-     * is what lets the near pavement be the foreground plane — a side view has nothing
-     * behind the camera, so the nearest surface has to reach the bottom of the frame,
-     * and saying so in metres keeps it a property of the region rather than of this
-     * renderer.
-     */
+    // The paving is as deep as the path the region declares, not a fixed strip — a
+    // property of the region rather than of this renderer.
     this.tile(
       content,
       STREET_TEXTURES.paving,

@@ -32,31 +32,39 @@ export interface ActionBinding {
  */
 export const DEFAULT_BINDINGS: readonly ActionBinding[] = Object.freeze([
   /*
-   * The vertical arrows are lane changes, not the pedals, so throttle and brake are
-   * W and S alone. Sharing them was the first arrangement and it made every attempt to
-   * pull out overlap with the accelerator.
+   * WASD in both modes, meaning what it usually means in each.
+   *
+   * Driving: W and S are the pedals, A and D the steering — the vehicle's ordinary
+   * lateral intent, changing lane at any speed under way. Turning the car around is a
+   * separate, deliberate action layered on top of the same steer axis: hold
+   * `TurnaroundModifier` (Alt) and steer at or near full deflection, while moving, to
+   * commit to a U-turn — see `direction.ts`. It is its own modifier rather than
+   * something steer does on its own below some speed, so an ordinary hard lane change
+   * at speed can never be mistaken for a driver asking to reverse direction.
+   *
+   * On foot: A and D walk along the street and W and S move across it. The pedals are
+   * free on foot, so depth gets the natural keys — and the two modes are never active
+   * at once, which is what makes sharing them safe (see `conflictsFor`).
    */
   { action: InputAction.Throttle, sources: [{ kind: 'key', code: 'KeyW' }] },
   { action: InputAction.Brake, sources: [{ kind: 'key', code: 'KeyS' }] },
   { action: InputAction.Clutch, sources: [{ kind: 'key', code: 'ShiftLeft' }] },
   { action: InputAction.SteerLeft, sources: [{ kind: 'key', code: 'ArrowLeft' }, { kind: 'key', code: 'KeyA' }] },
   { action: InputAction.SteerRight, sources: [{ kind: 'key', code: 'ArrowRight' }, { kind: 'key', code: 'KeyD' }] },
+  {
+    action: InputAction.TurnaroundModifier,
+    sources: [{ kind: 'key', code: 'AltLeft' }, { kind: 'key', code: 'AltRight' }],
+  },
   { action: InputAction.Handbrake, sources: [{ kind: 'key', code: 'Space' }] },
   { action: InputAction.ShiftUp, sources: [{ kind: 'key', code: 'KeyE' }] },
   { action: InputAction.ShiftDown, sources: [{ kind: 'key', code: 'KeyQ' }] },
   { action: InputAction.ToggleReverse, sources: [{ kind: 'key', code: 'KeyR' }] },
   { action: InputAction.Interact, sources: [{ kind: 'key', code: 'KeyF' }] },
   { action: InputAction.StartEngine, sources: [{ kind: 'key', code: 'KeyG' }] },
-  /*
-   * Lane changes get the vertical arrows. Steering is continuous and about the x axis —
-   * it is what turns the car around; a lane change is a discrete press that moves one
-   * lane up or down the screen, and on foot the same press steps across the road. They
-   * started on Q and E, which are the gear shifts, so every upshift also changed lane.
-   */
-  { action: InputAction.LaneUp, sources: [{ kind: 'key', code: 'ArrowUp' }] },
-  { action: InputAction.LaneDown, sources: [{ kind: 'key', code: 'ArrowDown' }] },
-  { action: InputAction.WalkLeft, sources: [{ kind: 'key', code: 'ArrowLeft' }] },
-  { action: InputAction.WalkRight, sources: [{ kind: 'key', code: 'ArrowRight' }] },
+  { action: InputAction.WalkLeft, sources: [{ kind: 'key', code: 'KeyA' }, { kind: 'key', code: 'ArrowLeft' }] },
+  { action: InputAction.WalkRight, sources: [{ kind: 'key', code: 'KeyD' }, { kind: 'key', code: 'ArrowRight' }] },
+  { action: InputAction.WalkUp, sources: [{ kind: 'key', code: 'KeyW' }, { kind: 'key', code: 'ArrowUp' }] },
+  { action: InputAction.WalkDown, sources: [{ kind: 'key', code: 'KeyS' }, { kind: 'key', code: 'ArrowDown' }] },
   { action: InputAction.ToggleDebugHud, sources: [{ kind: 'key', code: 'F3' }] },
 ]);
 
@@ -95,7 +103,13 @@ export const DEFAULT_AXIS_RATES: Readonly<DigitalAxisRates> = Object.freeze({
   steerReleaseSeconds: 0.12,
 });
 
-const STORAGE_KEY = 'carstasy.bindings.v1';
+/*
+ * Bumped from v1 when walking moved to WASD and the lane actions folded into steering.
+ * A stored v1 set would keep its own `walk_left` on the arrows — overriding the new A/D
+ * default, since stored bindings win — and carry two actions that no longer exist. A
+ * player with saved controls should get the new scheme, not a half-migrated one.
+ */
+const STORAGE_KEY = 'carstasy.bindings.v2';
 
 /** Look up the sources bound to an action. */
 export function sourcesFor(

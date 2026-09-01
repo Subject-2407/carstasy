@@ -145,25 +145,75 @@ describe('walking', () => {
     expect(walkFor(600, { walk: -1 }, createAvatarSimState(), bounded).state.positionM).toBe(-2);
   });
 
-  it('steps between surfaces from a standstill, unlike a vehicle', () => {
+  it('moves across the scene from a standstill, unlike a vehicle', () => {
     // People can step sideways without moving forward first, so there is no
     // forward-speed cap here — the one that stops a car crabbing.
-    const withStep: AvatarEnvironment = { ...OPEN_PAVEMENT_ENVIRONMENT, surfaceUpY: -3 };
-    let state = stepAvatar(createAvatarSimState(), frame({ laneUp: true }), withStep, dt).state;
-    expect(state.targetLateralM).toBe(-3);
+    const band: AvatarEnvironment = {
+      ...OPEN_PAVEMENT_ENVIRONMENT,
+      depthMinM: -3,
+      depthMaxM: 3,
+    };
+    let state = createAvatarSimState();
     for (let tick = 0; tick < 300; tick++) {
-      state = stepAvatar(state, frame(), withStep, dt).state;
+      state = stepAvatar(state, frame({ walkDepth: -1 }), band, dt).state;
     }
+    // A held axis glides all the way to the far edge of the walkable band and stops.
     expect(state.lateralM).toBe(-3);
   });
 
-  it('does not step where there is no surface', () => {
+  it('glides rather than hopping, so releasing stops it where it stands', () => {
+    /*
+     * The behaviour a held axis buys over the edge signal this used to be: a player can
+     * stand in the middle of the road. With a hop there was no such position to be in.
+     */
+    const band: AvatarEnvironment = {
+      ...OPEN_PAVEMENT_ENVIRONMENT,
+      depthMinM: -3,
+      depthMaxM: 3,
+    };
+    let state = createAvatarSimState();
+    for (let tick = 0; tick < 30; tick++) {
+      state = stepAvatar(state, frame({ walkDepth: 1 }), band, dt).state;
+    }
+    const released = stepAvatar(state, frame(), band, dt).state;
+
+    expect(state.lateralM).toBeGreaterThan(0);
+    expect(state.lateralM).toBeLessThan(3);
+    expect(released.lateralM).toBe(state.lateralM);
+    // Nothing is in flight, so nothing keeps moving after the key comes up.
+    expect(released.targetLateralM).toBe(released.lateralM);
+  });
+
+  it('walks the cycle on total distance, so crossing a road animates too', () => {
+    /*
+     * A cycle advanced on x alone leaves an avatar walking straight across the road
+     * sliding along on frozen feet — the one direction of travel with no animation.
+     */
+    const band: AvatarEnvironment = {
+      ...OPEN_PAVEMENT_ENVIRONMENT,
+      depthMinM: -3,
+      depthMaxM: 3,
+    };
+    let state = createAvatarSimState();
+    let footfalls = 0;
+    for (let tick = 0; tick < 120; tick++) {
+      const result = stepAvatar(state, frame({ walkDepth: 1 }), band, dt);
+      state = result.state;
+      if (result.telemetry.footfall) footfalls++;
+    }
+
+    expect(state.state).toBe(PlayerState.Walking);
+    expect(footfalls).toBeGreaterThan(0);
+  });
+
+  it('does not move in depth where there is nowhere to go', () => {
     const state = stepAvatar(
       createAvatarSimState(),
-      frame({ laneDown: true }),
+      frame({ walkDepth: 1 }),
       OPEN_PAVEMENT_ENVIRONMENT,
       dt,
     ).state;
+    expect(state.lateralM).toBe(0);
     expect(state.targetLateralM).toBe(0);
   });
 });
@@ -227,7 +277,7 @@ describe('the state machine', () => {
      * inside, nor steer a car they are still climbing into.
      */
     let state = stepAvatar(createAvatarSimState(), frame({ interact: true }), nextToCar, dt).state;
-    const midway = stepAvatar(state, frame({ walk: 1, laneUp: true, interact: true }), nextToCar, dt);
+    const midway = stepAvatar(state, frame({ walk: 1, walkDepth: -1, interact: true }), nextToCar, dt);
     expect(midway.state.state).toBe(PlayerState.Entering);
     expect(midway.state.positionM).toBe(0);
     expect(midway.state.velocityMs).toBe(0);
@@ -366,7 +416,8 @@ describe('determinism', () => {
       ...OPEN_PAVEMENT_ENVIRONMENT,
       surfaceMinM: -50,
       surfaceMaxM: 50,
-      surfaceUpY: -3,
+      depthMinM: -3,
+      depthMaxM: 3,
       vehicleInReach: 'vehicle_1',
       seatInReach: SeatRole.Driver,
       disembarkM: 4,
@@ -380,7 +431,7 @@ describe('determinism', () => {
           tick,
           seq: tick,
           walk: tick < 60 ? 1 : tick < 90 ? -0.4 : 0,
-          laneUp: tick === 100,
+          walkDepth: tick >= 100 && tick < 140 ? -1 : 0,
           interact: tick === 150 || tick === 200,
         }),
       );

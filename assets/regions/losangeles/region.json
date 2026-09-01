@@ -169,13 +169,43 @@
       "zoneIds": [
         "zone_losangeles_lot"
       ]
+    },
+    {
+      "buildingIds": [],
+      "endM": 1152,
+      "index": 8,
+      "pedestrianPathIds": [
+        "path_losangeles_far",
+        "path_losangeles_near"
+      ],
+      "roadIds": [
+        "road_losangeles_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 1024,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [],
+      "endM": 1280,
+      "index": 9,
+      "pedestrianPathIds": [
+        "path_losangeles_far",
+        "path_losangeles_near"
+      ],
+      "roadIds": [
+        "road_losangeles_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 1152,
+      "zoneIds": []
     }
   ],
   "definition": {
     "buildings": [
       {
         "assetId": "building_stucco_ground_01",
-        "groundY": -4,
+        "groundY": -2.375,
         "heightM": 7,
         "id": "building_losangeles_shop_001",
         "kind": "decorative",
@@ -188,10 +218,10 @@
         "entrance": {
           "interiorId": "interior_losangeles_garage_001",
           "promptRadiusM": 2,
-          "standY": -2.4375,
+          "standY": -1.625,
           "xM": 86
         },
-        "groundY": -4,
+        "groundY": -2.375,
         "heightM": 8,
         "id": "building_losangeles_garage_001",
         "kind": "special",
@@ -202,7 +232,7 @@
       },
       {
         "assetId": "building_stucco_ground_01",
-        "groundY": -4,
+        "groundY": -2.375,
         "heightM": 10,
         "id": "building_losangeles_block_001",
         "kind": "decorative",
@@ -215,10 +245,10 @@
         "entrance": {
           "interiorId": "interior_losangeles_store_001",
           "promptRadiusM": 2,
-          "standY": -2.4375,
+          "standY": -1.625,
           "xM": 149
         },
-        "groundY": -4,
+        "groundY": -2.375,
         "heightM": 9,
         "id": "building_losangeles_store_001",
         "kind": "enterable",
@@ -228,7 +258,7 @@
       },
       {
         "assetId": "building_office_ground_01",
-        "groundY": -4,
+        "groundY": -2.375,
         "heightM": 26,
         "id": "building_losangeles_tower_001",
         "kind": "decorative",
@@ -238,7 +268,7 @@
       },
       {
         "assetId": "building_stucco_ground_01",
-        "groundY": -4,
+        "groundY": -2.375,
         "heightM": 7,
         "id": "building_losangeles_block_002",
         "kind": "decorative",
@@ -248,7 +278,7 @@
       },
       {
         "assetId": "building_brick_ground_01",
-        "groundY": -4,
+        "groundY": -2.375,
         "heightM": 13,
         "id": "building_losangeles_block_003",
         "kind": "decorative",
@@ -258,7 +288,7 @@
       },
       {
         "assetId": "building_office_ground_01",
-        "groundY": -4,
+        "groundY": -2.375,
         "heightM": 32,
         "id": "building_losangeles_tower_002",
         "kind": "decorative",
@@ -268,7 +298,7 @@
       },
       {
         "assetId": "building_stucco_ground_01",
-        "groundY": -4,
+        "groundY": -2.375,
         "heightM": 7,
         "id": "building_losangeles_block_004",
         "kind": "decorative",
@@ -278,7 +308,7 @@
       },
       {
         "assetId": "building_brick_ground_01",
-        "groundY": -4,
+        "groundY": -2.375,
         "heightM": 10,
         "id": "building_losangeles_block_005",
         "kind": "decorative",
@@ -288,7 +318,7 @@
       },
       {
         "assetId": "building_office_ground_01",
-        "groundY": -4,
+        "groundY": -2.375,
         "heightM": 29,
         "id": "building_losangeles_tower_003",
         "kind": "decorative",
@@ -298,7 +328,7 @@
       },
       {
         "assetId": "building_stucco_ground_01",
-        "groundY": -4,
+        "groundY": -2.375,
         "heightM": 7,
         "id": "building_losangeles_block_006",
         "kind": "decorative",
@@ -308,7 +338,7 @@
       },
       {
         "assetId": "building_brick_ground_01",
-        "groundY": -4,
+        "groundY": -2.375,
         "heightM": 16,
         "id": "building_losangeles_block_007",
         "kind": "decorative",
@@ -318,7 +348,7 @@
       },
       {
         "assetId": "building_stucco_ground_01",
-        "groundY": -4,
+        "groundY": -2.375,
         "heightM": 7,
         "id": "building_losangeles_block_008",
         "kind": "decorative",
@@ -328,7 +358,7 @@
       },
       {
         "assetId": "building_office_ground_01",
-        "groundY": -4,
+        "groundY": -2.375,
         "heightM": 23,
         "id": "building_losangeles_tower_004",
         "kind": "decorative",
@@ -338,7 +368,7 @@
       },
       {
         "assetId": "building_stucco_ground_01",
-        "groundY": -4,
+        "groundY": -2.375,
         "heightM": 10,
         "id": "building_losangeles_block_009",
         "kind": "decorative",
@@ -360,7 +390,7 @@
         "factor": 0.1,
         "id": "skyline_far",
         "tile": true,
-        "yOffsetPx": -8
+        "yOffsetPx": 18
       },
       {
         "assetId": "env_losangeles_skyline_mid_01",
@@ -368,7 +398,7 @@
         "factor": 0.3,
         "id": "buildings_mid",
         "tile": true,
-        "yOffsetPx": 56
+        "yOffsetPx": 82
       },
       {
         "depth": 3,
@@ -388,12 +418,12 @@
     ],
     "pedestrianPaths": [
       {
-        "centreY": -2.4375,
+        "centreY": -1.625,
         "connectsToPathIds": [
           "path_losangeles_crossing_1",
           "path_losangeles_crossing_2"
         ],
-        "endM": 1024,
+        "endM": 1280,
         "id": "path_losangeles_far",
         "kind": "sidewalk",
         "servesBuildingIds": [
@@ -401,22 +431,22 @@
           "building_losangeles_store_001"
         ],
         "startM": 0,
-        "widthM": 3.125
+        "widthM": 1.5
       },
       {
-        "centreY": 7.3125,
+        "centreY": 5.375,
         "connectsToPathIds": [
           "path_losangeles_crossing_1",
           "path_losangeles_crossing_2"
         ],
-        "endM": 1024,
+        "endM": 1280,
         "id": "path_losangeles_near",
         "kind": "sidewalk",
         "startM": 0,
-        "widthM": 5.375
+        "widthM": 1.5
       },
       {
-        "centreY": 2.4375,
+        "centreY": 1.875,
         "connectsToPathIds": [
           "path_losangeles_far",
           "path_losangeles_near"
@@ -431,10 +461,10 @@
         "id": "path_losangeles_crossing_1",
         "kind": "crossing",
         "startM": 126,
-        "widthM": 12.75
+        "widthM": 8.5
       },
       {
-        "centreY": 2.4375,
+        "centreY": 1.875,
         "connectsToPathIds": [
           "path_losangeles_far",
           "path_losangeles_near"
@@ -449,7 +479,7 @@
         "id": "path_losangeles_crossing_2",
         "kind": "crossing",
         "startM": 510,
-        "widthM": 12.75
+        "widthM": 8.5
       }
     ],
     "region": {
@@ -538,12 +568,12 @@
         "pollIntervalSeconds": 900,
         "transitionSeconds": 45
       },
-      "widthM": 1024
+      "widthM": 1280
     },
     "roads": [
       {
         "baselineY": 0,
-        "endM": 1024,
+        "endM": 1280,
         "id": "road_losangeles_main",
         "kind": "boulevard",
         "lanes": [
@@ -615,14 +645,14 @@
         "id": "spawn_losangeles_default",
         "kind": "player_default",
         "xM": 96,
-        "yM": -2.4375
+        "yM": -1.625
       },
       {
         "facing": 1,
         "id": "spawn_losangeles_arrival",
         "kind": "travel_arrival",
         "xM": 100,
-        "yM": -2.4375
+        "yM": -1.625
       },
       {
         "facing": 1,
@@ -644,7 +674,7 @@
         "id": "spawn_losangeles_garage_exit",
         "kind": "interior_exit",
         "xM": 86,
-        "yM": -2.4375
+        "yM": -1.625
       },
       {
         "facing": 1,
@@ -652,7 +682,7 @@
         "id": "spawn_losangeles_store_exit",
         "kind": "interior_exit",
         "xM": 149,
-        "yM": -2.4375
+        "yM": -1.625
       }
     ],
     "zones": [
@@ -665,21 +695,21 @@
         "startM": 640
       },
       {
-        "bottomY": -1.4375,
+        "bottomY": -0.625,
         "endM": 300,
         "id": "zone_losangeles_plaza",
         "kind": "no_vehicles",
         "startM": 264,
-        "topY": -4
+        "topY": -2.375
       },
       {
-        "bottomY": -1.4375,
+        "bottomY": -0.625,
         "endM": 940,
         "id": "zone_losangeles_lot",
         "kind": "surface",
         "startM": 900,
         "surface": "dirt",
-        "topY": -4.4375
+        "topY": -3.625
       }
     ]
   },
@@ -699,7 +729,7 @@
       "sfx_env_losangeles_ambience_noon",
       "sfx_env_losangeles_ambience_sunset"
     ],
-    "chunkCount": 8,
+    "chunkCount": 10,
     "interiorIds": [
       "interior_losangeles_garage_001",
       "interior_losangeles_store_001"

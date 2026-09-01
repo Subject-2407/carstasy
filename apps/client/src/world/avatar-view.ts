@@ -15,7 +15,8 @@ import Phaser from 'phaser';
 import { AVATAR_SPRITE_CONTRACT } from '@carstasy/game-data';
 import { Facing, PlayerState } from '@carstasy/shared-types';
 import type { AvatarSimState } from '@carstasy/physics';
-import { DEPTH_BIAS, depthFor, localPosition } from './world-geometry.js';
+import { DEPTH_BIAS, depthFor, localPositionOnCamera } from './world-geometry.js';
+import type { CameraSnapshot } from './world-geometry.js';
 
 /** Slots in composition order, back to front. */
 export const AVATAR_SLOTS = ['body', 'bottom', 'top', 'shoes', 'hair'] as const;
@@ -127,10 +128,13 @@ export class AvatarView {
   }
 
   /** Move and re-pose the avatar for a sim state. */
-  update(state: AvatarSimState): void {
+  update(state: AvatarSimState, camera: CameraSnapshot): void {
     const visible = isAvatarVisible(state);
     const pose = poseFor(state, this.options);
-    const at = localPosition({ xM: state.positionM, lateralM: state.lateralM, altitudeM: state.altitudeM });
+    const at = localPositionOnCamera(
+      { xM: state.positionM, lateralM: state.lateralM, altitudeM: state.altitudeM },
+      camera,
+    );
     const depth = depthFor(state.lateralM, DEPTH_BIAS.entity);
 
     for (const [slot, { image, order }] of this.slots) {

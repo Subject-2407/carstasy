@@ -48,6 +48,7 @@ export class InputManager {
   private clutchAxis = 0;
   private steerAxis = 0;
   private walkAxis = 0;
+  private walkDepthAxis = 0;
 
   private sequence = 0;
   private gamepadIndex: number | null;
@@ -96,10 +97,18 @@ export class InputManager {
     this.axisRates = rates;
   }
 
-  /** Arrow keys and space scroll the page; the game needs them. */
+  /**
+   * Arrow keys and space scroll the page; the game needs them. Alt is here too — held
+   * alone it shifts focus to the browser's menu bar in Firefox, which a player holding
+   * it to commit to a turnaround has no reason to trigger.
+   */
   private shouldPreventDefault(code: string): boolean {
     return (
-      code.startsWith('Arrow') || code === 'Space' || code === 'F3' || code === 'Tab'
+      code.startsWith('Arrow') ||
+      code.startsWith('Alt') ||
+      code === 'Space' ||
+      code === 'F3' ||
+      code === 'Tab'
     );
   }
 
@@ -198,6 +207,18 @@ export class InputManager {
       deltaSeconds,
     );
 
+    /*
+     * Depth on foot, ramped like every other digital axis so a held key glides rather
+     * than snapping. `WalkUp` is negative: up the screen is away from the camera, which
+     * is the direction lateral metres decrease in.
+     */
+    this.walkDepthAxis = this.advanceDigitalAxisPair(
+      this.walkDepthAxis,
+      InputAction.WalkUp,
+      InputAction.WalkDown,
+      deltaSeconds,
+    );
+
     const analogSteer = this.readAnalog(InputAction.SteerRight);
     this.steerAxis =
       analogSteer ?? this.advanceDigitalAxisPair(
@@ -257,17 +278,16 @@ export class InputManager {
       clutch: quantizeUnitAxis(clamp01(this.clutchAxis)),
       steer: quantizeSignedAxis(clampSigned(this.steerAxis)),
       walk: quantizeSignedAxis(clampSigned(this.walkAxis)),
+      walkDepth: quantizeSignedAxis(clampSigned(this.walkDepthAxis)),
       handbrake: this.isActionHeld(InputAction.Handbrake),
       shiftUp: consumeEdges && this.wasPressed(InputAction.ShiftUp),
       shiftDown: consumeEdges && this.wasPressed(InputAction.ShiftDown),
       toggleReverse: consumeEdges && this.wasPressed(InputAction.ToggleReverse),
+      turnaroundModifier: this.isActionHeld(InputAction.TurnaroundModifier),
       // Held rather than edge-triggered: using something is a thing you hold a moment.
       interact: this.isActionHeld(InputAction.Interact),
       // Likewise the starter — you hold a key until the engine catches.
       startEngine: this.isActionHeld(InputAction.StartEngine),
-      // Edge-triggered: one press moves the car one lane, however long it is held.
-      laneUp: consumeEdges && this.wasPressed(InputAction.LaneUp),
-      laneDown: consumeEdges && this.wasPressed(InputAction.LaneDown),
     };
 
     if (consumeEdges) this.latchedPresses.clear();
@@ -297,5 +317,6 @@ export class InputManager {
     this.clutchAxis = 0;
     this.steerAxis = 0;
     this.walkAxis = 0;
+    this.walkDepthAxis = 0;
   }
 }

@@ -50,8 +50,11 @@ export interface InputFrame {
   /**
    * `-1..1` steering. Negative is left.
    *
-   * Continuous, and about the *x* axis: it is what turns the car around and what
-   * provokes a spin. Lane changes are discrete and have their own edge signals below.
+   * Continuous, and the vehicle's ordinary lateral intent: held while under way it
+   * changes lane (`lane.ts`). Turning the car around is a *separate* deliberate action
+   * — see `turnaroundModifier` — rather than something this axis does on its own below
+   * some speed, so a driver can never trigger a U-turn by accident while just trying to
+   * change lane at a crawl.
    */
   steer: number;
 
@@ -65,10 +68,28 @@ export interface InputFrame {
    */
   walk: number;
 
+  /**
+   * `-1..1` movement across the depth of the scene, on foot. Negative is away from
+   * the camera.
+   *
+   * The pedestrian counterpart to `steer`'s lane duty, and an axis rather than a pair
+   * of edges because the movement is continuous: a held key glides across the road
+   * rather than teleporting surface to surface.
+   */
+  walkDepth: number;
+
   handbrake: boolean;
   shiftUp: boolean;
   shiftDown: boolean;
   toggleReverse: boolean;
+
+  /**
+   * Held alongside `steer` at or near full deflection, while moving, to commit to
+   * turning the vehicle around (`direction.ts`). Its own signal rather than a steer
+   * threshold on its own, so an ordinary hard lane change at speed can never be
+   * mistaken for a driver deliberately asking to reverse direction.
+   */
+  turnaroundModifier: boolean;
 
   /**
    * Use whatever is in front of you: get in, get out, open a door.
@@ -87,18 +108,6 @@ export interface InputFrame {
    * fuse — it works right up until the second action exists.
    */
   startEngine: boolean;
-
-  /**
-   * Move one lane up the screen — away from the camera, toward a lower lane index.
-   *
-   * An edge signal, like a gear change, because a lane change is discrete: you move
-   * to the *next* lane, not a bit of the way toward it. Holding the key must not
-   * walk the car across four lanes, and a replayed input stream must produce exactly
-   * one lane change per press however the frame rate varied when it was recorded.
-   */
-  laneUp: boolean;
-  /** Move one lane down the screen — toward the camera, toward a higher lane index. */
-  laneDown: boolean;
 }
 
 /** A frame with no intent at all. Used for padding gaps in the input buffer. */
@@ -110,14 +119,14 @@ export const NEUTRAL_INPUT_FRAME: Readonly<InputFrame> = Object.freeze({
   clutch: 0,
   steer: 0,
   walk: 0,
+  walkDepth: 0,
   handbrake: false,
   shiftUp: false,
   shiftDown: false,
   toggleReverse: false,
+  turnaroundModifier: false,
   interact: false,
   startEngine: false,
-  laneUp: false,
-  laneDown: false,
 });
 
 /** Every rebindable action (SRS §54 accessibility: controls must be rebindable). */
@@ -131,12 +140,14 @@ export const InputAction = {
   ShiftUp: 'shift_up',
   ShiftDown: 'shift_down',
   ToggleReverse: 'toggle_reverse',
+  TurnaroundModifier: 'turnaround_modifier',
   Interact: 'interact',
   StartEngine: 'start_engine',
-  LaneUp: 'lane_up',
-  LaneDown: 'lane_down',
   WalkLeft: 'walk_left',
   WalkRight: 'walk_right',
+  /** On foot only. The vehicle changes lane with `SteerLeft`/`SteerRight`. */
+  WalkUp: 'walk_up',
+  WalkDown: 'walk_down',
   ToggleDebugHud: 'toggle_debug_hud',
 } as const;
 export type InputAction = (typeof InputAction)[keyof typeof InputAction];

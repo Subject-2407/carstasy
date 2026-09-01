@@ -239,10 +239,17 @@ export function hashVehicleSimState(state: VehicleSimState): string {
   hasher.float(state.shiftTorqueDeficitNms);
 
   hasher.int(state.direction.facing);
-  hasher.float(state.direction.turnaroundRemainingSeconds);
+  hasher.float(state.direction.turnaroundArcRemainingSeconds);
+  hasher.float(state.direction.turnaroundSlipRemainingSeconds);
+  hasher.int(state.direction.turnaroundLateralDirection);
+  hasher.float(state.direction.turnaroundEntrySpeedMs);
+  hasher.float(state.direction.turnaroundRecoverySeconds);
+  hasher.float(state.direction.turnaroundUnwindSeconds);
+  hasher.bool(state.direction.steerHeldThroughFlip);
   hasher.float(state.direction.counterSteerSeconds);
   hasher.float(state.direction.spinTurns);
   hasher.float(state.direction.spinPhaseTurns);
+  hasher.bool(state.direction.turnaroundLatched);
 
   hasher.int(state.tick);
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Facing } from '@carstasy/shared-types';
-import { VEHICLE_SEDAN_001 } from '@carstasy/game-data';
+import { LANE_SPACING_M, VEHICLE_SEDAN_001 } from '@carstasy/game-data';
 import {
   CONTACT_SPEED_THRESHOLD_MS,
   ImpactSide,
@@ -141,6 +141,54 @@ describe('spinFromImpact', () => {
     expect(spinFromImpact(0.63, 1.4, ImpactSide.Front)).toBe(
       spinFromImpact(0.63, 1.4, ImpactSide.Front),
     );
+  });
+});
+
+describe('lateral separation gates every vehicle collision', () => {
+  /*
+   * The gate the module header always claimed and never had. `bodyAabb` uses *altitude*
+   * for its y axis, which separates an overpass from the road beneath it but says
+   * nothing about two cars side by side — so without this, every car in the region
+   * collided with every other one at the same x whatever lane it was in. It went
+   * unnoticed only because there has never been more than one car in the world.
+   */
+  const overlappingInX = { positionM: 0.5, velocityMs: 0 };
+
+  it('lets two cars in neighbouring lanes pass each other', () => {
+    const result = resolveVehicleCollision(
+      car({ velocityMs: 20, lateralM: 0 }),
+      car({ ...overlappingInX, lateralM: LANE_SPACING_M }),
+    );
+    expect(result.collided).toBe(false);
+  });
+
+  it('still collides two cars sharing a lane', () => {
+    const result = resolveVehicleCollision(
+      car({ velocityMs: 20, lateralM: LANE_SPACING_M }),
+      car({ ...overlappingInX, lateralM: LANE_SPACING_M }),
+    );
+    expect(result.collided).toBe(true);
+  });
+
+  it('collides with traffic in both lanes when straddling the line', () => {
+    /*
+     * The consequence of letting a car stop anywhere across the road: half way between
+     * two lanes is half way into each of them. That is the behaviour a driver should
+     * expect, and it is why an overlap test replaces comparing lane identity.
+     */
+    const straddling = car({ velocityMs: 20, lateralM: LANE_SPACING_M / 2 });
+    expect(resolveVehicleCollision(straddling, car({ ...overlappingInX, lateralM: 0 })).collided).toBe(true);
+    expect(
+      resolveVehicleCollision(straddling, car({ ...overlappingInX, lateralM: LANE_SPACING_M }))
+        .collided,
+    ).toBe(true);
+  });
+
+  it('defaults to the same lane when no depth is supplied', () => {
+    // Phase 1 callers and the single-lane test strip pass no lateral at all; they must
+    // keep colliding exactly as they did.
+    const result = resolveVehicleCollision(car({ velocityMs: 20 }), car(overlappingInX));
+    expect(result.collided).toBe(true);
   });
 });
 

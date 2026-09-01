@@ -12,9 +12,12 @@ import { encodePng } from '../src/png.js';
 import { buildVehicleMetadata, serializeMetadata } from '../src/metadata.js';
 import {
   SEDAN_GEOMETRY,
+  WHEEL_FRAME_COUNT,
   forgeSedanBodyLeft,
   forgeSedanBodyRight,
   forgeSedanSprites,
+  forgeSedanWheel,
+  wheelFrameTurns,
 } from '../src/vehicles/sedan-001.js';
 
 const contract = getVehicleSpriteContract('sedan');
@@ -171,13 +174,40 @@ describe('encodePng', () => {
 describe('sedan_001 sprite set', () => {
   const sprites = forgeSedanSprites();
 
-  it('produces the base pair, wheels and lights', () => {
+  it('produces the base pair, a wheel rotation set and lights', () => {
     expect([...sprites.keys()].sort()).toEqual([
       'sprites/base/body_left.png',
       'sprites/base/body_right.png',
       'sprites/lights/lights_on.png',
       'sprites/wheels/wheel_01.png',
+      'sprites/wheels/wheel_02.png',
+      'sprites/wheels/wheel_03.png',
+      'sprites/wheels/wheel_04.png',
+      'sprites/wheels/wheel_05.png',
+      'sprites/wheels/wheel_06.png',
     ]);
+  });
+
+  it('spans a quarter turn with the wheel frames, because the rim is four-fold', () => {
+    /*
+     * The saving that makes pre-rendered rotation cheap enough to obey invariant 8: the
+     * rim repeats every 90°, so a quarter turn is the whole visual cycle and a full turn
+     * of frames would be three quarters duplicates.
+     */
+    expect(wheelFrameTurns(0)).toBe(0);
+    expect(wheelFrameTurns(WHEEL_FRAME_COUNT)).toBe(0);
+    expect(wheelFrameTurns(WHEEL_FRAME_COUNT - 1)).toBeCloseTo(0.25 - 0.25 / WHEEL_FRAME_COUNT, 10);
+  });
+
+  it('leaves the resting frame identical to the wheels baked into the body', () => {
+    // The rotating overlay is drawn over the body's own wheels, so frame 0 has to match
+    // them exactly or the car twitches the instant it starts moving.
+    const resting = forgeSedanWheel(0);
+    const body = sprites.get('sprites/base/body_right.png');
+    expect(body).toBeDefined();
+
+    const wheel = VEHICLE_SEDAN_001.sprite.wheelCentres[0] as { x: number; y: number };
+    expect(resting.get(wheel.x, wheel.y)).toEqual(body?.get(wheel.x, wheel.y));
   });
 
   it('puts every sprite on the shared sedan canvas', () => {

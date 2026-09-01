@@ -47,16 +47,50 @@ export const ImpactSide = {
 } as const;
 export type ImpactSide = (typeof ImpactSide)[keyof typeof ImpactSide];
 
+/**
+ * How much of the depth axis a vehicle occupies, metres.
+ *
+ * Deliberately narrower than a real car against a lane spacing of 1.25 m, because the
+ * spacing is a *drawn* depth rather than a real road width — a literal 1.8 m body would
+ * have cars in adjacent lanes permanently in contact. At this width two cars sharing a
+ * lane collide, two on neighbouring centrelines clear each other, and a car straddling
+ * the line can hit traffic in both. That last case is the point: since a vehicle may now
+ * sit anywhere across the carriageway, "same lane" is no longer a thing to compare, and
+ * an overlap test is what replaces it.
+ */
+export const VEHICLE_LATERAL_EXTENT_M = 1;
+
 /** The minimum a collidable thing must tell the solver about itself. */
 export interface CollisionBody {
   /** World position of the ground-contact centreline, metres. */
   positionM: number;
+  /**
+   * Position across the depth of the scene, metres. Optional, defaulting to zero, so a
+   * single-lane test strip and the Phase 1 callers need not supply one.
+   */
+  lateralM?: number;
+  /** Depth footprint. Defaults to `VEHICLE_LATERAL_EXTENT_M`. */
+  lateralExtentM?: number;
   altitudeM: number;
   velocityMs: number;
   massKg: number;
   bodyLengthM: number;
   bodyHeightM: number;
   facing: Facing;
+}
+
+/**
+ * Whether two bodies are close enough across the road to touch at all.
+ *
+ * The gate the header always claimed existed and never had: the box test uses
+ * *altitude* for its y axis, which separates an overpass from the road beneath it but
+ * says nothing about two cars side by side. Without this, every vehicle in the region
+ * collides with every other one at the same x regardless of which lane it is in.
+ */
+export function lateralsOverlap(a: CollisionBody, b: CollisionBody): boolean {
+  const half = (body: CollisionBody): number =>
+    (body.lateralExtentM ?? VEHICLE_LATERAL_EXTENT_M) / 2;
+  return Math.abs((a.lateralM ?? 0) - (b.lateralM ?? 0)) < half(a) + half(b);
 }
 
 /** Axis-aligned box for a body, in world metres. */
@@ -170,7 +204,8 @@ export function resolveVehicleCollision(
 ): VehicleCollisionResult {
   const boxA = bodyAabb(a);
   const boxB = bodyAabb(b);
-  const depth = overlapDepthM(boxA, boxB);
+  // Depth first: two cars in different lanes pass each other, they do not crash.
+  const depth = lateralsOverlap(a, b) ? overlapDepthM(boxA, boxB) : 0;
 
   const unchanged: VehicleCollisionResult = {
     collided: false,

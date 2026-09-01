@@ -144,10 +144,11 @@ describe('the Los Angeles corridor is valid data', () => {
 describe('baking', () => {
   it('indexes every chunk the region spans', () => {
     const region = baked.region!;
-    expect(region.manifest.chunkCount).toBe(Math.ceil(LOSANGELES_LAYOUT.widthM / CHUNK_WIDTH_M));
-    expect(region.chunks.length).toBe(8);
+    const expectedChunkCount = Math.ceil(LOSANGELES_LAYOUT.widthM / CHUNK_WIDTH_M);
+    expect(region.manifest.chunkCount).toBe(expectedChunkCount);
+    expect(region.chunks.length).toBe(expectedChunkCount);
     expect(region.chunks[0]!.startM).toBe(0);
-    expect(region.chunks[7]!.endM).toBe(LOSANGELES_LAYOUT.widthM);
+    expect(region.chunks[expectedChunkCount - 1]!.endM).toBe(LOSANGELES_LAYOUT.widthM);
   });
 
   it('precomputes what is in a chunk, so the streamer does not rescan', () => {

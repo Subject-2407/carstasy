@@ -7,11 +7,17 @@ import {
   REVERSE_GEAR,
   VehicleMotionState,
 } from '@carstasy/shared-types';
-import type { InputFrame } from '@carstasy/shared-types';
-import { FIXED_TIMESTEP_SECONDS, VEHICLE_SEDAN_001 } from '@carstasy/game-data';
+import type { InputFrame, VehicleModel } from '@carstasy/shared-types';
+import { FIXED_TIMESTEP_SECONDS, LANE_SPACING_M, VEHICLE_SEDAN_001 } from '@carstasy/game-data';
 import { metresPerSecondToKph } from '@carstasy/utilities';
 import { DRY_ASPHALT_ENVIRONMENT } from '../src/surface.js';
 import type { VehicleEnvironment } from '../src/surface.js';
+import {
+  TURNAROUND_REFERENCE_GRIP,
+  TURNAROUND_SPEED_FLOOR_FRACTION,
+  forwardSpeedMs,
+  turnaroundExitSeconds,
+} from '../src/direction.js';
 import { createVehicleSimState } from '../src/state.js';
 import type { VehicleSimState } from '../src/state.js';
 import { stepVehicle } from '../src/step.js';
@@ -291,6 +297,25 @@ describe('braking', () => {
     expect(state.positionM).toBeLessThan(48);
   });
 
+  it('comes to a true standstill instead of creeping on forever', () => {
+    /*
+     * Rolling resistance used to switch off below 0.05 m/s, leaving only aero drag —
+     * worth a fraction of a newton at walking pace — to finish the job. A car that
+     * stalled while creeping in first therefore decayed asymptotically and never
+     * actually stopped.
+     */
+    let state = createVehicleSimState(model, {
+      gear: 1,
+      clutchEngagement: 1,
+      velocityMs: 0.04,
+      wheelAngularVelocity: 0.04 / model.tyres.radiusM,
+      engineRpm: 0,
+      engineRunning: false,
+    });
+    state = run(state, { throttle: 0 }, 3).state;
+    expect(state.velocityMs).toBe(0);
+  });
+
   it('brakes harder with more pedal', () => {
     const distanceFor = (pedal: number) => {
       let state = at100();
@@ -401,6 +426,606 @@ describe('gradient', () => {
     const flat = run(rolling(), { throttle: 0.35 }, 5, DRY);
     const uphill = run(rolling(), { throttle: 0.35 }, 5, { ...DRY, slopeRatio: 0.08 });
     expect(uphill.state.velocityMs).toBeLessThan(flat.state.velocityMs);
+  });
+});
+
+describe('turnaround', () => {
+  /** A car cruising in a gear, ready to commit to a turnaround. */
+  const cruising = (velocityMs: number) =>
+    createVehicleSimState(model, {
+      gear: 3,
+      clutchEngagement: 1,
+      velocityMs,
+      wheelAngularVelocity: velocityMs / model.tyres.radiusM,
+      engineRpm: 3000,
+    });
+
+  /*
+   * Commit to a turnaround and run until the whole manoeuvre (arc and slip alike)
+   * finishes, returning the velocity and lateral position at the moment facing
+   * flipped, alongside the final state.
+   */
+  function driveThrough(
+    velocityMs: number,
+    environment: VehicleEnvironment,
+    overrides: Partial<InputFrame> & { gear?: number } = {},
+  ) {
+    const { gear, ...inputOverrides } = overrides;
+    let state = gear === undefined ? cruising(velocityMs) : { ...cruising(velocityMs), gear };
+    const input = { steer: -1, turnaroundModifier: true, ...inputOverrides };
+    let velocityAtFlip: number | null = null;
+    let lateralAtFlip: number | null = null;
+    let flipTick: number | null = null;
+    let arcFraction: number | null = null;
+    for (let i = 0; i < 60 * 10; i++) {
+      const result = stepVehicle(state, frame(input), model, environment, DT);
+      state = result.state;
+      // Captured at commit, when both counters are still their full allocation.
+      if (arcFraction === null && state.direction.turnaroundArcRemainingSeconds > 0) {
+        const arc = state.direction.turnaroundArcRemainingSeconds;
+        arcFraction = arc / (arc + state.direction.turnaroundSlipRemainingSeconds);
+      }
+      if (result.telemetry.facingFlipped) {
+        velocityAtFlip = state.velocityMs;
+        lateralAtFlip = state.lateralM;
+        flipTick = i;
+      }
+      const stillTurning =
+        state.direction.turnaroundArcRemainingSeconds > 0 ||
+        state.direction.turnaroundSlipRemainingSeconds > 0;
+      if (velocityAtFlip !== null && !stillTurning) break;
+    }
+    return { state, velocityAtFlip, lateralAtFlip, flipTick, arcFraction };
+  }
+
+  it('brakes hard into the corner, not just cuts drive', () => {
+    // Full pedal, the same grip-limited force a player's own hard brake would
+    // produce — sheds far more speed than the weak passive drag of merely coasting
+    // in neutral with the engine disconnected would.
+    const turningAround = run(cruising(15), { steer: -1, turnaroundModifier: true }, 0.5).state;
+    const justCoasting = run({ ...cruising(15), gear: NEUTRAL_GEAR }, {}, 0.5).state;
+    expect(turningAround.velocityMs).toBeLessThan(justCoasting.velocityMs);
+  });
+
+  it('scrubs speed to a floor on good grip, not to a stop', () => {
+    const entrySpeedMs = 12;
+    const { velocityAtFlip } = driveThrough(entrySpeedMs, DRY);
+    expect(velocityAtFlip).not.toBeNull();
+    // Braking targets a floor relative to the entry speed, not zero — a real U-turn
+    // still has a speed at the apex, not nothing.
+    const floor = entrySpeedMs * TURNAROUND_SPEED_FLOOR_FRACTION;
+    expect(Math.abs(velocityAtFlip as number)).toBeGreaterThan(floor * 0.5);
+    expect(Math.abs(velocityAtFlip as number)).toBeLessThan(floor * 1.5);
+  });
+
+  it('leaves real momentum in the old direction on poor grip — the drift is genuine', () => {
+    const { velocityAtFlip } = driveThrough(20, ICE);
+    // Weak, grip-limited braking barely dents a high-speed car on ice.
+    expect(Math.abs(velocityAtFlip as number)).toBeGreaterThan(10);
+  });
+
+  it('sheds far less speed by the flip on poor grip than on good grip, same starting speed', () => {
+    const dry = driveThrough(20, DRY).velocityAtFlip as number;
+    const ice = driveThrough(20, ICE).velocityAtFlip as number;
+    expect(Math.abs(ice)).toBeGreaterThan(Math.abs(dry));
+  });
+
+  it('retains proportionally more speed entering faster, on the same good grip', () => {
+    // The floor is relative to entry speed, so a faster U-turn still comes out faster.
+    const slow = Math.abs(driveThrough(6, DRY).velocityAtFlip as number);
+    const fast = Math.abs(driveThrough(20, DRY).velocityAtFlip as number);
+    expect(fast).toBeGreaterThan(slow);
+  });
+
+  it('keeps crossing the road all the way through — a U-turn ends in the opposite lane', () => {
+    // Wide open, so the band never clamps the crossing short and hides which way the
+    // exit leg actually went.
+    const wideOpen: VehicleEnvironment = { ...DRY, lane: { currentLaneY: 0, lateralMinY: -20, lateralMaxY: 20 } };
+    const startingLateralM = cruising(12).lateralM;
+    const { state, lateralAtFlip } = driveThrough(12, wideOpen);
+    expect(lateralAtFlip).not.toBeNull();
+
+    const arcDeltaM = (lateralAtFlip as number) - startingLateralM;
+    const exitDeltaM = state.lateralM - (lateralAtFlip as number);
+    // Entered carving across…
+    expect(arcDeltaM).not.toBe(0);
+    // …and left still carving the same way across, because the car is facing the other
+    // way by then: opposite lock at the wheel, same direction over the road. Reversing
+    // it here would retrace the entry and put the car back where it started.
+    expect(exitDeltaM).not.toBe(0);
+    expect(Math.sign(exitDeltaM)).toBe(Math.sign(arcDeltaM));
+    // Net result: further across than the entry leg alone ever got it.
+    expect(Math.abs(state.lateralM - startingLateralM)).toBeGreaterThan(Math.abs(arcDeltaM));
+  });
+
+  it('gathers the slide back up over the exit on good grip, rather than leaving it running', () => {
+    const { state, velocityAtFlip } = driveThrough(12, DRY);
+    expect(velocityAtFlip).not.toBeNull();
+    /*
+     * At the flip the car is carrying the old direction's speed — the whole point of a
+     * two-phase manoeuvre. By the end of the exit the tyres have scrubbed most of that
+     * off. They do not hand back *forward* speed: nothing is driving the car, and it is
+     * the player's throttle that turns a gathered-up slide into going somewhere. What
+     * the grip owes them is a car that is no longer travelling backwards at speed.
+     */
+    const atFlip = forwardSpeedMs(velocityAtFlip as number, state.facing);
+    const atEnd = forwardSpeedMs(state.velocityMs, state.facing);
+    expect(atFlip).toBeLessThan(0);
+    expect(atEnd).toBeGreaterThan(atFlip);
+    expect(Math.abs(atEnd)).toBeLessThan(Math.abs(atFlip) * 0.5);
+  });
+
+  it('answers the throttle during the exit — the slide is the player’s to drive out of', () => {
+    /*
+     * The heart of it: the exit used to pin the velocity to a fixed figure, so the same
+     * slide played out every time no matter what the player did with their feet. Drive
+     * and the clutch come back the moment the car flips, so throttling against the slide
+     * gathers it up sooner than coasting through the same manoeuvre does.
+     */
+    const coasting = driveThrough(12, DRY, { steer: -1, turnaroundModifier: true });
+    const onThrottle = driveThrough(12, DRY, {
+      steer: -1,
+      turnaroundModifier: true,
+      throttle: 1,
+      gear: 1,
+    });
+    expect(forwardSpeedMs(onThrottle.state.velocityMs, onThrottle.state.facing)).toBeGreaterThan(
+      forwardSpeedMs(coasting.state.velocityMs, coasting.state.facing),
+    );
+  });
+
+  it('keeps far more of the slide alive on poor grip than on good grip', () => {
+    // Same modest entry speed both times, so this isolates grip: speed has its own,
+    // separate say in how much the tyres can gather up (see the too-fast case below).
+    const dry = driveThrough(9, DRY).state;
+    const ice = driveThrough(9, ICE).state;
+    // Ice hands the car back still travelling the old way in earnest; dry has all but
+    // scrubbed it off by then.
+    expect(forwardSpeedMs(ice.velocityMs, ice.facing)).toBeLessThan(-2);
+    expect(forwardSpeedMs(dry.velocityMs, dry.facing)).toBeGreaterThan(
+      forwardSpeedMs(ice.velocityMs, ice.facing),
+    );
+  });
+
+  it('comes round quicker on better tyres, and slower on a worse road', () => {
+    /*
+     * Grip is measured absolutely, against `TURNAROUND_REFERENCE_GRIP`, rather than as a
+     * fraction of what these tyres could manage on a perfect day. Against its own best a
+     * tyre is always about as good as itself, so fitting better rubber used to change
+     * nothing at all about how a car turned around — which is not what anyone buying it
+     * expects.
+     */
+    const WET: VehicleEnvironment = { ...DRY, surface: 'wet_asphalt' };
+    const withTyres = (peakFrictionCoefficient: number) => ({
+      ...model,
+      tyres: { ...model.tyres, peakFrictionCoefficient },
+    });
+    const manoeuvreSeconds = (m: VehicleModel, environment: VehicleEnvironment) => {
+      let state = createVehicleSimState(m, {
+        gear: 3,
+        clutchEngagement: 1,
+        velocityMs: 12,
+        wheelAngularVelocity: 12 / m.tyres.radiusM,
+        engineRpm: 3000,
+      });
+      for (let i = 0; i < Math.round(2 / DT); i++) {
+        state = stepVehicle(state, frame({ steer: -1, turnaroundModifier: true }), m, environment, DT).state;
+        const arc = state.direction.turnaroundArcRemainingSeconds;
+        if (arc > 0) return arc + state.direction.turnaroundSlipRemainingSeconds;
+      }
+      throw new Error('never committed');
+    };
+
+    const budget = manoeuvreSeconds(withTyres(0.85), DRY);
+    const stock = manoeuvreSeconds(model, DRY);
+    const sport = manoeuvreSeconds(withTyres(1.35), DRY);
+
+    // Better rubber, quicker turn — the whole point of being able to buy it.
+    expect(sport).toBeLessThan(stock);
+    expect(stock).toBeLessThan(budget);
+
+    // And the road still has its own say, independently of what is fitted.
+    expect(manoeuvreSeconds(model, WET)).toBeGreaterThan(stock);
+  });
+
+  it('refuses to turn around with no room to swing the car', () => {
+    /*
+     * Pinned against the edge of the road — the kerb, the pavement beyond it — there is
+     * nowhere for the arc to go, so the manoeuvre never starts. Refusing at the commit
+     * rather than letting the band clamp it mid-sweep matters: clamped, the car would
+     * commit, slide along the edge going nowhere, and flip its facing anyway.
+     */
+    const atTheKerb: VehicleEnvironment = {
+      ...DRY,
+      // The car sits exactly on the upper edge, so a left turn has nothing to use.
+      lane: { currentLaneY: 0, lateralMinY: 0, lateralMaxY: 5 },
+    };
+
+    let state = { ...cruising(12), lateralM: 0 };
+    let refused = false;
+    let flipped = false;
+    for (let i = 0; i < Math.round(4 / DT); i++) {
+      const result = stepVehicle(state, frame({ steer: -1, turnaroundModifier: true }), model, atTheKerb, DT);
+      state = result.state;
+      if (result.telemetry.turnaroundRefused) refused = true;
+      if (result.telemetry.facingFlipped) flipped = true;
+    }
+
+    expect(refused).toBe(true);
+    expect(flipped).toBe(false);
+    expect(state.facing).toBe(cruising(12).facing);
+    // And it does not bank up: leaning on the keys against the kerb must not fire a
+    // turn the moment room appears.
+    expect(state.direction.counterSteerSeconds).toBe(0);
+  });
+
+  it('turns around away from the kerb even when it cannot turn toward it', () => {
+    // The refusal is about the direction asked for, not about the car. Same spot, same
+    // speed, other way — that way there is road, so it goes.
+    const atTheKerb: VehicleEnvironment = {
+      ...DRY,
+      lane: { currentLaneY: 0, lateralMinY: 0, lateralMaxY: 5 },
+    };
+
+    let state = { ...cruising(12), lateralM: 0 };
+    let flipped = false;
+    for (let i = 0; i < Math.round(4 / DT); i++) {
+      const result = stepVehicle(state, frame({ steer: 1, turnaroundModifier: true }), model, atTheKerb, DT);
+      state = result.state;
+      if (result.telemetry.facingFlipped) flipped = true;
+    }
+    expect(flipped).toBe(true);
+  });
+
+  it('turns around just the same when the car is reversing', () => {
+    /*
+     * Nothing in the manoeuvre reads the gear — it goes off which way the car is
+     * *travelling* and which way it points, and those are independent (see the header
+     * of `direction.ts`). So backing up and turning around works the same as doing it
+     * forwards, which is the whole reason the two are kept apart.
+     */
+    const wideOpen: VehicleEnvironment = { ...DRY, lane: { currentLaneY: 0, lateralMinY: -50, lateralMaxY: 50 } };
+    const reversing = {
+      ...createVehicleSimState(model, {
+        gear: REVERSE_GEAR,
+        clutchEngagement: 1,
+        velocityMs: -6,
+        wheelAngularVelocity: -6 / model.tyres.radiusM,
+        engineRpm: 2500,
+      }),
+    };
+    const startingLateralM = reversing.lateralM;
+
+    let state = reversing;
+    let flipped = false;
+    for (let i = 0; i < Math.round(8 / DT); i++) {
+      const result = stepVehicle(
+        state,
+        frame({ steer: -1, turnaroundModifier: true }),
+        model,
+        wideOpen,
+        DT,
+      );
+      state = result.state;
+      if (result.telemetry.facingFlipped) flipped = true;
+    }
+
+    expect(flipped).toBe(true);
+    expect(state.facing).toBe(-reversing.facing);
+    expect(state.lateralM).not.toBeCloseTo(startingLateralM, 2);
+    // And the gearstick is still exactly where they left it, reverse included.
+    expect(state.gear).toBe(REVERSE_GEAR);
+  });
+
+  it('leaves the gearbox exactly where the player left it', () => {
+    /*
+     * The manoeuvre owns the steering and the speed. It does not own the gearstick:
+     * it used to drop the car into first and blip the revs on the way out, which chose
+     * for the player in the one part of the car this game is actually about. Whatever
+     * gear they were in going in is the gear they come out in — including, as here,
+     * a gear far too tall for the speed the manoeuvre scrubbed them down to, which is
+     * theirs to have seen coming.
+     */
+    const { state: justFinished } = driveThrough(12, DRY);
+    expect(justFinished.gear).toBe(cruising(12).gear);
+  });
+
+  it('flips sooner and keeps far more of the slide when entered too fast, on the very same grip', () => {
+    // Same dry asphalt both times: speed alone is enough to turn a tidy U-turn into a
+    // slide, because it is the same tyres being asked to turn far more momentum.
+    const measured = driveThrough(9, DRY);
+    const tooFast = driveThrough(30, DRY);
+
+    /*
+     * Measured as a share of the manoeuvre rather than in ticks. A fast entry also makes
+     * the whole thing longer, so its arc can be more seconds while being far less of the
+     * turn — and it is the share that decides whether the car comes round under control
+     * or is thrown round and left sliding.
+     */
+    expect(tooFast.arcFraction as number).toBeLessThan(measured.arcFraction as number);
+    // …and the car is handed back still travelling the way it came from in earnest,
+    // where the measured entry has been all but gathered up.
+    expect(forwardSpeedMs(tooFast.state.velocityMs, tooFast.state.facing)).toBeLessThan(-2);
+    expect(forwardSpeedMs(measured.state.velocityMs, measured.state.facing)).toBeGreaterThan(
+      forwardSpeedMs(tooFast.state.velocityMs, tooFast.state.facing),
+    );
+  });
+
+  it('comes out roughly a carriageway over — about two lanes, not four', () => {
+    /*
+     * Bounded at both ends on purpose. Left at the bare `laneChangeSpeedMs` rate the
+     * whole U-turn crossed less than one lane, which on screen is a straight line with
+     * a kink in it; opened right up it crossed four-plus and threw the car clear across
+     * the road. Two lanes is "you come out in the oncoming lane", which is the point of
+     * turning around.
+     */
+    const wideOpen: VehicleEnvironment = { ...DRY, lane: { currentLaneY: 0, lateralMinY: -50, lateralMaxY: 50 } };
+    const startingLateralM = cruising(12).lateralM;
+    const { state, lateralAtFlip } = driveThrough(12, wideOpen);
+    expect(lateralAtFlip).not.toBeNull();
+
+    const arcLanes = Math.abs((lateralAtFlip as number) - startingLateralM) / LANE_SPACING_M;
+    const totalLanes = Math.abs(state.lateralM - startingLateralM) / LANE_SPACING_M;
+    expect(arcLanes).toBeGreaterThan(1);
+    expect(totalLanes).toBeGreaterThan(1.5);
+    expect(totalLanes).toBeLessThan(3);
+  });
+
+  it('runs wider the faster it is entered, without ever getting silly about it', () => {
+    const wideOpen: VehicleEnvironment = { ...DRY, lane: { currentLaneY: 0, lateralMinY: -50, lateralMaxY: 50 } };
+    const crossing = (entryMs: number) => {
+      const startingLateralM = cruising(entryMs).lateralM;
+      const { state } = driveThrough(entryMs, wideOpen);
+      return Math.abs(state.lateralM - startingLateralM) / LANE_SPACING_M;
+    };
+    // A fast U-turn is a wide one — that was in the brief from the start — but a wide
+    // one is still a road's worth, not a field's.
+    expect(crossing(20)).toBeGreaterThan(crossing(9));
+    expect(crossing(30)).toBeLessThan(5);
+  });
+
+  it('does not slide on forever when the clutch is held down through it', () => {
+    /*
+     * The clutch is what exposed this. Without it the engine stalls and drags the car
+     * to a halt, hiding the fact that nothing was resolving the slide; hold it down and
+     * there is no engine braking either, so a car left travelling backwards relative to
+     * its facing glided that way for twenty-odd seconds on rolling resistance alone.
+     * The tyres keep gathering it up past the end of the manoeuvre now.
+     */
+    let state = cruising(12);
+    const input = { steer: -1, turnaroundModifier: true, clutch: 1 };
+    for (let i = 0; i < Math.round(6 / DT); i++) {
+      state = stepVehicle(state, frame(input), model, DRY, DT).state;
+    }
+    expect(state.direction.turnaroundSlipRemainingSeconds).toBe(0);
+    // Six seconds in — long past the manoeuvre and its recovery — it is not still
+    // travelling backwards at a speed anyone would call a slide.
+    expect(forwardSpeedMs(state.velocityMs, state.facing)).toBeGreaterThan(-0.2);
+  });
+
+  it('still lets the player reverse deliberately after a turnaround', () => {
+    // The recovery must not fight a driver who has chosen to back up: selecting reverse
+    // is asking to travel backwards, not asking to be rescued from it.
+    const { state: justFinished } = driveThrough(9, DRY);
+    expect(justFinished.direction.turnaroundRecoverySeconds).toBeGreaterThan(0);
+
+    const reversing = run(
+      { ...justFinished, gear: REVERSE_GEAR, engineRunning: true, engineRpm: 1500 },
+      { throttle: 1, clutch: 0 },
+      2,
+    ).state;
+    expect(forwardSpeedMs(reversing.velocityMs, reversing.facing)).toBeLessThan(-1);
+  });
+
+  it('tightens the exit when the steer is held through, and never doubles back on itself', () => {
+    /*
+     * Facing right, hold ALT+A for a left U-turn, and never let go of A. The exit gets
+     * tighter, which means the legs of the "<" diverge less — *not* that the car turns
+     * around and comes back across. Sending it back folds the exit leg over the entry
+     * leg, and two legs on top of each other are a hairpin rather than a sharper "<".
+     */
+    const wideOpen: VehicleEnvironment = { ...DRY, lane: { currentLaneY: 0, lateralMinY: -50, lateralMaxY: 50 } };
+    const held = { steer: -1, turnaroundModifier: true, throttle: 1 };
+
+    let state = cruising(12);
+    let lateralAtEnd: number | null = null;
+    let lateralAtExitDone: number | null = null;
+    let everReversedDuringExit = false;
+    for (let i = 0; i < Math.round(8 / DT); i++) {
+      const previousLateralM = state.lateralM;
+      state = stepVehicle(state, frame(held), model, wideOpen, DT).state;
+      const turning =
+        state.direction.turnaroundArcRemainingSeconds > 0 ||
+        state.direction.turnaroundSlipRemainingSeconds > 0;
+      if (state.facing !== cruising(12).facing && !turning && lateralAtEnd === null) {
+        lateralAtEnd = state.lateralM;
+      }
+      // The exit is over once the leftover has been released — see `turnaroundExitSeconds`.
+      const exiting = state.direction.turnaroundLateralDirection !== 0;
+      if (lateralAtEnd !== null && exiting && state.lateralM > previousLateralM) {
+        everReversedDuringExit = true;
+      }
+      if (lateralAtEnd !== null && !exiting && lateralAtExitDone === null) {
+        lateralAtExitDone = state.lateralM;
+      }
+    }
+    expect(lateralAtEnd).not.toBeNull();
+    expect(lateralAtExitDone).not.toBeNull();
+
+    // It crossed one way during the manoeuvre, and went on crossing that way through
+    // the exit — tighter, but never turning back across at any point on the way.
+    expect(lateralAtEnd as number).toBeLessThan(cruising(12).lateralM);
+    expect(lateralAtExitDone as number).toBeLessThan(lateralAtEnd as number);
+    expect(everReversedDuringExit).toBe(false);
+
+    // Once the exit is done the turn is simply over, and the held key is ordinary
+    // steering again — which, facing left, pulls the car back down the screen.
+    expect(state.lateralM).toBeGreaterThan(lateralAtExitDone as number);
+  });
+
+  it('crosses less held through than let go — a tighter “<”, not a different one', () => {
+    const wideOpen: VehicleEnvironment = { ...DRY, lane: { currentLaneY: 0, lateralMinY: -50, lateralMaxY: 50 } };
+    const { state: handedBack } = driveThrough(12, wideOpen, { throttle: 1 });
+
+    // Sampled inside the exit, where the two differ — past it the held case has simply
+    // finished its turn and gone back to ordinary steering.
+    const heldOn = run(handedBack, { steer: -1, throttle: 1 }, 0.4, wideOpen).state;
+    const letGo = run(handedBack, { throttle: 1 }, 0.4, wideOpen).state;
+
+    // Both keep going the same way — that is what makes it the same shape…
+    expect(heldOn.lateralM).toBeLessThan(handedBack.lateralM);
+    expect(letGo.lateralM).toBeLessThan(handedBack.lateralM);
+    // …and holding simply covers less of it.
+    expect(heldOn.lateralM).toBeGreaterThan(letGo.lateralM);
+  });
+
+  it('hands back ordinary steering on a fresh grip, after letting go', () => {
+    // Let go, drift a while, then take hold of the wheel again: that is a deliberate
+    // input and gets ordinary car-relative control, leftover dropped.
+    const wideOpen: VehicleEnvironment = { ...DRY, lane: { currentLaneY: 0, lateralMinY: -50, lateralMaxY: 50 } };
+    const { state: handedBack } = driveThrough(12, wideOpen, { throttle: 1 });
+
+    const drifted = run(handedBack, { throttle: 1 }, 1.5, wideOpen).state;
+    expect(drifted.direction.turnaroundLateralDirection).not.toBe(0);
+
+    const regripped = run(drifted, { steer: -1, throttle: 1 }, 1, wideOpen).state;
+    expect(regripped.direction.turnaroundLateralDirection).toBe(0);
+    // Facing left now, so A pulls the car back down the screen: normal steering.
+    expect(regripped.lateralM).toBeGreaterThan(drifted.lateralM);
+  });
+
+  it('keeps turning out of the exit after the steer key is let go entirely', () => {
+    /*
+     * A car comes out of a U-turn with the wheels still wound on. Taking your finger off
+     * the key does not straighten them instantly — it used to, and the car snapped dead
+     * straight the tick the manoeuvre ended. The wheels keep their angle until someone
+     * takes hold of them, so the exit carries on with nothing held but the throttle.
+     */
+    const wideOpen: VehicleEnvironment = { ...DRY, lane: { currentLaneY: 0, lateralMinY: -50, lateralMaxY: 50 } };
+    // On the throttle through the turn, as a player driving out of one would be — a car
+    // left to coast comes out below the speed any steering works at at all.
+    const { state: handedBack } = driveThrough(12, wideOpen, { throttle: 1 });
+    expect(handedBack.direction.turnaroundUnwindSeconds).toBeGreaterThan(0);
+
+    // Nothing but throttle from here — no steering input at all.
+    const easing = run(handedBack, { throttle: 1 }, 0.3, wideOpen).state;
+    expect(easing.lateralM).toBeLessThan(handedBack.lateralM);
+
+    /*
+     * And it keeps going: the wheels are wound on and nothing but the driver straightens
+     * them, so it does not quietly stop after a second because a timer ran out. Checked
+     * well past the rate ramp, which is a separate thing and does expire.
+     */
+    const muchLater = run(handedBack, { throttle: 1 }, 4, wideOpen).state;
+    const laterStill = run(muchLater, { throttle: 1 }, 0.5, wideOpen).state;
+    expect(muchLater.direction.turnaroundUnwindSeconds).toBe(0);
+    expect(muchLater.lateralM).toBeLessThan(easing.lateralM);
+    expect(laterStill.lateralM).toBeLessThan(muchLater.lateralM);
+
+    // Taking hold of the wheel is what ends it, and hands back ordinary steering.
+    const steered = run(muchLater, { steer: -1, throttle: 1 }, 0.5, wideOpen).state;
+    expect(steered.direction.turnaroundLateralDirection).toBe(0);
+    // Facing left by now, so A pulls the car back the other way across the screen.
+    expect(steered.lateralM).toBeGreaterThan(muchLater.lateralM);
+  });
+
+  it('runs wider let go than held — holding tightens the line coming out', () => {
+    /*
+     * The point of summing the residual with the driver's input instead of overriding
+     * it. Let the key go and the residual is all there is, so the car finishes the turn
+     * on its own and runs wide. Keep holding and — the car having turned around
+     * underneath you — that same key is now steering back against the residual, which
+     * tightens the exit. Holding lock past an apex does exactly this.
+     */
+    const wideOpen: VehicleEnvironment = { ...DRY, lane: { currentLaneY: 0, lateralMinY: -50, lateralMaxY: 50 } };
+    const { state: handedBack } = driveThrough(12, wideOpen, { throttle: 1 });
+    const crossedSoFar = handedBack.lateralM;
+
+    const letGo = run(handedBack, { throttle: 1 }, 0.4, wideOpen).state;
+    const stillHeld = run(handedBack, { steer: -1, throttle: 1 }, 0.4, wideOpen).state;
+
+    // The turn went up the screen, so "wider" is further negative.
+    expect(letGo.lateralM).toBeLessThan(crossedSoFar);
+    expect(stillHeld.lateralM).toBeGreaterThan(letGo.lateralM);
+  });
+
+  it('holds the unwind only until the manoeuvre has handed back, then counts it down', () => {
+    // Measured from the end of the turn, not from the flip — otherwise a long slide
+    // would eat the whole unwind and a short one would leave most of it.
+    const wideOpen: VehicleEnvironment = { ...DRY, lane: { currentLaneY: 0, lateralMinY: -50, lateralMaxY: 50 } };
+    const held = { steer: -1, turnaroundModifier: true, throttle: 1 };
+
+    let state = cruising(12);
+    for (let i = 0; i < Math.round(8 / DT); i++) {
+      state = stepVehicle(state, frame(held), model, wideOpen, DT).state;
+      /*
+       * Nothing is armed before the flip — there is no exit to be part-way through yet
+       * — and from the flip on it sits at full value for however long the exit runs.
+       */
+      const exiting = state.direction.turnaroundSlipRemainingSeconds > 0;
+      const flipped = state.facing !== cruising(12).facing;
+      if (exiting && flipped) {
+        expect(state.direction.turnaroundUnwindSeconds).toBeCloseTo(
+          turnaroundExitSeconds(model.ratings.handling, state.gripCoefficient / TURNAROUND_REFERENCE_GRIP),
+          5,
+        );
+      }
+    }
+    expect(state.direction.turnaroundUnwindSeconds).toBe(0);
+  });
+
+  it('keeps the steering axis car-relative throughout — the turn never speaks over it', () => {
+    /*
+     * An earlier version pinned the axis to the facing it was pressed against for a
+     * moment after a turnaround, to stop the car snapping straight. The unwind residual
+     * does that job now, and does it without overriding anyone: the axis is plain
+     * car-relative at every moment, so the driver can always tighten the line.
+     *
+     * Checked on cars at speed rather than on one that just turned around, which the
+     * manoeuvre leaves too slow to steer at all (`LANE_INTENT_MIN_SPEED_MS`).
+     */
+    const wideOpen: VehicleEnvironment = { ...DRY, lane: { currentLaneY: 0, lateralMinY: -50, lateralMaxY: 50 } };
+    const facingRight = run(cruising(12), { steer: -1 }, 0.5, wideOpen).state;
+    const leftward = cruising(12);
+    const facingLeft = run(
+      {
+        ...leftward,
+        facing: Facing.Left,
+        // Facing is derived from the direction state each tick, so setting only the
+        // top-level field would be quietly overwritten straight back to Right.
+        direction: { ...leftward.direction, facing: Facing.Left },
+        velocityMs: -12,
+        wheelAngularVelocity: -leftward.wheelAngularVelocity,
+      },
+      { steer: -1 },
+      0.5,
+      wideOpen,
+    ).state;
+    expect(facingRight.lateralM).toBeLessThan(cruising(12).lateralM);
+    expect(facingLeft.lateralM).toBeGreaterThan(cruising(12).lateralM);
+  });
+
+  it('abandons the turn if the modifier is released before the flip', () => {
+    // Held, not merely triggered. Two seconds of full commitment is far more than the
+    // manoeuvre needs, so the only reason it never comes round is the release.
+    let state = cruising(12);
+    const committed = { steer: -1, turnaroundModifier: true };
+    for (let i = 0; i < Math.round(0.3 / DT); i++) {
+      state = stepVehicle(state, frame(committed), model, DRY, DT).state;
+    }
+    expect(state.direction.turnaroundArcRemainingSeconds).toBeGreaterThan(0);
+
+    let flipped = false;
+    for (let i = 0; i < Math.round(2 / DT); i++) {
+      const result = stepVehicle(state, frame({ steer: 0 }), model, DRY, DT);
+      state = result.state;
+      if (result.telemetry.facingFlipped) flipped = true;
+    }
+    expect(flipped).toBe(false);
+    expect(state.facing).toBe(cruising(12).facing);
+    // Drive is the player's again immediately, not held hostage by a dead manoeuvre.
+    expect(state.direction.turnaroundArcRemainingSeconds).toBe(0);
+    expect(state.direction.turnaroundSlipRemainingSeconds).toBe(0);
   });
 });
 
