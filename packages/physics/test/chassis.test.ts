@@ -44,39 +44,50 @@ describe('computeDragForceN', () => {
   it('is the dominant resistance at speed', () => {
     // Around 224 km/h the car is drag limited, which is what caps its top speed.
     const drag = Math.abs(computeDragForceN(chassis, 62));
-    const rolling = Math.abs(computeRollingResistanceN(chassis, tyres, 62, 1));
+    const rolling = Math.abs(computeRollingResistanceN(chassis, tyres, 62, 1, DT));
     expect(drag).toBeGreaterThan(rolling * 3);
   });
 });
 
 describe('computeRollingResistanceN', () => {
   it('opposes motion in both directions', () => {
-    expect(computeRollingResistanceN(chassis, tyres, 10, 1)).toBeLessThan(0);
-    expect(computeRollingResistanceN(chassis, tyres, -10, 1)).toBeGreaterThan(0);
+    expect(computeRollingResistanceN(chassis, tyres, 10, 1, DT)).toBeLessThan(0);
+    expect(computeRollingResistanceN(chassis, tyres, -10, 1, DT)).toBeGreaterThan(0);
   });
 
   it('vanishes at a standstill instead of jittering a parked car', () => {
     // A constant resistance would shove a stationary car back and forth forever.
-    expect(computeRollingResistanceN(chassis, tyres, 0, 1)).toBe(0);
-    expect(computeRollingResistanceN(chassis, tyres, 0.01, 1)).toBe(0);
+    expect(computeRollingResistanceN(chassis, tyres, 0, 1, DT)).toBe(0);
+  });
+
+  it('never applies more than it takes to stop the car', () => {
+    // At a crawl the full force would reverse the car inside one tick, so it is capped
+    // at exactly the stopping force — which still brings the car to rest, unlike the
+    // dead band this replaced.
+    const crawlMs = 0.001;
+    const forceN = computeRollingResistanceN(chassis, tyres, crawlMs, 1, DT);
+    expect(forceN).toBeLessThan(0);
+    expect(forceN).toBeCloseTo(-(crawlMs * chassis.massKg) / DT, 9);
+    expect(crawlMs + (forceN / chassis.massKg) * DT).toBeCloseTo(0, 12);
   });
 
   it('scales with the surface', () => {
-    const road = Math.abs(computeRollingResistanceN(chassis, tyres, 10, 1));
+    const road = Math.abs(computeRollingResistanceN(chassis, tyres, 10, 1, DT));
     const mud = Math.abs(
       computeRollingResistanceN(
         chassis,
         tyres,
         10,
         getSurfaceProperties('mud').rollingResistanceMultiplier,
+        DT,
       ),
     );
     expect(mud).toBeGreaterThan(road * 2);
   });
 
   it('is independent of speed once moving', () => {
-    expect(computeRollingResistanceN(chassis, tyres, 5, 1)).toBeCloseTo(
-      computeRollingResistanceN(chassis, tyres, 50, 1),
+    expect(computeRollingResistanceN(chassis, tyres, 5, 1, DT)).toBeCloseTo(
+      computeRollingResistanceN(chassis, tyres, 50, 1, DT),
       9,
     );
   });

@@ -29,7 +29,7 @@
  */
 
 import { NATIVE_HEIGHT, PIXELS_PER_METER, metresToPixels } from '@carstasy/game-data';
-import { snapToPixel } from '@carstasy/utilities';
+import { lerp, snapToPixel } from '@carstasy/utilities';
 
 /**
  * Screen row the ground plane — world y of zero — is drawn at, in native pixels.
@@ -63,6 +63,101 @@ export function localX(point: Pick<WorldPoint, 'xM'>): number {
 /** Both, snapped to whole pixels — the only form that should reach a display object. */
 export function localPosition(point: WorldPoint): { x: number; y: number } {
   return { x: snapToPixel(localX(point)), y: snapToPixel(localY(point)) };
+}
+
+/**
+ * The camera state a moving entity needs to place itself without jittering against it.
+ *
+ * `targetX`/`targetY` are the camera's continuous, un-snapped position; `scrollX`/
+ * `scrollY` are the whole-pixel value actually applied to the world containers.
+ */
+export interface CameraSnapshot {
+  targetX: number;
+  targetY: number;
+  scrollX: number;
+  scrollY: number;
+}
+
+/**
+ * Both, snapped *relative to the camera*, for anything that moves under its own
+ * simulation rather than sitting still in the world.
+ *
+ * `localPosition` rounds a world position on its own, which is exactly right for
+ * static scenery: the camera's own rounding is the only one in the chain, every fixed
+ * object shares it, and the whole world quantises together — invisibly, because
+ * nothing moves relative to anything else.
+ *
+ * A moving entity is different. Its world position and the camera's rounded (and,
+ * while following, lagged) scroll are two *independently* rounded numbers, and they
+ * drift apart from each other as both change — occasionally by a whole pixel, in
+ * either direction, at a moment that depends on both. The faster the entity moves the
+ * more often that happens, which is why it reads as the car vibrating against a
+ * background that is not: the background shares the one camera rounding uniformly,
+ * and the car does not. Rounding the entity's position *relative to the camera's own
+ * un-snapped target* instead removes the second rounding: the container the entity
+ * sits in still carries the camera's ordinary snapped offset (`scrollX`/`scrollY`),
+ * and adding it back here only changes how the entity's own local position composes
+ * with that offset, not what the offset is.
+ */
+export function localPositionOnCamera(
+  point: WorldPoint,
+  camera: CameraSnapshot,
+): { x: number; y: number } {
+  return {
+    x: camera.scrollX + snapToPixel(localX(point) - camera.targetX),
+    y: camera.scrollY + snapToPixel(localY(point) - camera.targetY),
+  };
+}
+
+/** The fields of a moving sim state that render-time interpolation blends. */
+export interface InterpolatablePose {
+  positionM: number;
+  lateralM: number;
+  altitudeM: number;
+}
+
+/**
+ * Past this many metres of change between two ticks, treat it as a teleport rather
+ * than motion and show the current tick outright.
+ *
+ * Spawning, boarding or leaving a car, and walking through a door all move an entity
+ * many times further than this in one tick; nothing that is actually driving or
+ * walking ever does, even at the fastest gear and the shortest tick.
+ */
+const TELEPORT_THRESHOLD_M = 3;
+
+/**
+ * Blend a render-time pose between the last two simulated ticks.
+ *
+ * The simulation advances in whole fixed-length ticks (60 Hz); the display does not,
+ * and the two line up only by coincidence. Drawing the latest tick's position outright
+ * means an entity holds still for however many render frames land between ticks and
+ * then jumps to the next one — smooth exactly at 60 Hz and visibly stepped at any
+ * higher refresh rate. Blending by the fixed-step clock's leftover fraction
+ * (`FixedStepClock.alpha`) instead means every render frame shows *somewhere between*
+ * the last two simulated positions, which is where the entity actually is by the time
+ * that frame reaches the screen.
+ *
+ * A jump past `TELEPORT_THRESHOLD_M` skips the blend and shows `current` straight
+ * away — sliding an entity across a teleport over one frame would look like the exact
+ * bug this function exists to prevent, just on a much larger scale.
+ */
+export function interpolatePose(
+  previous: InterpolatablePose,
+  current: InterpolatablePose,
+  alpha: number,
+): InterpolatablePose {
+  const teleported =
+    Math.abs(current.positionM - previous.positionM) > TELEPORT_THRESHOLD_M ||
+    Math.abs(current.lateralM - previous.lateralM) > TELEPORT_THRESHOLD_M ||
+    Math.abs(current.altitudeM - previous.altitudeM) > TELEPORT_THRESHOLD_M;
+  if (teleported) return current;
+
+  return {
+    positionM: lerp(previous.positionM, current.positionM, alpha),
+    lateralM: lerp(previous.lateralM, current.lateralM, alpha),
+    altitudeM: lerp(previous.altitudeM, current.altitudeM, alpha),
+  };
 }
 
 /**

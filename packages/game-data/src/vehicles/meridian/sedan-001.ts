@@ -210,7 +210,7 @@ const ratings = computeVehicleRatings({ chassis, engine, transmission, tyres });
 
 export const VEHICLE_SEDAN_001: VehicleModel = Object.freeze({
   id: 'vehicle_sedan_001',
-  displayName: 'Meridian 25',
+  displayName: 'Cavalry 19',
   manufacturer: 'meridian',
   category: 'sedan',
   vehicleClass: classForTotalRating(ratings.total),

@@ -93,10 +93,16 @@ export interface AvatarEnvironment {
   /** Extent of the surface the avatar is on, world metres. */
   surfaceMinM: number;
   surfaceMaxM: number;
-  /** Where a step up the screen would land, or `null` if there is nowhere to go. */
-  surfaceUpY: number | null;
-  /** Where a step down the screen would land, or `null`. */
-  surfaceDownY: number | null;
+  /**
+   * How far across the depth of the scene the avatar may walk, world metres.
+   *
+   * A band rather than a pair of destinations, because moving in depth is a glide and
+   * not a hop: the caller resolves which stretch of pavement, crossing and carriageway
+   * is walkable at this x, and the avatar moves freely within it. `null` on either side
+   * pins the avatar to where it stands — an interior, or a surface with nowhere to go.
+   */
+  depthMinM: number | null;
+  depthMaxM: number | null;
   /** A vehicle close enough to get into, or `null`. */
   vehicleInReach: VehicleId | null;
   /** Seat that vehicle would offer, when one is in reach. */
@@ -122,8 +128,8 @@ export interface AvatarEnvironment {
 export const OPEN_PAVEMENT_ENVIRONMENT: Readonly<AvatarEnvironment> = Object.freeze({
   surfaceMinM: Number.NEGATIVE_INFINITY,
   surfaceMaxM: Number.POSITIVE_INFINITY,
-  surfaceUpY: null,
-  surfaceDownY: null,
+  depthMinM: null,
+  depthMaxM: null,
   vehicleInReach: null,
   seatInReach: null,
   interiorInReach: null,
@@ -343,30 +349,50 @@ export function stepAvatar(
    * Facing follows intent, not velocity. Turning on velocity means an avatar told to
    * walk left while still drifting right keeps facing right for a few frames, which
    * reads as the character ignoring the player.
+   *
+   * Only *along* the street, though. Walking straight across the road is neither left
+   * nor right, and a character who spun to face the camera every time they stepped off
+   * a kerb would be worse than one who simply kept facing the way they were going.
    */
   if (intent > 0) state.facing = Facing.Right;
   else if (intent < 0) state.facing = Facing.Left;
 
-  state.state = intent === 0 && state.velocityMs === 0 ? PlayerState.Idle : PlayerState.Walking;
-
-  const cycle = advanceWalkCycle(state.walkPhase, travelled);
-  state.walkPhase = cycle.phase;
-  telemetry.footfall = cycle.footfall;
-
-  // --- 5. Stepping between surfaces ----------------------------------------
+  // --- 5. Moving across the depth of the scene ------------------------------
 
   /*
-   * The same edge signals a lane change uses, because it is the same movement: across
-   * the depth of the scene, one surface at a time. An avatar may step sideways from a
-   * standstill — people can — so unlike a vehicle there is no forward-speed cap.
+   * A glide, not a hop. The avatar moves freely inside the walkable band the caller
+   * resolved, at its own pace — unlike a vehicle there is no forward-speed cap, because
+   * a person can step sideways from a standstill.
+   *
+   * `targetLateralM` is kept level with the position rather than leading it: with a
+   * held axis there is no destination to aim at, only a direction to move while the key
+   * is down. It stays in the state because leaving a vehicle or an interior still puts
+   * the avatar down at a chosen spot, and both must agree.
    */
-  const stepping = state.targetLateralM !== state.lateralM;
-  const stepRequested = input.laneUp !== input.laneDown;
-  if (stepRequested && !stepping) {
-    const destination = input.laneUp ? environment.surfaceUpY : environment.surfaceDownY;
-    if (destination !== null) state.targetLateralM = destination;
+  const depthIntent = Math.abs(input.walkDepth) < WALK_DEADZONE ? 0 : input.walkDepth;
+  const beforeLateralM = state.lateralM;
+  if (depthIntent !== 0 && environment.depthMinM !== null && environment.depthMaxM !== null) {
+    const moved = state.lateralM + depthIntent * AVATAR_LATERAL_SPEED_MS * dt;
+    state.lateralM = Math.min(Math.max(moved, environment.depthMinM), environment.depthMaxM);
   }
-  state.lateralM = moveTowards(state.lateralM, state.targetLateralM, AVATAR_LATERAL_SPEED_MS * dt);
+  state.targetLateralM = state.lateralM;
+  const lateralTravelled = state.lateralM - beforeLateralM;
+
+  state.state =
+    intent === 0 && state.velocityMs === 0 && lateralTravelled === 0
+      ? PlayerState.Idle
+      : PlayerState.Walking;
+
+  /*
+   * The cycle advances on the *total* distance covered, both axes together, so crossing
+   * a road on foot animates exactly like walking along one. Distance by hand rather
+   * than `Math.hypot`, whose accuracy the spec leaves to the implementation — the walk
+   * phase is hashed, so two engines disagreeing in the last bit is a desync.
+   */
+  const distance = Math.sqrt(travelled * travelled + lateralTravelled * lateralTravelled);
+  const cycle = advanceWalkCycle(state.walkPhase, distance);
+  state.walkPhase = cycle.phase;
+  telemetry.footfall = cycle.footfall;
 
   state.tick = previous.tick + 1;
   telemetry.stateChanged = state.state !== before;

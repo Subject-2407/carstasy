@@ -14,18 +14,20 @@
  * spirit — the client and server load a *baked* region, never this file.
  *
  * Coordinates: x runs along the street in metres. y is depth, down-positive toward the
- * camera, so the far pavement is negative and the near one positive. Buildings stand on
- * the far side only; the near side is pavement and foreground props, because a building
- * in front of the road would hide the game.
+ * camera, so the far pavement is negative and the near side positive. Buildings stand on
+ * the far side only, because a building in front of the road would hide the game. The
+ * near pavement's far edge is also where the bottom vehicle HUD starts on screen (see
+ * `world-scene.ts`'s `hudFloorScreenY`) — the two are meant to meet exactly, not overlap
+ * and not leave a gap, so moving this pavement moves the HUD with it.
  */
 
-import { LANE_SPACING_M } from '@carstasy/game-data';
+import { LANE_SPACING_M, NATIVE_HEIGHT, PIXELS_PER_METER } from '@carstasy/game-data';
 import type { LightingProfileEntry, Region, TimeState } from '@carstasy/shared-types';
 import { TIME_STATES } from '@carstasy/shared-types';
 import type { InteriorDefinition, RegionDefinition } from '@carstasy/region-schema';
 
-/** How long the corridor runs, metres. Eight streaming chunks. */
-const WIDTH_M = 1024;
+/** How long the corridor runs, metres. Ten streaming chunks. */
+const WIDTH_M = 1280;
 
 /*
  * The cross-section of the street, derived rather than chosen.
@@ -43,24 +45,30 @@ const NEAR_ROAD_EDGE_Y = LANE_SPACING_M * 3 + LANE_SPACING_M / 2;
 /** The kerb face is four native pixels — a quarter of a metre at 16 px/m. */
 const KERB_DEPTH_M = 0.25;
 
-/** The far pavement: from the building line to the kerb. */
-const FACADE_Y = -4;
+/**
+ * The far pavement: from the building line to the kerb. Kept shallow — just enough to
+ * walk along and reach a door — so the width is authored directly rather than derived
+ * from a facade line picked to look right.
+ */
 const FAR_WALK_NEAR_EDGE_Y = FAR_ROAD_EDGE_Y - KERB_DEPTH_M;
+const FAR_WALK_WIDTH_M = 1.5;
+const FACADE_Y = FAR_WALK_NEAR_EDGE_Y - FAR_WALK_WIDTH_M;
 const FAR_WALK_Y = (FACADE_Y + FAR_WALK_NEAR_EDGE_Y) / 2;
-const FAR_WALK_WIDTH_M = FAR_WALK_NEAR_EDGE_Y - FACADE_Y;
+
+/** The near pavement: from the kerb, the same width as the far one. */
+const NEAR_KERB_FAR_EDGE_Y = NEAR_ROAD_EDGE_Y + KERB_DEPTH_M;
+const NEAR_WALK_WIDTH_M = FAR_WALK_WIDTH_M;
+const NEAR_WALK_NEAR_EDGE_Y = NEAR_KERB_FAR_EDGE_Y + NEAR_WALK_WIDTH_M;
+const NEAR_WALK_Y = (NEAR_KERB_FAR_EDGE_Y + NEAR_WALK_NEAR_EDGE_Y) / 2;
 
 /**
- * The near pavement: from its kerb to below the bottom of the frame.
- *
- * Deeper than anyone needs to walk, because it is also the *foreground plane*. A side
- * view has nothing behind the camera, so the nearest surface has to reach the bottom of
- * the view or the game shows sky under the road. Nine metres is the 144 px from the
- * ground line to the bottom of a 360 px frame, with a metre in hand.
+ * Where the facade line falls on screen, mirroring the client's own ground-row math
+ * (`GROUND_SCREEN_Y + lateralM * PIXELS_PER_METER`, from `world-geometry.ts`) so the
+ * distance-panel offsets below can bottom out on it exactly. Derived from `FACADE_Y`
+ * rather than a hand-picked pixel constant — that was the earlier version, and it left
+ * a gap of sky between the skyline and the pavement the moment `FACADE_Y` moved.
  */
-const NEAR_WALK_FAR_EDGE_Y = NEAR_ROAD_EDGE_Y + KERB_DEPTH_M;
-const NEAR_WALK_NEAR_EDGE_Y = 10;
-const NEAR_WALK_Y = (NEAR_WALK_FAR_EDGE_Y + NEAR_WALK_NEAR_EDGE_Y) / 2;
-const NEAR_WALK_WIDTH_M = NEAR_WALK_NEAR_EDGE_Y - NEAR_WALK_FAR_EDGE_Y;
+const FACADE_SCREEN_Y = Math.round(NATIVE_HEIGHT * 0.6) + Math.round(FACADE_Y * PIXELS_PER_METER);
 
 /**
  * Lighting through the day, tuned to the sunset reference.
@@ -268,9 +276,9 @@ export function losAngelesRegion(): RegionDefinition {
     parallaxLayers: [
       { id: 'sky', depth: 0, factor: 0 },
       /*
-       * Both distance panels bottom out on the far pavement's line, so the city stands
-       * behind the street rather than through it. The offsets are the panel heights
-       * subtracted from where that line falls on screen: 160 and 96 below 152.
+       * Both distance panels bottom out on the facade line (`FACADE_SCREEN_Y`), so the
+       * city stands behind the street rather than through it. The offsets are the panel
+       * heights (160 and 96, from the forged asset canvases) subtracted from that row.
        */
       {
         id: 'skyline_far',
@@ -278,7 +286,7 @@ export function losAngelesRegion(): RegionDefinition {
         factor: 0.1,
         assetId: 'env_losangeles_skyline_far_01',
         tile: true,
-        yOffsetPx: 152 - 160,
+        yOffsetPx: FACADE_SCREEN_Y - 160,
       },
       {
         id: 'buildings_mid',
@@ -286,7 +294,7 @@ export function losAngelesRegion(): RegionDefinition {
         factor: 0.3,
         assetId: 'env_losangeles_skyline_mid_01',
         tile: true,
-        yOffsetPx: 152 - 96,
+        yOffsetPx: FACADE_SCREEN_Y - 96,
       },
       { id: 'buildings_main', depth: 3, factor: 0.7 },
       { id: 'gameplay', depth: 4, factor: 1 },
@@ -372,8 +380,8 @@ export function losAngelesRegion(): RegionDefinition {
         startM: xM - 2,
         endM: xM + 2,
         // Deep enough to reach both pavements, or an avatar would jump the gap.
-        centreY: (FAR_WALK_Y + NEAR_WALK_Y) / 2,
-        widthM: NEAR_WALK_Y - FAR_WALK_Y + 3,
+        centreY: (FACADE_Y + NEAR_WALK_NEAR_EDGE_Y) / 2,
+        widthM: NEAR_WALK_NEAR_EDGE_Y - FACADE_Y,
         crossesLaneIds: laneIds,
         connectsToPathIds: ['path_losangeles_far', 'path_losangeles_near'],
       })),

@@ -22,9 +22,6 @@ import { normalizeZero } from '@carstasy/utilities';
  */
 export const FRONT_BRAKE_BIAS = 0.65;
 
-/** Below this speed the car is treated as stationary for resistance purposes. */
-const CREEP_SPEED_MS = 0.05;
-
 /**
  * Aerodynamic drag, newtons. Always opposes motion.
  *
@@ -40,22 +37,34 @@ export function computeDragForceN(chassis: ChassisSpec, velocityMs: number): num
 /**
  * Rolling resistance, newtons.
  *
- * Faded out at a standstill rather than applied as a constant: a constant would push
- * a parked car backwards and forwards forever, one tick at a time.
+ * Bounded by the force that would exactly bring the car to rest this tick, the same
+ * way `applyBrakeToWheel` bounds a brake. A resistive force can stop a car; it cannot
+ * reverse one, and an unbounded constant would shove a parked car backwards and
+ * forwards forever, one tick at a time.
+ *
+ * The bound replaces an earlier dead band that simply returned zero below 0.05 m/s.
+ * That left a gap: between the dead band and the rest-snap epsilon in `step.ts`, aero
+ * drag was the only force still acting, and at walking pace it is worth a fraction of
+ * a newton. A car that stalled while creeping therefore decayed asymptotically —
+ * measured at 0.02 m/s still crawling after twelve seconds — instead of stopping.
  */
 export function computeRollingResistanceN(
   chassis: ChassisSpec,
   tyres: TyreSpec,
   velocityMs: number,
   surfaceMultiplier: number,
+  deltaSeconds: number,
 ): number {
-  if (Math.abs(velocityMs) < CREEP_SPEED_MS) return 0;
+  if (velocityMs === 0) return 0;
   const magnitude =
     tyres.rollingResistanceCoefficient *
     surfaceMultiplier *
     chassis.massKg *
     GRAVITY_MS2;
-  return velocityMs > 0 ? -magnitude : magnitude;
+  const stoppingN =
+    deltaSeconds > 0 ? (Math.abs(velocityMs) * chassis.massKg) / deltaSeconds : magnitude;
+  const bounded = Math.min(magnitude, stoppingN);
+  return velocityMs > 0 ? -bounded : bounded;
 }
 
 /**

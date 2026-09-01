@@ -9,10 +9,21 @@
 
 export type DebugSectionProvider = () => readonly string[];
 
+/**
+ * Which column of the one bottom bar a section renders in.
+ *
+ * There is a single strip now, not a corner overlay and a separate HUD: `left` and
+ * `right` spread the nerdier telemetry either side of `center`, which carries the
+ * always-on driving HUD (car identity, speed, gear) and stays visible regardless of the
+ * F3 toggle — see `debug-overlay-scene.ts`.
+ */
+export type DebugAnchor = 'left' | 'center' | 'right';
+
 interface Section {
   name: string;
   order: number;
   provider: DebugSectionProvider;
+  anchor: DebugAnchor;
 }
 
 const sections = new Map<string, Section>();
@@ -27,8 +38,9 @@ export function registerDebugSection(
   name: string,
   provider: DebugSectionProvider,
   order = 100,
+  anchor: DebugAnchor = 'left',
 ): () => void {
-  sections.set(name, { name, order, provider });
+  sections.set(name, { name, order, provider, anchor });
   return () => {
     // Only remove if it is still ours; a later registration owns the slot now.
     if (sections.get(name)?.provider === provider) sections.delete(name);
@@ -40,15 +52,15 @@ export function clearDebugSections(): void {
 }
 
 /**
- * Collect every section's lines, in registration order.
+ * Collect one column's sections' lines, in registration order.
  *
  * A provider that throws yields an error line instead of taking the frame down with
  * it — a debug overlay must never be the reason the game stops rendering.
  */
-export function collectDebugLines(): string[] {
-  const ordered = [...sections.values()].sort(
-    (a, b) => a.order - b.order || a.name.localeCompare(b.name),
-  );
+export function collectDebugLines(anchor: DebugAnchor = 'left'): string[] {
+  const ordered = [...sections.values()]
+    .filter((section) => section.anchor === anchor)
+    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
 
   const lines: string[] = [];
   for (const section of ordered) {

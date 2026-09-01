@@ -3,29 +3,47 @@
  *
  * Runs as its own always-on-top scene so it survives gameplay scene restarts and
  * never participates in world camera transforms. Toggled with F3.
+ *
+ * One bar, not a corner overlay plus a separate HUD: full width, opaque, its top edge
+ * pinned to wherever the world's near pavement ends so the two meet exactly. `center`
+ * carries the always-on driving HUD (car identity, speed, gear, or the avatar's own
+ * state on foot) and is visible regardless of F3. `left` and `right` spread the nerdier
+ * telemetry — world state, tyre and steering detail — either side of it, and only show
+ * while F3 debug is on.
  */
 
 import Phaser from 'phaser';
 import { NATIVE_HEIGHT, NATIVE_WIDTH, getPaletteColour } from '@carstasy/game-data';
 import { LINE_ADVANCE, createPixelText, drawable, measureText } from '../ui/pixel-font.js';
+import type { DebugAnchor } from '../ui/debug-hud.js';
 import { collectDebugLines, labelled, registerDebugSection } from '../ui/debug-hud.js';
+import { getHudFloorPx } from '../ui/hud-floor.js';
 
 export const DEBUG_OVERLAY_SCENE_KEY = 'debug-overlay';
 
 const MARGIN = 4;
 
-/*
- * The overlay sits against the right edge. The follow camera anchors the vehicle a
- * third of the way in from the left, so a left-aligned panel covers the one thing the
- * HUD exists to help you watch.
- */
 /** Refresh interval in ms. Faster than this and the numbers are unreadable. */
 const REFRESH_MS = 100;
 
+/** How a column's text is set against the bar, left/right pulled to the edges. */
+const COLUMN_ALIGN: Readonly<Record<DebugAnchor, 'start' | 'center' | 'end'>> = {
+  left: 'start',
+  center: 'center',
+  right: 'end',
+};
+
+const ANCHORS: readonly DebugAnchor[] = ['left', 'center', 'right'];
+
+interface Pool {
+  lines: Phaser.GameObjects.BitmapText[];
+}
+
 export class DebugOverlayScene extends Phaser.Scene {
-  private lines: Phaser.GameObjects.BitmapText[] = [];
   private backdrop!: Phaser.GameObjects.Rectangle;
-  private visible = true;
+  private readonly columns = new Map<DebugAnchor, Pool>();
+  /** F3 toggle. Gates `left`/`right` only — `center` and the backdrop stay on. */
+  private debugVisible = true;
   private sinceRefresh = 0;
   private disposeCoreSection: (() => void) | null = null;
 
@@ -35,14 +53,14 @@ export class DebugOverlayScene extends Phaser.Scene {
 
   create(): void {
     const backdropColour = Number.parseInt(getPaletteColour('ui_00').hex.slice(1), 16);
-    this.backdrop = this.add.rectangle(0, 0, 1, 1, backdropColour, 0.65).setOrigin(0, 0);
+    this.backdrop = this.add.rectangle(0, 0, 1, 1, backdropColour, 1).setOrigin(0, 0);
+    for (const anchor of ANCHORS) this.columns.set(anchor, { lines: [] });
 
-    this.disposeCoreSection = registerDebugSection('core', () => this.coreLines(), 0);
+    this.disposeCoreSection = registerDebugSection('core', () => this.coreLines(), 50, 'left');
 
     this.input.keyboard?.on('keydown-F3', () => {
-      this.visible = !this.visible;
-      this.backdrop.setVisible(this.visible);
-      for (const line of this.lines) line.setVisible(this.visible);
+      this.debugVisible = !this.debugVisible;
+      for (const side of ['left', 'right'] as const) this.setColumnVisible(side, this.debugVisible);
     });
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -55,56 +73,91 @@ export class DebugOverlayScene extends Phaser.Scene {
 
   /** Renderer-level readouts. Simulation sections are registered by their own systems. */
   private coreLines(): readonly string[] {
-    const { zoom } = this.scale;
-    const canvas = this.game.canvas;
-    return [
-      'CARSTASY DEBUG  F3',
-      labelled('FPS', this.game.loop.actualFps.toFixed(0)),
-      labelled('NATIVE', `${canvas.width}X${canvas.height}`),
-      labelled('ZOOM', `${zoom}X  ${canvas.width * zoom}X${canvas.height * zoom}`),
-    ];
+    return [labelled('FPS', this.game.loop.actualFps.toFixed(0))];
   }
 
   override update(_time: number, delta: number): void {
-    if (!this.visible) return;
     this.sinceRefresh += delta;
     if (this.sinceRefresh < REFRESH_MS) return;
     this.sinceRefresh = 0;
     this.refresh();
   }
 
+  /**
+   * Lay out the whole bar in one pass.
+   *
+   * The bar's own height comes from `getHudFloorPx` — fixed by the world's near
+   * pavement, not by what any column wants to say — so every column clamps its line
+   * count to whatever that leaves rather than spilling text past the frame's bottom
+   * edge. All three share one row grid, aligned from the tallest column's top, so a
+   * short column simply runs out of rows instead of drifting to its own centre.
+   */
   private refresh(): void {
-    const text = collectDebugLines();
     const colour = getPaletteColour('ui_05').hex;
+    const text: Record<DebugAnchor, string[]> = {
+      left: collectDebugLines('left'),
+      center: collectDebugLines('center'),
+      right: collectDebugLines('right'),
+    };
 
-    // Grow the pool as sections appear; reuse rather than recreating text objects,
-    // which would churn textures every refresh.
-    while (this.lines.length < text.length) {
-      const index = this.lines.length;
-      this.lines.push(
-        createPixelText(this, 0, MARGIN + index * LINE_ADVANCE, '', colour).setDepth(10),
-      );
+    const requestedLines = Math.max(...ANCHORS.map((anchor) => text[anchor].length));
+    const top = getHudFloorPx(NATIVE_HEIGHT - (requestedLines * LINE_ADVANCE + MARGIN * 2));
+    const panelHeight = Math.max(0, NATIVE_HEIGHT - top);
+    const maxLines = Math.max(0, Math.floor(panelHeight / LINE_ADVANCE));
+    const contentHeight = Math.min(requestedLines, maxLines) * LINE_ADVANCE;
+    const verticalStart = top + (panelHeight - contentHeight) / 2;
+
+    let anyVisible = false;
+    for (const anchor of ANCHORS) {
+      const shown = text[anchor].slice(0, maxLines);
+      if (shown.length > 0) anyVisible = true;
+      this.renderColumn(anchor, shown, colour, verticalStart);
     }
 
-    // Measured first, so the panel can be right-aligned to its own content.
-    const drawnLines = text.map((value) => drawable(value));
-    const widest = drawnLines.reduce((widestSoFar, line) => Math.max(widestSoFar, measureText(line)), 0);
-    const left = Math.max(0, NATIVE_WIDTH - widest - MARGIN * 2);
+    this.backdrop.setPosition(0, top).setSize(NATIVE_WIDTH, panelHeight).setVisible(anyVisible);
+  }
 
-    this.lines.forEach((line, index) => {
-      const drawn = drawnLines[index];
-      if (drawn === undefined) {
+  /** Lay out one column's lines against the shared row grid. */
+  private renderColumn(
+    anchor: DebugAnchor,
+    shown: readonly string[],
+    colour: string,
+    verticalStart: number,
+  ): void {
+    const pool = this.columns.get(anchor);
+    if (pool === undefined) return;
+
+    while (pool.lines.length < shown.length) {
+      pool.lines.push(createPixelText(this, 0, 0, '', colour).setDepth(10));
+    }
+
+    const align = COLUMN_ALIGN[anchor];
+    const visible = anchor === 'center' || this.debugVisible;
+
+    pool.lines.forEach((line, index) => {
+      const raw = shown[index];
+      if (raw === undefined) {
         line.setVisible(false);
         return;
       }
-      line.setText(drawn);
-      line.setX(left + MARGIN);
-      line.setVisible(this.visible);
-    });
+      const drawn = drawable(raw);
+      const lineWidth = measureText(drawn);
+      const x =
+        align === 'start'
+          ? MARGIN
+          : align === 'end'
+            ? NATIVE_WIDTH - MARGIN - lineWidth
+            : Math.round((NATIVE_WIDTH - lineWidth) / 2);
 
-    this.backdrop
-      .setPosition(left, 0)
-      .setSize(widest + MARGIN * 2, Math.min(NATIVE_HEIGHT, text.length * LINE_ADVANCE + MARGIN * 2))
-      .setVisible(this.visible);
+      line.setText(drawn);
+      line.setPosition(x, verticalStart + index * LINE_ADVANCE);
+      line.setVisible(visible);
+    });
+  }
+
+  private setColumnVisible(anchor: DebugAnchor, visible: boolean): void {
+    const pool = this.columns.get(anchor);
+    if (pool === undefined) return;
+    for (const line of pool.lines) line.setVisible(visible);
   }
 }

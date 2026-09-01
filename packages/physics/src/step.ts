@@ -62,8 +62,23 @@ import {
 } from './tyre.js';
 import { resolveGrip, tractionLimitN } from './surface.js';
 import type { ResolvedGrip, VehicleEnvironment } from './surface.js';
-import { SINGLE_LANE_ENVIRONMENT, laneChangeSpeedMs, stepLateral } from './lane.js';
-import { forwardSpeedMs, resolveMotionState, updateDirection } from './direction.js';
+import {
+  LANE_INTENT_MIN_SPEED_MS,
+  SINGLE_LANE_ENVIRONMENT,
+  laneChangeSpeedMs,
+  lateralIntentFromSteer,
+} from './lane.js';
+import {
+  TURNAROUND_HELD_STEER_FRACTION,
+  TURNAROUND_LATERAL_SWEEP,
+  TURNAROUND_REFERENCE_GRIP,
+  TURNAROUND_SPEED_FLOOR_FRACTION,
+  forwardSpeedMs,
+  turnaroundExitSeconds,
+  resolveMotionState,
+  turnaroundRedirectAuthority,
+  updateDirection,
+} from './direction.js';
 import type { VehicleSimState } from './state.js';
 import { cloneVehicleSimState } from './state.js';
 import { SHIFT_CLUTCH_USED_THRESHOLD, evaluatePerfectShift } from './perfect-shift.js';
@@ -127,19 +142,32 @@ export interface StepTelemetry {
   facingFlipped: boolean;
   perfectShift: PerfectShiftOutcome;
 
-  /** Set on the tick a lane change was accepted and began. */
-  laneChangeStarted: boolean;
   /**
-   * Set when a lane change was asked for and there was nowhere to go.
+   * Signed distance moved across the road this tick, metres. Negative is up the screen.
    *
-   * The sim cannot say *why* — the environment handed it a `null`, not a reason. The
-   * caller that resolved the lane knows, and is the one that should tell the player.
+   * What replaced the old started/arrived pair. A vehicle's position across the road is
+   * continuous now, so there is no request to accept and no destination to arrive at —
+   * and *which lane* the car is in is something this module deliberately does not know
+   * (see the header). The caller owns the road network, so the caller is what compares
+   * lanes between ticks; the sim reports the movement it actually performed.
+   */
+  lateralMovedM: number;
+  /**
+   * Set when the vehicle is asking to move further across and the band will not let it.
+   *
+   * The sim cannot say *why* — the environment handed it an edge, not a reason. The
+   * caller that resolved the road knows, and is the one that should tell the player.
    */
   laneChangeRefused: boolean;
-  /** Set on the tick the vehicle settled into the lane it was heading for. */
-  laneChangeArrived: boolean;
-  /** Lateral speed used this tick, m/s. Zero when settled. */
+  /** Lateral speed used this tick, m/s. Zero when the car is not crossing. */
   lateralSpeedMs: number;
+  /**
+   * Set when a turnaround was asked for and the road had no room to swing the car.
+   *
+   * Same division of labour as `laneChangeRefused`: the sim knows it would not fit, the
+   * caller knows what the car is up against and is what tells the player.
+   */
+  turnaroundRefused: boolean;
 }
 
 export interface StepResult {
@@ -162,11 +190,68 @@ export function stepVehicle(
   state.surface = grip.surface;
   state.gripCoefficient = grip.peakFrictionCoefficient;
 
+  /*
+   * Which phase of a turnaround was under way as of the *start* of this tick — read
+   * once, up front, and reused throughout, because `direction.ts` has not run yet this
+   * tick and drive torque, the clutch and lateral intent all need the answer before it
+   * does. The two phases are deliberately not interchangeable:
+   *
+   * - The **arc** is the manoeuvre acting on the car. Drive is cut, the clutch is held
+   *   out and the brakes come on by themselves: the player committed to this and it
+   *   costs them the speed it costs.
+   * - The **exit** is the player catching it again. Throttle, brake, clutch and gears
+   *   all answer to them from the moment the sprite comes round, with the tyres helping
+   *   as much as grip allows — which is the difference between recovering a slide and
+   *   watching one play back at you.
+   */
+  const turnaroundArcActive = state.direction.turnaroundArcRemainingSeconds > 0;
+  const turnaroundExitActive =
+    !turnaroundArcActive && state.direction.turnaroundSlipRemainingSeconds > 0;
+  const turnaroundActive = turnaroundArcActive || turnaroundExitActive;
+
+  // Snapshot before `updateDirection` clears them on the tick the manoeuvre ends.
+  const turnaroundEntrySpeedMs = state.direction.turnaroundEntrySpeedMs;
+
+  /*
+   * Absolute grip against a fixed reference, *not* against what these tyres could
+   * manage on a perfect day. Measured against itself a tyre is always about as good as
+   * itself, so better rubber barely moved the figure and fitting it did nothing to how
+   * the car turned around. See `TURNAROUND_REFERENCE_GRIP`.
+   */
+  const turnaroundGripStrength = grip.peakFrictionCoefficient / TURNAROUND_REFERENCE_GRIP;
+
+  /*
+   * A real U-turn scrubs off speed but does not brake to a dead stop — there is still
+   * a car's worth of momentum carrying it through the apex. The floor is relative to
+   * the speed at the moment the manoeuvre was committed (`turnaroundEntrySpeedMs`),
+   * not to whatever is left by this tick, or it would chase the braking down to zero
+   * right along with it.
+   */
+  const turnaroundBrakeFloorMs = turnaroundEntrySpeedMs * TURNAROUND_SPEED_FLOOR_FRACTION;
+  const turnaroundBraking =
+    turnaroundArcActive && Math.abs(state.velocityMs) > turnaroundBrakeFloorMs;
+
   // --- 1. Driver intent ----------------------------------------------------
 
   state.effectiveThrottle = advanceThrottle(state.effectiveThrottle, input.throttle, engine, dt);
   const previousClutchEngagement = state.clutchEngagement;
-  state.clutchEngagement = advanceClutch(state.clutchEngagement, input.clutch, transmission, dt);
+  /*
+   * The clutch is held out for the arc, driven rather than left to the player — the
+   * braking that slows the car is automatic there too, and someone holding the
+   * steer-and-modifier combo has no reason to expect they also needed to be managing
+   * the clutch through a manoeuvre that is braking itself. Without it the car is
+   * dragged down in whatever gear it was cruising in, and the engine goes with it.
+   *
+   * It comes back the moment the car flips. The exit is the player's to drive, and the
+   * clutch is half of what they drive it with — holding it out through the slide would
+   * hand them a throttle connected to nothing at the exact moment they need it.
+   */
+  state.clutchEngagement = advanceClutch(
+    state.clutchEngagement,
+    turnaroundArcActive ? 1 : input.clutch,
+    transmission,
+    dt,
+  );
 
   const clutchIsOpen = state.clutchEngagement < CLUTCH_OPEN_THRESHOLD;
   state.clutchOpenSeconds = clutchIsOpen ? state.clutchOpenSeconds + dt : 0;
@@ -197,32 +282,66 @@ export function stepVehicle(
   }
 
   /*
-   * Lane intent, on the same edge-signal footing as a gear change. A press picks a
-   * target; the crossing itself is integrated at the end of the tick, once this tick's
-   * velocity is known, because a car's lateral speed is capped by its forward one.
+   * Lane intent, read off the steering axis rather than an edge of its own — except
+   * during a turnaround, which takes the lateral axis over completely: the direction
+   * was chosen once at commit, not read from the steering axis tick to tick.
    *
-   * A change already in flight ignores further presses. Letting a second press retarget
-   * mid-crossing would let a player walk across a carriageway without ever settling in
-   * a lane, and every intermediate lane's rules — its limit, what it admits — would go
-   * unapplied on the way through.
+   * It stays that one direction for the whole manoeuvre, arc and exit alike, because a
+   * U-turn *crosses the road* — it ends on the far side, in the opposite lane, which is
+   * the entire point of turning around. The "opposite" turn on the way out is opposite
+   * relative to the *car*, and the car is now facing the other way, so it is the same
+   * direction across the road: enter turning one way, leave turning the other, both of
+   * them carrying you further over. Reversing it here instead traced the entry leg back
+   * on itself and put the car down roughly where it started, an S rather than the "<"
+   * this is meant to look like.
+   *
+   * Held rather than edged, so a hold crosses several lanes: each arrival clears
+   * `changingLane`, and the next tick re-reads the environment — which by then resolves
+   * the next lane along — and targets that. A change already in flight ignores the axis,
+   * so every intermediate lane's rules still apply on the way through instead of the car
+   * sliding across a whole carriageway in one uninterrupted move.
    */
   const laneEnvironment = environment.lane ?? SINGLE_LANE_ENVIRONMENT;
-  const changingLane = state.targetLateralM !== state.lateralM;
-  const laneRequested = input.laneUp !== input.laneDown;
-  let laneChangeStarted = false;
-  let laneChangeRefused = false;
+  /*
+   * Outside the manoeuvre the axis is plain car-relative, as it always was. What keeps
+   * the car from snapping straight is the unwind residual below, not any special
+   * treatment of the axis.
+   */
+  const steerIntent = lateralIntentFromSteer(input.steer, state.velocityMs, state.facing);
 
-  if (laneRequested && !changingLane) {
-    const destination = input.laneUp ? laneEnvironment.laneUpY : laneEnvironment.laneDownY;
-    if (destination === null) {
-      laneChangeRefused = true;
-    } else {
-      state.targetLateralM = destination;
-      laneChangeStarted = true;
-    }
-  } else if (laneRequested) {
-    laneChangeRefused = true;
-  }
+  /*
+   * What is left of the turn once the manoeuvre lets go: the car comes out of a U-turn
+   * with the wheels still wound on, and nothing straightens them but the driver. So this
+   * does not fade on a timer — leave the axis alone and the car goes on carving the way
+   * it came out of the turn for as long as the road allows.
+   */
+  const unwindFraction =
+    state.direction.turnaroundUnwindSeconds /
+    turnaroundExitSeconds(model.ratings.handling, turnaroundGripStrength);
+  const residualIntent = turnaroundActive
+    ? 0
+    : state.direction.turnaroundLateralDirection *
+      (Math.abs(state.velocityMs) < LANE_INTENT_MIN_SPEED_MS ? 0 : 1);
+
+  /*
+   * Three ways out, and they are genuinely three — see `steerHeldThroughFlip`.
+   *
+   *  - Still holding from before the flip: the car keeps crossing the same way, at a
+   *    fraction of the pace. A tighter "<", which is what tightening means — the legs
+   *    diverge less. Not a reversal: sending the car back across folds the exit leg over
+   *    the entry leg, and two legs on top of each other are not a sharper "<" but a
+   *    hairpin.
+   *  - Let go: the leftover is all there is and it keeps carving, so the "<" goes on
+   *    opening for as long as the road allows.
+   *  - A fresh grip after letting go: ordinary car-relative steering, the leftover
+   *    already dropped in `direction.ts`.
+   */
+  const holdingThroughFlip = state.direction.steerHeldThroughFlip && steerIntent !== 0;
+  const lateralIntent = turnaroundActive
+    ? state.direction.turnaroundLateralDirection
+    : residualIntent !== 0 && (holdingThroughFlip || steerIntent === 0)
+      ? residualIntent * (holdingThroughFlip ? TURNAROUND_HELD_STEER_FRACTION : 1)
+      : steerIntent;
 
   /*
    * The starter has its own control. It used to share `interact`, on the reasoning that
@@ -277,6 +396,14 @@ export function stepVehicle(
   state.tractionForceN = tractionForceN;
 
   /*
+   * How much of the tyre's longitudinal budget this tick is already spending, computed
+   * here — right after the force it describes — rather than down with the rest of the
+   * telemetry, because the lateral integration below needs it before that point exists.
+   */
+  const limitN = tractionLimitN(grip, axleLoads.drivenN);
+  const gripUtilisation = limitN <= 0 ? 0 : Math.abs(tractionForceN) / limitN;
+
+  /*
    * The wheel is a stiff subsystem: small inertia, very steep tyre force. Folding the
    * linearised tyre slope into the wheel's inertia takes the step semi-implicitly,
    * which is what stops slip oscillating across zero every tick at 60 Hz.
@@ -290,11 +417,22 @@ export function stepVehicle(
 
   // --- 4. Driveline --------------------------------------------------------
 
+  /*
+   * A turnaround brakes hard into the corner — a driver executing one really would —
+   * rather than leaving the car to shed speed on drag alone, but only down to its
+   * speed floor: past that it lets off, the same way a real driver eases up once
+   * they've scrubbed enough speed rather than dragging the car to a dead stop. This is
+   * what makes grip decide whether the car reaches that floor by the time it flips,
+   * not just a pre-set timer split: braking is already grip-limited
+   * (`computeBrakeTorques`), so full pedal on good asphalt kills real speed well
+   * within the arc, and the same pedal on ice barely touches it, leaving genuine
+   * momentum for the slip phase to carry.
+   */
   const brakes = computeBrakeTorques(
     chassis,
     tyres,
     model.driveType,
-    input.brake,
+    turnaroundBraking ? 1 : input.brake,
     input.handbrake,
     axleLoads.nonDrivenN,
     grip.peakFrictionCoefficient,
@@ -307,9 +445,9 @@ export function stepVehicle(
     dt,
   );
 
-  const directionUpdatePreview = state.direction.turnaroundRemainingSeconds > 0;
-  // Drive is cut during a turnaround: the car is pivoting, not driving.
-  const driveEnabled = !directionUpdatePreview;
+  // Drive is cut for the arc, where the car is carving rather than driving, and handed
+  // straight back for the exit, so the throttle is there to gather up the slide with.
+  const driveEnabled = !turnaroundArcActive;
 
   const totalRatio = driveEnabled ? resolveTotalRatio(transmission, state.gear) : 0;
 
@@ -379,6 +517,7 @@ export function stepVehicle(
     tyres,
     state.velocityMs,
     grip.rollingResistanceMultiplier,
+    dt,
   );
   const gradeForceN = computeGradeForceN(chassis, environment.slopeRatio);
 
@@ -389,8 +528,47 @@ export function stepVehicle(
         ? brakes.nonDrivenAxleForceN
         : 0;
 
+  /*
+   * The tyres gathering up the slide: a force, summed with everything else, rather than
+   * the velocity being written to a figure of its own.
+   *
+   * It used to blend the speed toward a fixed target and hold it there, which pinned
+   * the whole slide to one number — the same slide every time, ignoring the throttle,
+   * ignoring the brake, unmoved by anything the player did. As a force it is just
+   * another term: grip pulls the car toward the way it now points, the player's
+   * throttle pulls with it or their brake against it, drag scrubs the rest, and how
+   * long the slide lasts falls out of how much speed there was to gather up — which is
+   * to say, out of how fast they went into it.
+   *
+   * Bounded by the traction the tyres actually have (`limitN`) and scaled by authority,
+   * so bald tyres or too much speed simply cannot gather it up in time. Gated on still
+   * travelling the wrong way, so once the car is round this stops pushing and does not
+   * become a mystery engine.
+   *
+   * It outlives the exit window by `turnaroundRecoverySeconds`, because the window ends
+   * on a timer or a released key and neither knows whether the car is actually straight.
+   * Without that tail a slide the window did not finish simply never resolved: with the
+   * clutch down there is no engine braking either, and the car glided backwards for
+   * twenty seconds on rolling resistance alone. Reverse switches it off — a player who
+   * has selected reverse is asking to travel backwards, not asking to be rescued.
+   */
+  const turnaroundRecovering = state.direction.turnaroundRecoverySeconds > 0;
+  const turnaroundRealignForceN =
+    (turnaroundExitActive || turnaroundRecovering) &&
+    localVelocityMs < 0 &&
+    state.gear !== REVERSE_GEAR
+      ? turnaroundRedirectAuthority(turnaroundEntrySpeedMs, turnaroundGripStrength) *
+        limitN *
+        state.facing
+      : 0;
+
   const netForceN =
-    tractionForceN + dragForceN + rollingResistanceN + gradeForceN + nonDrivenBrakeForceN;
+    tractionForceN +
+    dragForceN +
+    rollingResistanceN +
+    gradeForceN +
+    nonDrivenBrakeForceN +
+    turnaroundRealignForceN;
   const accelerationMs2 = normalizeZero(netForceN / chassis.massKg);
 
   const nextVelocity = state.velocityMs + accelerationMs2 * dt;
@@ -426,22 +604,79 @@ export function stepVehicle(
   state.positionM += state.velocityMs * dt;
 
   /*
+   * A barrier at the edge of the world: a hard stop, not a soft one. Without this the
+   * car simply keeps integrating position past the last chunk the region ever streams
+   * in, into a void nothing renders — the road not having ends is a renderer's problem
+   * standing in for a physics one. `roadBounds` is `undefined` on the Phase 1 test
+   * strip, which has no ends to speak of.
+   */
+  if (environment.roadBounds !== undefined) {
+    const { minM, maxM } = environment.roadBounds;
+    const boundedPositionM = Math.min(Math.max(state.positionM, minM), maxM);
+    if (boundedPositionM !== state.positionM) state.velocityMs = 0;
+    state.positionM = boundedPositionM;
+  }
+
+  /*
    * Lateral motion, integrated with this tick's velocity rather than last tick's,
    * because the cap on lateral speed is a fraction of the forward speed and a car that
    * has just stopped must stop crossing on the same tick it stops moving.
+   *
+   * Driven straight off the axis: the car goes where it is pushed and *stays there* when
+   * the key comes up. There is no target to finish travelling to, which is the whole
+   * difference from the lane-to-lane version — sitting between two lanes is now a place
+   * a car can be, and the road's rules are re-resolved from wherever it ends up.
    */
+  /*
+   * A turnaround sweeps across far harder than a lane change does, and needs saying so
+   * explicitly: `laneChangeSpeedMs` is tuned for easing between lanes at a few tenths of
+   * a metre per second, and asking that same rate to swing a car through 180° produced a
+   * "U-turn" that crossed about a metre — less than one lane — over its whole length. On
+   * screen that is a straight line with a kink in it, not the "<" the manoeuvre is meant
+   * to draw. The car is at full lock here, and the manoeuvre's own hard braking is
+   * already eating most of the lateral budget through the friction circle
+   * (`TRACTION_COUPLING_RATIO`), which is right in principle but compounds against a
+   * baseline that was never meant to carry this.
+   *
+   * A multiplier on the resolved rate rather than a separate calculation, so everything
+   * that shapes an ordinary lane change still shapes this: handling, grip, speed and
+   * traction already spent all scale it exactly as before — ice is still hopeless, hard
+   * braking still blunts it — just from a ceiling that suits the manoeuvre.
+   */
+  const lateralRateMs = laneChangeSpeedMs({
+    handling: model.ratings.handling,
+    velocityMs: state.velocityMs,
+    peakFrictionCoefficient: grip.peakFrictionCoefficient,
+    referenceFrictionCoefficient: tyres.peakFrictionCoefficient,
+    longitudinalGripUtilisation: gripUtilisation,
+  });
+  /*
+   * The sweep eases back to the ordinary lane-change rate across the unwind rather than
+   * dropping to it the tick the manoeuvre ends, which was a visible step in the middle
+   * of the exit curve — the car crossing at one rate and then abruptly another while
+   * still plainly in the same turn.
+   */
+  const sweepMultiplier = turnaroundActive
+    ? TURNAROUND_LATERAL_SWEEP
+    : 1 + (TURNAROUND_LATERAL_SWEEP - 1) * unwindFraction;
   const lateralSpeedMs =
-    state.targetLateralM === state.lateralM
-      ? 0
-      : laneChangeSpeedMs({
-          handling: model.ratings.handling,
-          velocityMs: state.velocityMs,
-          peakFrictionCoefficient: grip.peakFrictionCoefficient,
-          referenceFrictionCoefficient: tyres.peakFrictionCoefficient,
-        });
-  const lateral = stepLateral(state.lateralM, state.targetLateralM, lateralSpeedMs, dt);
-  const laneChangeArrived = lateral.arrived && state.lateralM !== state.targetLateralM;
-  state.lateralM = lateral.lateralM;
+    lateralIntent === 0 ? 0 : lateralRateMs * sweepMultiplier * Math.abs(lateralIntent);
+
+  const lateralBefore = state.lateralM;
+  let laneChangeRefused = false;
+  if (lateralSpeedMs > 0) {
+    const wanted = state.lateralM + Math.sign(lateralIntent) * lateralSpeedMs * dt;
+    const min = laneEnvironment.lateralMinY;
+    const max = laneEnvironment.lateralMaxY;
+    const clamped =
+      min === null || max === null ? state.lateralM : Math.min(Math.max(wanted, min), max);
+    // Asking to go further than the carriageway allows: the caller knows why, not us.
+    laneChangeRefused = clamped === state.lateralM;
+    state.lateralM = clamped;
+  }
+  // No destination any more, so the two stay level. Kept in the state because leaving a
+  // vehicle still puts the avatar down relative to it, and both must agree.
+  state.targetLateralM = state.lateralM;
 
   // --- 6. Stall, direction and reporting -----------------------------------
 
@@ -453,6 +688,22 @@ export function stepVehicle(
     stalled = true;
   }
 
+  /*
+   * How much road is left in the direction a turnaround would throw the car. Resolved
+   * here because the band is the caller's answer about which lanes this vehicle may
+   * use; `direction.ts` is deliberately kept ignorant of the road network.
+   *
+   * A `null` edge is *unknown*, not zero: it means the caller has not described a road
+   * here at all — the Phase 1 test strip, most unit fixtures — and having no idea where
+   * the edges are is no grounds for refusing the manoeuvre. Only a band that actually
+   * says where the road ends can say the car has run out of it.
+   */
+  const turnaroundSweep = Math.sign(input.steer) * state.facing;
+  const turnaroundEdgeY =
+    turnaroundSweep > 0 ? laneEnvironment.lateralMaxY : laneEnvironment.lateralMinY;
+  const lateralRoomM =
+    turnaroundEdgeY === null ? Number.POSITIVE_INFINITY : Math.abs(turnaroundEdgeY - state.lateralM);
+
   const directionResult = updateDirection(state.direction, {
     steer: input.steer,
     velocityMs: state.velocityMs,
@@ -460,6 +711,11 @@ export function stepVehicle(
     slipRatio: state.slipRatio,
     spinImpulseTurns: 0,
     deltaSeconds: dt,
+    turnaroundModifier: input.turnaroundModifier,
+    handlingRating: model.ratings.handling,
+    gripStrength: turnaroundGripStrength,
+    lateralRoomM,
+    lateralRateMs,
   });
   state.direction = directionResult.state;
   state.facing = directionResult.state.facing;
@@ -471,6 +727,7 @@ export function stepVehicle(
     brakePedal: input.brake,
     engineRunning: state.engineRunning,
     turningAround: directionResult.turningAround,
+    drifting: directionResult.drifting,
     spinTurns: state.direction.spinTurns,
   });
 
@@ -491,8 +748,6 @@ export function stepVehicle(
 
   state.tick = previous.tick + 1;
 
-  const limitN = tractionLimitN(grip, axleLoads.drivenN);
-
   return {
     state,
     telemetry: {
@@ -509,7 +764,7 @@ export function stepVehicle(
       drivenAxleLoadN: axleLoads.drivenN,
       nonDrivenAxleLoadN: axleLoads.nonDrivenN,
       tractionLimitN: limitN,
-      gripUtilisation: limitN <= 0 ? 0 : Math.abs(tractionForceN) / limitN,
+      gripUtilisation,
       accelerationMs2,
       grip,
       gearChanged: gearChange.changed,
@@ -519,10 +774,10 @@ export function stepVehicle(
       started,
       facingFlipped: directionResult.facingFlipped,
       perfectShift,
-      laneChangeStarted,
+      lateralMovedM: state.lateralM - lateralBefore,
       laneChangeRefused,
-      laneChangeArrived,
       lateralSpeedMs,
+      turnaroundRefused: directionResult.turnaroundRefused,
     },
   };
 }

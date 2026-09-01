@@ -63,7 +63,18 @@ export function spritePathFor(assetId: string, vehicleBrandId?: string): string 
     // `vehicle_sedan_001_body_right` -> `vehicles/<brand>/vehicle_sedan_001/sprites/base/body_right.png`
     const owner = `vehicle_${rest.slice(0, 2).join('_')}`;
     const leaf = rest.slice(2).join('_');
-    return `${ASSET_BASE}/${root}/${vehicleBrandId}/${owner}/sprites/base/${leaf}.png`;
+    /*
+     * Which sprite folder a part lives in, from the part's own name. The forge groups a
+     * vehicle's sprites by what they are — `base`, `wheels`, `lights` — and the id keeps
+     * that grouping rather than restating it, so `vehicle_sedan_001_wheel_03` resolves
+     * without a lookup table to maintain alongside the forge.
+     */
+    const folder = leaf.startsWith('wheel_')
+      ? 'wheels'
+      : leaf.startsWith('lights')
+        ? 'lights'
+        : 'base';
+    return `${ASSET_BASE}/${root}/${vehicleBrandId}/${owner}/sprites/${folder}/${leaf}.png`;
   }
 
   if (token === 'avatar') {

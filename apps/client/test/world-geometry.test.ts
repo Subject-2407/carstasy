@@ -4,7 +4,9 @@ import {
   DEPTH_BIAS,
   GROUND_SCREEN_Y,
   depthFor,
+  interpolatePose,
   localPosition,
+  localPositionOnCamera,
   localX,
   localY,
 } from '../src/world/world-geometry.js';
@@ -80,5 +82,94 @@ describe('depth is lateral position', () => {
     expect(depthFor(laneY, DEPTH_BIAS.entity)).toBeGreaterThan(
       depthFor(laneY, DEPTH_BIAS.marking),
     );
+  });
+});
+
+describe('placing a moving entity against the camera', () => {
+  it('collapses to an ordinary single snap when the camera has no lag of its own', () => {
+    // A stationary room camera: `targetX` equal to `scrollX`, nothing smoothed.
+    const camera = { targetX: 250, targetY: 0, scrollX: 250, scrollY: 0 };
+    const plain = localPosition({ xM: 10.03, lateralM: 1.01 });
+    const onCamera = localPositionOnCamera({ xM: 10.03, lateralM: 1.01 }, camera);
+    expect(onCamera).toEqual(plain);
+  });
+
+  /*
+   * The bug this exists to fix: rounding a moving entity's world position and the
+   * camera's own (lagged) scroll *independently* produces two numbers that drift apart
+   * as both change, because a smoothed camera's lag behind the thing it follows is
+   * essentially never a whole number of pixels. The faster the entity moves, the more
+   * often the two roundings land on opposite sides of a pixel boundary — which is what
+   * reads as the car vibrating against a background that is not. Rounding the entity's
+   * position relative to the camera's *un-snapped* target removes the second rounding
+   * and the drift with it.
+   */
+  it('stays put on screen relative to a camera lagging behind it at constant speed', () => {
+    // A non-integer lag distance — the case a smoothed follow camera actually produces.
+    const lagPx = 37.5;
+    const oldRelativePositions = new Set<number>();
+    const newRelativePositions = new Set<number>();
+
+    for (let step = 0; step < 2000; step++) {
+      // A car advancing sub-pixel amounts per tick, the way a fast one does at 60 Hz.
+      const worldPx = step * 0.4;
+      const targetX = worldPx - lagPx;
+      const scrollX = Math.round(targetX);
+
+      // What independently snapping the entity's own position produced before this fix.
+      oldRelativePositions.add(Math.round(worldPx) - scrollX);
+
+      const camera = { targetX, targetY: 0, scrollX, scrollY: 0 };
+      const at = localPositionOnCamera({ xM: worldPx / PIXELS_PER_METER, lateralM: 0 }, camera);
+      newRelativePositions.add(at.x - scrollX);
+    }
+
+    // The old approach visibly jitters between at least two different relative offsets…
+    expect(oldRelativePositions.size).toBeGreaterThan(1);
+    // …while the new one holds a single, constant offset the whole time.
+    expect(newRelativePositions.size).toBe(1);
+    expect([...newRelativePositions][0]).toBe(Math.round(lagPx));
+  });
+});
+
+describe('interpolating a render-time pose between ticks', () => {
+  const previous = { positionM: 10, lateralM: 2, altitudeM: 0 };
+  const current = { positionM: 11, lateralM: 2.05, altitudeM: 0 };
+
+  it('sits exactly on the previous tick at alpha 0 and the current tick at alpha 1', () => {
+    expect(interpolatePose(previous, current, 0)).toEqual(previous);
+    expect(interpolatePose(previous, current, 1)).toEqual(current);
+  });
+
+  it('blends part way between the two ticks in between', () => {
+    const halfway = interpolatePose(previous, current, 0.5);
+    expect(halfway.positionM).toBeCloseTo(10.5);
+    expect(halfway.lateralM).toBeCloseTo(2.025);
+  });
+
+  /*
+   * The other half of the fix this session: without this, a render frame that lands
+   * between two simulated ticks would draw the *previous* tick's position outright
+   * whenever nothing moved since, and blend toward the *next* one as ticks land — at
+   * 60 Hz that is one render frame's worth of stale position and then a jump, visibly
+   * stepped motion on any display faster than the simulation.
+   */
+  it('would otherwise redraw the previous tick verbatim between simulation ticks', () => {
+    // Zero would be the *old* behaviour: nothing interpolated, previous drawn as-is.
+    expect(interpolatePose(previous, current, 0)).not.toEqual(current);
+    // A frame landing a third of the way to the next tick shows a position nowhere
+    // in either tick's own recorded state — proof it is genuinely blending, not
+    // rounding to one endpoint or the other.
+    const partial = interpolatePose(previous, current, 1 / 3);
+    expect(partial.positionM).toBeGreaterThan(previous.positionM);
+    expect(partial.positionM).toBeLessThan(current.positionM);
+  });
+
+  it('shows the current tick outright across a teleport instead of sliding across it', () => {
+    // Boarding a car, leaving a building, or spawning all move an entity many times
+    // further in one tick than driving or walking ever does.
+    const beforeBoarding = { positionM: 90, lateralM: -1.6, altitudeM: 0 };
+    const afterBoarding = { positionM: 112, lateralM: 3.75, altitudeM: 0 };
+    expect(interpolatePose(beforeBoarding, afterBoarding, 0.5)).toEqual(afterBoarding);
   });
 });

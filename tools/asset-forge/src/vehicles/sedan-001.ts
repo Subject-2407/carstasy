@@ -187,20 +187,47 @@ const WHEELS = model.sprite.wheelCentres;
  * offsets rather than anywhere prettier, so the wheel is unchanged under a 90 degree
  * rotation — a rim that is only nearly symmetric shimmers as it turns.
  */
-function drawWheel(canvas: PixelCanvas, cx: number, cy: number): void {
+function drawWheel(canvas: PixelCanvas, cx: number, cy: number, turns = 0): void {
   canvas.fillCircle(cx, cy, WHEEL_RADIUS, 'rubber_01');
   canvas.strokeCircle(cx, cy, WHEEL_RADIUS, 'rubber_00');
   canvas.fillCircle(cx, cy, WHEEL_RADIUS - 2, 'chrome_02');
   canvas.strokeCircle(cx, cy, WHEEL_RADIUS - 2, 'chrome_01');
-  const spoke = WHEEL_RADIUS - 3;
-  for (const [dx, dy] of [
-    [spoke, spoke],
-    [-spoke, spoke],
-    [spoke, -spoke],
-    [-spoke, -spoke],
-  ]) {
-    canvas.plot(cx + (dx as number), cy + (dy as number), 'chrome_00');
+
+  const radians = turns * Math.PI * 2;
+
+  /*
+   * The spokes, in polar form so a frame can be turned.
+   *
+   * At `turns === 0` this reproduces the original four corner plots exactly — the
+   * radius is the diagonal of the old `(±spoke, ±spoke)` offsets and the angles are
+   * their diagonals — so the body sprite, which composes this at rest, is unchanged.
+   */
+  const spokeRadius = (WHEEL_RADIUS - 3) * Math.SQRT2;
+  for (let quarter = 0; quarter < 4; quarter++) {
+    const angle = radians + Math.PI / 4 + (quarter * Math.PI) / 2;
+    canvas.plot(
+      cx + Math.round(Math.cos(angle) * spokeRadius),
+      cy + Math.round(Math.sin(angle) * spokeRadius),
+      'chrome_00',
+    );
   }
+
+  /*
+   * Tread ticks on the carcass, offset 45° from the spokes.
+   *
+   * Four dots on a rim this small barely read as turning on their own — most of them
+   * land on the same pixels two frames running. The tread sits at the tyre's outer edge
+   * where the travel per degree is greatest, and it is what actually sells the rotation.
+   */
+  for (let quarter = 0; quarter < 4; quarter++) {
+    const angle = radians + (quarter * Math.PI) / 2;
+    canvas.plot(
+      cx + Math.round(Math.cos(angle) * WHEEL_RADIUS),
+      cy + Math.round(Math.sin(angle) * WHEEL_RADIUS),
+      'rubber_02',
+    );
+  }
+
   canvas.plot(cx, cy, 'chrome_00');
 }
 
@@ -449,15 +476,35 @@ export function forgeSedanBodyLeft(): PixelCanvas {
 }
 
 /**
- * A wheel on its own, for the runtime to rotate.
+ * How many wheel frames span a full visual cycle.
  *
- * On the shared canvas at the wheel's own position, so composition needs no offsets:
- * every part of a vehicle uses one canvas and one origin.
+ * Six, covering a *quarter* turn at fifteen degrees apiece — not a whole one. The rim
+ * is deliberately four-fold symmetric (see `drawWheel`), so a quarter turn is the whole
+ * cycle and three quarters of the frames would be duplicates.
+ *
+ * Pre-rendered rather than rotated live: `setRotation` resamples the texture and softens
+ * the pixels at every angle that is not a multiple of 90°, which the architecture invariant
+ * forbids. Frames stay nearest-neighbour crisp at every angle.
  */
-export function forgeSedanWheel(): PixelCanvas {
+export const WHEEL_FRAME_COUNT = 6;
+
+/** The turn, in revolutions, that frame `index` represents. */
+export function wheelFrameTurns(index: number): number {
+  return (index % WHEEL_FRAME_COUNT) / (WHEEL_FRAME_COUNT * 4);
+}
+
+/**
+ * A wheel on its own, for the runtime to animate.
+ *
+ * On the shared canvas at the front wheel's own position, so composition needs no
+ * offsets: every part of a vehicle uses one canvas and one origin. The
+ * rear wheel is the same sprite shifted by the wheelbase, which is why only one is
+ * forged rather than a set per corner.
+ */
+export function forgeSedanWheel(frame = 0): PixelCanvas {
   const canvas = new PixelCanvas(contract.canvasWidth, contract.canvasHeight);
   const wheel = WHEELS[0] as { x: number; y: number };
-  drawWheel(canvas, wheel.x, wheel.y);
+  drawWheel(canvas, wheel.x, wheel.y, wheelFrameTurns(frame));
   return canvas;
 }
 
@@ -476,12 +523,19 @@ export function forgeSedanLights(): PixelCanvas {
 
 /** Everything this generator produces, keyed by path under the vehicle directory. */
 export function forgeSedanSprites(): Map<string, PixelCanvas> {
-  return new Map([
+  const sprites = new Map<string, PixelCanvas>([
     ['sprites/base/body_right.png', forgeSedanBodyRight()],
     ['sprites/base/body_left.png', forgeSedanBodyLeft()],
-    ['sprites/wheels/wheel_01.png', forgeSedanWheel()],
     ['sprites/lights/lights_on.png', forgeSedanLights()],
   ]);
+
+  // `wheel_01` stays the resting frame so the existing slot keeps working; the rotation
+  // set is numbered from it.
+  for (let frame = 0; frame < WHEEL_FRAME_COUNT; frame++) {
+    sprites.set(`sprites/wheels/wheel_0${frame + 1}.png`, forgeSedanWheel(frame));
+  }
+
+  return sprites;
 }
 
 /** Geometry the generator derived, exported so tests can assert against it. */

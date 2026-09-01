@@ -40,7 +40,7 @@ const GAUGE_WIDTH = 24;
  * perfect-shift window in place, so the target is visible at a glance instead of having
  * to be remembered as a number.
  */
-function gauge(
+export function gauge(
   value: number,
   max: number,
   options: { bandFrom?: number; bandTo?: number } = {},
@@ -61,10 +61,10 @@ function gauge(
 }
 
 /** Signed value with an explicit sign, so a flip is visible without reading digits. */
-const signed = (value: number, decimals = 2): string =>
+export const signed = (value: number, decimals = 2): string =>
   `${value >= 0 ? '+' : '-'}${Math.abs(value).toFixed(decimals)}`;
 
-function gearLabel(gear: number): string {
+export function gearLabel(gear: number): string {
   if (gear === NEUTRAL_GEAR) return 'N';
   if (gear === REVERSE_GEAR) return 'R';
   return String(gear);
@@ -169,7 +169,8 @@ function buildLines(sources: VehicleDebugSources): string[] {
 
   lines.push('');
   lines.push('W/S THROTTLE-BRAKE  SHIFT CLUTCH  Q/E GEAR');
-  lines.push('R REVERSE  F START  SPACE HANDBRAKE');
+  lines.push('A/D LANE   ALT+A/D TURN AROUND WHILE MOVING');
+  lines.push('R REVERSE  G START  SPACE HANDBRAKE');
   lines.push('1-6 SURFACE  BACKSPACE RESET');
 
   return lines;

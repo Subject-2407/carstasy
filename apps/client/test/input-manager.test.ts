@@ -184,6 +184,33 @@ describe('analog axes from digital keys', () => {
   });
 });
 
+describe('turnaround modifier', () => {
+  it('reads either Alt key as held, for the default binding', () => {
+    const left = new InputManager({ bindings: [...DEFAULT_BINDINGS], gamepadIndex: null });
+    const leftIo = makeTarget();
+    left.attach(leftIo.target);
+    leftIo.keyDown('AltLeft');
+    expect(left.buildFrame(0, false).turnaroundModifier).toBe(true);
+
+    const right = new InputManager({ bindings: [...DEFAULT_BINDINGS], gamepadIndex: null });
+    const rightIo = makeTarget();
+    right.attach(rightIo.target);
+    rightIo.keyDown('AltRight');
+    expect(right.buildFrame(0, false).turnaroundModifier).toBe(true);
+  });
+
+  it('is false once released, same as any other held action', () => {
+    const input = new InputManager({ bindings: [...DEFAULT_BINDINGS], gamepadIndex: null });
+    const io = makeTarget();
+    input.attach(io.target);
+
+    io.keyDown('AltLeft');
+    expect(input.buildFrame(0, false).turnaroundModifier).toBe(true);
+    io.keyUp('AltLeft');
+    expect(input.buildFrame(1, false).turnaroundModifier).toBe(false);
+  });
+});
+
 describe('focus loss', () => {
   it('releases held keys, so the car does not drive away on its own', () => {
     const input = new InputManager({ bindings: [...DEFAULT_BINDINGS], gamepadIndex: null });
