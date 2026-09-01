@@ -257,6 +257,14 @@ export class StreetView {
    * A barrier across every lane at each end of a road that actually ends here, so a
    * road that simply stops reads as closed rather than as the world running out.
    *
+   * Never at an end an `AreaLink` is anchored to (P2A-T4/T14): that end doesn't stop
+   * anything, it continues into another area, and a concrete barrier sitting across a
+   * through-road would tell the player the opposite of what is true. The chunk
+   * streamer also renders one chunk past a linked edge (`world-scene.ts`) so the
+   * road, pavement and markings themselves keep going up to the point the crossing
+   * actually triggers, rather than a barrier being the only thing standing between
+   * the street and a rendered void.
+   *
    * One image per lane rather than one wide band: a run of segments across the
    * carriageway reads the same way a real lane closure does, and it lines up with the
    * per-lane collision the physics side already stops a car at (`roadBounds` in
@@ -273,7 +281,10 @@ export class StreetView {
     if (road.endM >= bounds.startM && road.endM <= bounds.endM) ends.push(road.endM);
     if (ends.length === 0) return;
 
+    const linkedAtM = new Set(this.definition.area.links.map((link) => link.atM));
+
     for (const xM of ends) {
+      if (linkedAtM.has(xM)) continue;
       for (const lane of road.lanes) {
         const centreY = laneCentreY(road, lane);
         this.image(

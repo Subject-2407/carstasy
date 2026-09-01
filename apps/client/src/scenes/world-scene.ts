@@ -311,13 +311,28 @@ export class WorldScene extends Phaser.Scene {
       },
     });
 
+    /*
+     * One chunk further than the area's own manifest at either end an `AreaLink` is
+     * anchored to (P2A-T4/T14). The link itself resolves elsewhere in the ring, so
+     * nothing real lives past this area's true edge — but the tiled road, pavement
+     * and marking artwork repeats seamlessly regardless of what data backs it, and
+     * that phantom chunk is what keeps the street looking continuous out to the
+     * camera's look-ahead distance instead of a rendered void appearing before the
+     * crossing actually triggers.
+     */
+    const { widthM, links } = this.definition.area;
+    const startsLinked = links.some((link) => link.atM <= 0);
+    const endsLinked = links.some((link) => link.atM >= widthM);
     this.streamer = new ChunkStreamer<ChunkContent>(
       {
         load: (index, bounds) => this.street.load(index, bounds),
         unload: (index, content) => this.street.unload(index, content),
         setVisible: (index, content, visible) => this.street.setVisible(index, content, visible),
       },
-      { firstChunk: 0, lastChunk: this.baked.manifest.chunkCount - 1 },
+      {
+        firstChunk: startsLinked ? -1 : 0,
+        lastChunk: this.baked.manifest.chunkCount - 1 + (endsLinked ? 1 : 0),
+      },
     );
 
     this.interiors = new InteriorLoader({
