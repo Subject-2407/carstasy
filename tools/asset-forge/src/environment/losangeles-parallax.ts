@@ -188,9 +188,9 @@ function forgeSkylineFar(): PixelCanvas {
  * flatter in silhouette, because the thing that makes a city read as Los Angeles is
  * how far the low-rise runs before anything tall happens.
  */
-function forgeSkylineMid(): PixelCanvas {
+export function forgeSkylineMid(seedLabel = 'skyline_mid'): PixelCanvas {
   const canvas = new PixelCanvas(PANEL_PX, SKYLINE_MID_PX);
-  const rng = streamFor('skyline_mid');
+  const rng = streamFor(seedLabel);
   const groundY = SKYLINE_MID_PX;
 
   /*

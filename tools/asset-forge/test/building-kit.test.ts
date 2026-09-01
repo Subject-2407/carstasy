@@ -3,6 +3,8 @@ import { PALETTE_HEX_SET, PIXELS_PER_METER, getRamp, rgbToHex } from '@carstasy/
 import {
   BUILDING_KIT,
   FLOOR_PX,
+  GENERIC_STYLES,
+  LANDMARK_STYLES,
   MODULE_PX,
   ROOF_PX,
   forgeBuildingKit,
@@ -28,15 +30,36 @@ function palette(canvas: PixelCanvas): Set<string> {
 }
 
 describe('the building kit', () => {
-  it('ships five pieces for each of three styles', () => {
-    // A building is composed from these, not drawn: adding a fourth style is five more
-    // pieces, not a new set of buildings.
+  it('ships five pieces for each of seven styles', () => {
+    // A building is composed from these, not drawn: adding a style is five more
+    // pieces, not a new set of buildings. Four generic (generation may pick among
+    // them) plus three landmarks (authored anchors only, never generated).
     expect([...kit.keys()].sort()).toEqual([
       'brick/door_01.png',
       'brick/floor_01.png',
       'brick/floor_02.png',
       'brick/ground_01.png',
       'brick/roof_01.png',
+      'capitol_records/door_01.png',
+      'capitol_records/floor_01.png',
+      'capitol_records/floor_02.png',
+      'capitol_records/ground_01.png',
+      'capitol_records/roof_01.png',
+      'chinese_theatre/door_01.png',
+      'chinese_theatre/floor_01.png',
+      'chinese_theatre/floor_02.png',
+      'chinese_theatre/ground_01.png',
+      'chinese_theatre/roof_01.png',
+      'marquee/door_01.png',
+      'marquee/floor_01.png',
+      'marquee/floor_02.png',
+      'marquee/ground_01.png',
+      'marquee/roof_01.png',
+      'moderne/door_01.png',
+      'moderne/floor_01.png',
+      'moderne/floor_02.png',
+      'moderne/ground_01.png',
+      'moderne/roof_01.png',
       'office/door_01.png',
       'office/floor_01.png',
       'office/floor_02.png',
@@ -48,7 +71,15 @@ describe('the building kit', () => {
       'stucco/ground_01.png',
       'stucco/roof_01.png',
     ]);
-    expect(BUILDING_KIT.styles).toEqual(['stucco', 'brick', 'office']);
+    expect(BUILDING_KIT.styles).toEqual([
+      'stucco',
+      'brick',
+      'office',
+      'moderne',
+      'capitol_records',
+      'chinese_theatre',
+      'marquee',
+    ]);
   });
 
   it('draws only palette colours and renders something in every piece', () => {
@@ -149,12 +180,89 @@ describe('the pieces read as what they are', () => {
     }
   });
 
-  it('makes the three styles visibly different from each other', () => {
+  it('makes the three original styles visibly different from each other', () => {
     // Not a subjective claim: they draw from different ramps, so their colour sets
     // barely overlap.
     const stucco = palette(piece('stucco/floor_01.png'));
     const brick = palette(piece('brick/floor_01.png'));
     const shared = [...stucco].filter((hex) => brick.has(hex));
     expect(shared.length).toBeLessThan(Math.min(stucco.size, brick.size) / 2);
+  });
+});
+
+describe('landmark styles (P2A content pass)', () => {
+  it('splits the kit into generic styles generation may pick and landmarks it may not', () => {
+    // The whole discipline generation invariant 15 depends on: a landmark is an
+    // authored anchor or it does not exist. `GenerationProfile.building.styleWeights`
+    // must only ever reference `GENERIC_STYLES` — see
+    // `packages/game-data/src/generation-profiles.ts`.
+    expect(GENERIC_STYLES).toEqual(['stucco', 'brick', 'office', 'moderne']);
+    expect(LANDMARK_STYLES).toEqual(['capitol_records', 'chinese_theatre', 'marquee']);
+    expect([...GENERIC_STYLES, ...LANDMARK_STYLES].sort()).toEqual([...BUILDING_KIT.styles].sort());
+  });
+
+  it('gives Capitol Records a stack-of-discs roof, not a parapet or a cornice', () => {
+    const roof = piece('capitol_records/roof_01.png');
+    // Narrowing bands, each inset further than the one below — the "stack" read, and
+    // the thing that makes this roof structurally different from every flat-topped one.
+    let previousLeftEdge = -1;
+    for (const y of [roof.height - 2, roof.height - 8, roof.height - 13]) {
+      let left = roof.width;
+      for (let x = 0; x < roof.width; x++) {
+        if (roof.isOpaque(x, y)) {
+          left = x;
+          break;
+        }
+      }
+      expect(left, `row ${y}`).toBeGreaterThan(previousLeftEdge);
+      previousLeftEdge = left;
+    }
+    // The needle spike above the topmost disc.
+    expect(roof.isOpaque(Math.floor(MODULE_PX / 2), 0)).toBe(true);
+  });
+
+  it('gives Chinese Theatre a pagoda roof, wider than it is at the very top', () => {
+    const roof = piece('chinese_theatre/roof_01.png');
+    const widthAt = (y: number): number => {
+      let width = 0;
+      for (let x = 0; x < roof.width; x++) if (roof.isOpaque(x, y)) width++;
+      return width;
+    };
+    // The lower tier's base is the widest row on the whole cap.
+    const baseWidth = widthAt(roof.height - 1);
+    const topWidth = widthAt(0);
+    expect(baseWidth).toBeGreaterThan(topWidth);
+  });
+
+  it('gives Chinese Theatre a round moon-gate door instead of a rectangular one', () => {
+    const door = piece('chinese_theatre/door_01.png');
+    const gateHex = getRamp('wood').colours[2]?.hex; // wood_02, the gate's own fill
+    const centreY = door.height - 12;
+    const gateWidthAt = (y: number): number => {
+      let width = 0;
+      for (let x = 0; x < door.width; x++) {
+        const pixel = door.get(x, y);
+        if (pixel !== null && rgbToHex(pixel) === gateHex) width++;
+      }
+      return width;
+    };
+    // A round opening is at its widest at its own centre and narrows above and below
+    // it; a rectangular door frame, like every other style's, stays a constant width
+    // from top to bottom.
+    const atCentre = gateWidthAt(centreY);
+    const nearTop = gateWidthAt(centreY - 8);
+    expect(atCentre).toBeGreaterThan(0);
+    expect(nearTop).toBeGreaterThan(0);
+    expect(atCentre, `centre ${atCentre} vs near-top ${nearTop}`).toBeGreaterThan(nearTop);
+  });
+
+  it('gives the marquee a canopy with unlit bulb fittings, in the amber ramp', () => {
+    const ground = piece('marquee/ground_01.png');
+    const amber = new Set(getRamp('light_amber').colours.map((colour) => colour.hex));
+    const used = [...palette(ground)].filter((hex) => amber.has(hex));
+    expect(used.length).toBeGreaterThan(0);
+    // Unlit only: the runtime lights the fitting, the bake never does.
+    const lit = new Set(getRamp('light_amber').colours.slice(2).map((colour) => colour.hex));
+    for (const hex of used) expect(lit.has(hex), hex).toBe(false);
   });
 });
