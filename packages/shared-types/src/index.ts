@@ -2,8 +2,8 @@
  * `@carstasy/shared-types` — the cross-cutting vocabulary of the game.
  *
  * Every concept in Carstasy has exactly **one** representation, and it lives here.
- * If a feature needs a Player, a Vehicle, a Region or a RegionState, it extends the
- * canonical type in this package rather than declaring a parallel one
+ * If a feature needs a Player, a Vehicle, a Region, an Area or a LiveRegionState, it
+ * extends the canonical type in this package rather than declaring a parallel one
  *.
  *
  * This package carries no runtime dependencies. Colyseus schema classes mirroring
@@ -17,4 +17,5 @@ export * from './enums.js';
 export * from './input.js';
 export * from './vehicle.js';
 export * from './player.js';
+export * from './area.js';
 export * from './region.js';

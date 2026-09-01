@@ -13,7 +13,7 @@
 
 import Phaser from 'phaser';
 import { NATIVE_HEIGHT, NATIVE_WIDTH, getPaletteColour } from '@carstasy/game-data';
-import { loadBakedRegion } from '../world/region-source.js';
+import { loadBakedArea, loadBakedRegion } from '../world/region-source.js';
 import { WORLD_SCENE_KEY } from './world-scene.js';
 import { createPixelText } from '../ui/pixel-font.js';
 
@@ -51,9 +51,10 @@ export class BootScene extends Phaser.Scene {
     }
 
     void loadBakedRegion(DEFAULT_REGION_ID)
+      .then(async (region) => loadBakedArea(DEFAULT_REGION_ID, region.region.defaultAreaId))
       .then((baked) => {
         status.destroy();
-        this.scene.start(WORLD_SCENE_KEY, { baked });
+        this.scene.start(WORLD_SCENE_KEY, { regionId: DEFAULT_REGION_ID, baked });
       })
       .catch((cause: unknown) => {
         // Failing visibly beats a black screen: the usual cause is that the region has

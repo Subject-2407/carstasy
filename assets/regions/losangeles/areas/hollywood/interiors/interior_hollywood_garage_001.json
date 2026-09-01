@@ -1,13 +1,14 @@
 {
   "acousticZone": "garage",
   "ambientScale": 0.55,
+  "areaId": "hollywood",
   "assetId": "building_brick_ground_01",
-  "buildingId": "building_losangeles_garage_001",
+  "buildingId": "building_hollywood_garage_001",
   "depthM": 5,
   "displayName": "Meridian Garage",
   "doors": [
     {
-      "exitsToSpawnPointId": "spawn_losangeles_garage_exit",
+      "exitsToSpawnPointId": "spawn_hollywood_garage_exit",
       "facing": -1,
       "id": "door_garage_street",
       "standY": 0,
@@ -33,8 +34,7 @@
   ],
   "floorY": 0,
   "heightM": 6,
-  "id": "interior_losangeles_garage_001",
-  "regionId": "losangeles",
+  "id": "interior_hollywood_garage_001",
   "schemaVersion": 1,
   "startM": 0
 }

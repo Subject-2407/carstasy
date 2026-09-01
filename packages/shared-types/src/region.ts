@@ -1,14 +1,14 @@
 /**
  * Region definitions and the single live world state.
  *
- * `RegionState` is the one structure every environmental system reads from
- *. Weather, lighting, surface condition, audio
- * environment and ambience all derive from it. No system may independently guess
- * environmental conditions, and nothing here is ever taken from the *player's* real
- * location — region state is region-specific.
+ * Time, weather and lighting are resolved once per **region** and shared by every area
+ * and instance inside it. No system may
+ * independently guess environmental conditions, and nothing here is ever taken from the
+ * *player's* real location — region state is region-specific.
  */
 
-import type { EventInstanceId, RegionId, RegionInstanceId } from './ids.js';
+import type { AreaId, AreaInstanceId, EventInstanceId, RegionId } from './ids.js';
+import type { AreaWeatherModifiers } from './area.js';
 import type {
   AcousticZone,
   PrecipitationType,
@@ -54,7 +54,10 @@ export interface RegionWeatherConfig {
   transitionSeconds: number;
 }
 
-/** A playable region. Adding one should be data, not engine code. */
+/**
+ * A region. Carries identity and environmental context; it holds no
+ * playable geometry of its own — that belongs to its areas.
+ */
 export interface Region {
   id: RegionId;
   name: string;
@@ -63,10 +66,8 @@ export interface Region {
   timezone: string;
   latitude: number;
   longitude: number;
-  /** World extent in metres along x. */
-  widthM: number;
-  /** Spawn point for players arriving with no saved position. */
-  defaultSpawnM: number;
+  areaIds: readonly AreaId[];
+  defaultAreaId: AreaId;
   audioProfile: RegionAudioProfile;
   lightingProfile: Readonly<Record<TimeState, LightingProfileEntry>>;
   weatherConfig: RegionWeatherConfig;
@@ -154,20 +155,53 @@ export interface AudioEnvironmentState {
 }
 
 /**
- * The single unified world state.
+ * The region-wide slice of live state.
  *
- * Broadcast by the region room; consumed by lighting, weather VFX, the grip model,
- * tyre audio and ambience. One state in, everything downstream agrees.
+ * Resolved once per region and shared by every area inside it — never re-derived per
+ * area. `activeAreas` carries each area's own derived slice (`LiveAreaState`).
  */
-export interface RegionState {
+export interface LiveRegionState {
   regionId: RegionId;
-  instanceId: RegionInstanceId;
-  time: RegionTimeState;
+  localTime: RegionTimeState;
   weather: WeatherState;
   lighting: LightingState;
+  activeAreas: readonly LiveAreaState[];
+}
+
+/**
+ * The per-area slice of live state.
+ *
+ * `effectiveWeather` is the regional `WeatherState` with this area's
+ * `AreaWeatherModifiers` applied — an adjustment, never a second source of truth
+ *. Consumed by lighting, weather VFX, the grip model, tyre audio and
+ * ambience for players standing in this area.
+ */
+export interface LiveAreaState {
+  areaId: AreaId;
+  effectiveWeather: WeatherState;
   surface: SurfaceState;
   audio: AudioEnvironmentState;
   activeEventInstanceIds: readonly EventInstanceId[];
-  /** Number of players currently in this instance. */
+  activeInstances: readonly AreaInstanceId[];
+  /** Number of players currently across all of this area's instances. */
   playerCount: number;
+}
+
+/**
+ * Apply an area's weather modifiers to the regional weather.
+ *
+ * The only place a modifier is allowed to touch weather — every other system reads
+ * `LiveAreaState.effectiveWeather` rather than combining a modifier with the regional
+ * state itself, so there is exactly one derivation to keep correct (the architecture contract
+ * invariant 6).
+ */
+export function effectiveWeather(
+  regional: WeatherState,
+  modifiers: AreaWeatherModifiers,
+): WeatherState {
+  return {
+    ...regional,
+    fogDensity: Math.min(1, Math.max(0, regional.fogDensity + modifiers.fogBias)),
+    windSpeedMs: Math.max(0, regional.windSpeedMs - modifiers.windShelter),
+  };
 }

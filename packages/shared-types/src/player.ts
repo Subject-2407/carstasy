@@ -3,6 +3,7 @@
  */
 
 import type {
+  AreaId,
   AvatarId,
   AccountId,
   ClanId,
@@ -65,8 +66,10 @@ export interface Player {
   cosmetics: readonly CosmeticId[];
   clanId: ClanId | null;
   statistics: PlayerStatistics;
-  /** Region the player was last in, used when resuming a session. */
+  /** Region and area the player was last in, used when resuming a session. */
   lastRegionId: RegionId | null;
+  lastAreaId: AreaId | null;
+  /** Area-local, meaningless without `lastAreaId` alongside it. */
   lastPositionM: number;
 }
 

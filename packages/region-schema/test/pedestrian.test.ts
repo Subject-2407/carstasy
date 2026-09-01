@@ -15,33 +15,33 @@ import {
   pathsAt,
   pathsTouch,
   reachableEntrances,
-  validateRegionDefinition,
+  validateAreaDefinition,
   vehicleTrespass,
 } from '../src/index.js';
-import type { PedestrianPath, RegionDefinition } from '../src/index.js';
-import { validRegion } from './fixture.js';
+import type { AreaDefinition, PedestrianPath } from '../src/index.js';
+import { validArea } from './fixture.js';
 
-const definition = validRegion();
+const definition = validArea();
 const sidewalk = definition.pedestrianPaths[0] as PedestrianPath;
 const crossing = definition.pedestrianPaths[1] as PedestrianPath;
 
 /**
  * The definition with its top-level collections made mutable.
  *
- * The real type keeps them `readonly` so no system can edit a region out from under
+ * The real type keeps them `readonly` so no system can edit an area out from under
  * another; a test that needs to add a pavement says so here rather than casting at
  * every call site.
  */
 type Editable = {
-  -readonly [K in keyof RegionDefinition]: RegionDefinition[K] extends readonly (infer T)[]
+  -readonly [K in keyof AreaDefinition]: AreaDefinition[K] extends readonly (infer T)[]
     ? T[]
-    : RegionDefinition[K];
+    : AreaDefinition[K];
 };
 
-function broken(mutate: (definition: Editable) => void): RegionDefinition {
-  const copy = structuredClone(validRegion()) as Editable;
+function broken(mutate: (definition: Editable) => void): AreaDefinition {
+  const copy = structuredClone(validArea()) as Editable;
   mutate(copy);
-  return copy as RegionDefinition;
+  return copy as AreaDefinition;
 }
 
 describe('walkable surfaces', () => {
@@ -118,7 +118,7 @@ describe('connectivity is declared, not inferred', () => {
     const gapped = broken((region) => {
       region.pedestrianPaths[1]!.widthM = 0.5;
     });
-    const result = validateRegionDefinition(gapped);
+    const result = validateAreaDefinition(gapped);
     expect(result.warnings.map((issue) => issue.code)).toContain('path.connection_not_touching');
     expect(pathsTouch(gapped.pedestrianPaths[0]!, gapped.pedestrianPaths[1]!)).toBe(false);
   });

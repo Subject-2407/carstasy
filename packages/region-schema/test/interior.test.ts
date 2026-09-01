@@ -7,17 +7,17 @@ import {
   floorBand,
   nearestFixture,
   reachableFixtures,
+  validateAreaInteriors,
   validateInterior,
-  validateRegionInteriors,
 } from '../src/index.js';
-import type { InteriorDefinition, RegionDefinition, SpawnPoint } from '../src/index.js';
-import { validRegion } from './fixture.js';
+import type { AreaDefinition, InteriorDefinition, SpawnPoint } from '../src/index.js';
+import { validArea } from './fixture.js';
 
 function garage(overrides: Partial<InteriorDefinition> = {}): InteriorDefinition {
   return {
     schemaVersion: 1,
     id: 'interior_testville_garage',
-    regionId: 'testville',
+    areaId: 'testville_main',
     buildingId: 'building_garage',
     displayName: 'Meridian Garage',
     startM: 0,
@@ -39,7 +39,7 @@ function garage(overrides: Partial<InteriorDefinition> = {}): InteriorDefinition
   };
 }
 
-/** The shop the fixture region's other enterable building opens onto. */
+/** The shop the fixture area's other enterable building opens onto. */
 function shop(): InteriorDefinition {
   return garage({
     id: 'interior_testville_shop',
@@ -55,15 +55,15 @@ function shop(): InteriorDefinition {
 }
 
 /**
- * The region with an interior-exit spawn for each of its doors.
+ * The area with an interior-exit spawn for each of its doors.
  *
- * Both, not just the garage: the fixture region has two enterable buildings, and a
+ * Both, not just the garage: the fixture area has two enterable buildings, and a
  * cross-check that only supplied one interior would fail for the right reason and make
  * the passing case unwritable.
  */
-function regionWithExits(): RegionDefinition {
-  const region = structuredClone(validRegion()) as RegionDefinition & { spawnPoints: SpawnPoint[] };
-  region.spawnPoints.push(
+function areaWithExits(): AreaDefinition {
+  const area = structuredClone(validArea()) as AreaDefinition & { spawnPoints: SpawnPoint[] };
+  area.spawnPoints.push(
     {
       id: 'spawn_garage_exit',
       kind: 'interior_exit',
@@ -81,7 +81,7 @@ function regionWithExits(): RegionDefinition {
       fromInteriorId: 'interior_testville_shop',
     },
   );
-  return region;
+  return area;
 }
 
 describe('interior geometry', () => {
@@ -167,23 +167,23 @@ describe('validateInterior', () => {
   });
 });
 
-describe('validateRegionInteriors', () => {
-  it('passes a region and the interiors it opens onto', () => {
-    expect(validateRegionInteriors(regionWithExits(), [garage(), shop()])).toEqual([]);
+describe('validateAreaInteriors', () => {
+  it('passes an area and the interiors it opens onto', () => {
+    expect(validateAreaInteriors(areaWithExits(), [garage(), shop()])).toEqual([]);
   });
 
   it('rejects a door that opens onto an interior nobody supplied', () => {
     // A player walking through would arrive nowhere.
-    const codes = validateRegionInteriors(regionWithExits(), [garage()]).map((issue) => issue.code);
+    const codes = validateAreaInteriors(areaWithExits(), [garage()]).map((issue) => issue.code);
     expect(codes).toContain('interior.missing');
   });
 
-  it('rejects an interior belonging to another region or another building', () => {
-    const wrong = validateRegionInteriors(regionWithExits(), [
-      garage({ regionId: 'tokyo', buildingId: 'building_imaginary' }),
+  it('rejects an interior belonging to another area or another building', () => {
+    const wrong = validateAreaInteriors(areaWithExits(), [
+      garage({ areaId: 'tokyo_main', buildingId: 'building_imaginary' }),
       shop(),
     ]).map((issue) => issue.code);
-    expect(wrong).toContain('interior.wrong_region');
+    expect(wrong).toContain('interior.wrong_area');
     expect(wrong).toContain('interior.unknown_building');
   });
 
@@ -192,7 +192,7 @@ describe('validateRegionInteriors', () => {
      * A player leaving a shop should not land on an event starting grid. The spawn and
      * the door have to agree about being each other's counterpart, in both directions.
      */
-    const codes = validateRegionInteriors(regionWithExits(), [
+    const codes = validateAreaInteriors(areaWithExits(), [
       garage({
         doors: [{ id: 'd', xM: 2, standY: 0, facing: -1, exitsToSpawnPointId: 'spawn_default' }],
       }),
@@ -202,15 +202,15 @@ describe('validateRegionInteriors', () => {
   });
 
   it('rejects an exit spawn that names a different interior', () => {
-    const region = regionWithExits() as RegionDefinition & { spawnPoints: SpawnPoint[] };
-    region.spawnPoints[3]!.fromInteriorId = 'interior_somewhere_else';
-    const codes = validateRegionInteriors(region, [garage(), shop()]).map((issue) => issue.code);
+    const area = areaWithExits() as AreaDefinition & { spawnPoints: SpawnPoint[] };
+    area.spawnPoints[3]!.fromInteriorId = 'interior_somewhere_else';
+    const codes = validateAreaInteriors(area, [garage(), shop()]).map((issue) => issue.code);
     expect(codes).toContain('interior.exit_mismatch');
   });
 
   it('warns about an interior nothing opens onto', () => {
     // It would be shipped and never reachable.
-    const result = validateRegionInteriors(regionWithExits(), [
+    const result = validateAreaInteriors(areaWithExits(), [
       garage(),
       shop(),
       garage({ id: 'interior_orphan', doors: [] }),

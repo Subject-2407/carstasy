@@ -1,13 +1,14 @@
 {
   "acousticZone": "interior",
   "ambientScale": 0.75,
+  "areaId": "hollywood",
   "assetId": "building_brick_ground_01",
-  "buildingId": "building_losangeles_store_001",
+  "buildingId": "building_hollywood_store_001",
   "depthM": 4,
   "displayName": "Boulevard Store",
   "doors": [
     {
-      "exitsToSpawnPointId": "spawn_losangeles_store_exit",
+      "exitsToSpawnPointId": "spawn_hollywood_store_exit",
       "facing": -1,
       "id": "door_store_street",
       "standY": 0,
@@ -26,8 +27,7 @@
   ],
   "floorY": 0,
   "heightM": 5,
-  "id": "interior_losangeles_store_001",
-  "regionId": "losangeles",
+  "id": "interior_hollywood_store_001",
   "schemaVersion": 1,
   "startM": 0
 }

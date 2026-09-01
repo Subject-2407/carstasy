@@ -1,15 +1,16 @@
 /**
- * A small but *valid* region, and the helper that bends it.
+ * A small but *valid* area (and the region it belongs to), and the helper that bends
+ * them.
  *
- * Every test here works by taking a region that passes and breaking exactly one
- * thing, which is the only way to be sure a rule fires for the reason it claims to:
- * a fixture assembled per-test drifts, and eventually a test passes because of a
- * second fault it was never about.
+ * Every test here works by taking an area that passes and breaking exactly one thing,
+ * which is the only way to be sure a rule fires for the reason it claims to: a fixture
+ * assembled per-test drifts, and eventually a test passes because of a second fault it
+ * was never about.
  */
 
 import { TIME_STATES } from '@carstasy/shared-types';
-import type { LightingProfileEntry, Region, TimeState } from '@carstasy/shared-types';
-import type { RegionDefinition } from '../src/index.js';
+import type { Area, LightingProfileEntry, Region, TimeState } from '@carstasy/shared-types';
+import type { AreaDefinition, RegionDefinition } from '../src/index.js';
 
 const LIGHTING: LightingProfileEntry = {
   ambientColour: '#8899aa',
@@ -26,8 +27,8 @@ const REGION: Region = {
   timezone: 'America/Los_Angeles',
   latitude: 34.05,
   longitude: -118.24,
-  widthM: 512,
-  defaultSpawnM: 64,
+  areaIds: ['testville_main'],
+  defaultAreaId: 'testville_main',
   audioProfile: {
     ambienceByTimeState: Object.fromEntries(
       TIME_STATES.map((state) => [state, `sfx_ambience_testville_${state}`]),
@@ -46,15 +47,27 @@ const REGION: Region = {
   },
 };
 
+const AREA: Area = {
+  id: 'testville_main',
+  regionId: 'testville',
+  displayName: 'Testville Main',
+  widthM: 512,
+  defaultSpawnM: 64,
+  interiorIds: ['interior_testville_garage', 'interior_testville_shop'],
+  links: [],
+  weatherModifiers: { fogBias: 0, windShelter: 0 },
+  generation: { seed: 1, profile: 'testville_default' },
+};
+
 /**
  * Two roads meeting at a junction, a sidewalk, a crossing, three buildings, three
  * spawns and two zones — enough shape for every relational rule to have something
  * real to check against.
  */
-export function validRegion(): RegionDefinition {
+export function validArea(): AreaDefinition {
   return {
     schemaVersion: 1,
-    region: REGION,
+    area: AREA,
     parallaxLayers: [
       { id: 'sky', depth: 0, factor: 0 },
       { id: 'skyline_far', depth: 1, factor: 0.1, assetId: 'bg_testville_skyline', tile: true },
@@ -192,7 +205,12 @@ export function validRegion(): RegionDefinition {
   };
 }
 
-/** The valid region with one part replaced. */
-export function regionWith(patch: Partial<RegionDefinition>): RegionDefinition {
-  return { ...validRegion(), ...patch };
+/** The valid area with one part replaced. */
+export function areaWith(patch: Partial<AreaDefinition>): AreaDefinition {
+  return { ...validArea(), ...patch };
+}
+
+/** The valid area's region, wrapping it, for whole-region validation tests. */
+export function validRegionSource(): RegionDefinition {
+  return { schemaVersion: 1, region: REGION, areas: [validArea()] };
 }

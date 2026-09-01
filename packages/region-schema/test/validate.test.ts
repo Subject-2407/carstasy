@@ -1,30 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { formatRegionIssues, validateRegionDefinition } from '../src/index.js';
-import type { RegionDefinition, RegionIssue } from '../src/index.js';
-import { regionWith, validRegion } from './fixture.js';
+import { formatRegionIssues, validateAreaDefinition, validateRegionSource } from '../src/index.js';
+import type { AreaDefinition, RegionDefinition, RegionIssue } from '../src/index.js';
+import { areaWith, validArea, validRegionSource } from './fixture.js';
 
 /** Validate and return the codes reported, so assertions read as a list of faults. */
-function codes(definition: RegionDefinition): string[] {
-  return validateRegionDefinition(definition).issues.map((issue: RegionIssue) => issue.code);
+function codes(area: AreaDefinition): string[] {
+  return validateAreaDefinition(area).issues.map((issue: RegionIssue) => issue.code);
 }
 
 /** Deep-clone the fixture so a test can reach in and break one field. */
-function broken(mutate: (definition: RegionDefinition) => void): RegionDefinition {
-  const definition = structuredClone(validRegion()) as RegionDefinition;
+function broken(mutate: (definition: AreaDefinition) => void): AreaDefinition {
+  const definition = structuredClone(validArea()) as AreaDefinition;
   mutate(definition);
   return definition;
 }
 
-describe('a well-formed region', () => {
+/** Deep-clone the region source so a test can reach in and break one field. */
+function brokenSource(mutate: (source: RegionDefinition) => void): RegionDefinition {
+  const source = structuredClone(validRegionSource()) as RegionDefinition;
+  mutate(source);
+  return source;
+}
+
+describe('a well-formed area', () => {
   it('passes with no errors and no warnings', () => {
-    const result = validateRegionDefinition(validRegion());
+    const result = validateAreaDefinition(validArea());
     expect(formatRegionIssues(result.issues)).toBe('');
     expect(result.valid).toBe(true);
   });
 
   it('reports every problem in one pass rather than throwing on the first', () => {
-    // An author fixing a region should fix it once, not run the tool eleven times.
-    const result = validateRegionDefinition(
+    // An author fixing an area should fix it once, not run the tool eleven times.
+    const result = validateAreaDefinition(
       broken((definition) => {
         (definition as { schemaVersion: number }).schemaVersion = 2;
         definition.spawnPoints = [];
@@ -254,7 +261,7 @@ describe('buildings', () => {
     expect(result).toContain('building.missing_service');
   });
 
-  it('rejects a building drawn on a layer the region does not have', () => {
+  it('rejects a building drawn on a layer the area does not have', () => {
     const result = codes(
       broken((definition) => {
         definition.buildings[2]!.parallaxLayerId = 'layer_imaginary';
@@ -264,7 +271,7 @@ describe('buildings', () => {
   });
 
   it('warns about a decorative building with an entrance nothing will use', () => {
-    const result = validateRegionDefinition(
+    const result = validateAreaDefinition(
       broken((definition) => {
         definition.buildings[2]!.entrance = { xM: 210, standY: -3 };
       }),
@@ -276,7 +283,7 @@ describe('buildings', () => {
 
 describe('spawn points', () => {
   it('requires somewhere for a player with no saved position to arrive', () => {
-    const result = codes(regionWith({ spawnPoints: [] }));
+    const result = codes(areaWith({ spawnPoints: [] }));
     expect(result).toContain('spawn.no_player_default');
   });
 
@@ -292,7 +299,7 @@ describe('spawn points', () => {
   it('warns when a spawn declares a y that contradicts its lane', () => {
     // Two answers to one question. The lane wins; the point of saying so is that the
     // author knows which one was ignored.
-    const result = validateRegionDefinition(
+    const result = validateAreaDefinition(
       broken((definition) => {
         definition.spawnPoints[2]!.yM = 9;
       }),
@@ -300,13 +307,13 @@ describe('spawn points', () => {
     expect(result.warnings.map((issue) => issue.code)).toContain('spawn.y_contradicts_lane');
   });
 
-  it('rejects a spawn outside the region', () => {
+  it('rejects a spawn outside the area', () => {
     const result = codes(
       broken((definition) => {
         definition.spawnPoints[0]!.xM = 9000;
       }),
     );
-    expect(result).toContain('spawn.outside_region');
+    expect(result).toContain('spawn.outside_area');
   });
 
   it('rejects an interior exit that names no interior', () => {
@@ -357,38 +364,129 @@ describe('zones', () => {
   });
 });
 
-describe('the region itself', () => {
-  it('rejects a default spawn outside the region extent', () => {
+describe('the area itself', () => {
+  it('rejects a default spawn outside the area extent', () => {
     const result = codes(
       broken((definition) => {
-        (definition.region as { defaultSpawnM: number }).defaultSpawnM = 5000;
+        (definition.area as { defaultSpawnM: number }).defaultSpawnM = 5000;
       }),
     );
-    expect(result).toContain('region.spawn_outside');
+    expect(result).toContain('area.spawn_outside');
   });
 
-  it('rejects a region with no timezone, because region time is region-specific', () => {
-    const result = codes(
-      broken((definition) => {
-        (definition.region as { timezone: string }).timezone = '';
-      }),
-    );
-    expect(result).toContain('region.missing_timezone');
-  });
-
-  it('warns about a road that runs off the end of the region', () => {
-    const result = validateRegionDefinition(
+  it('warns about a road that runs off the end of the area', () => {
+    const result = validateAreaDefinition(
       broken((definition) => {
         definition.roads[1]!.endM = 900;
       }),
     );
-    expect(result.warnings.map((issue) => issue.code)).toContain('road.outside_region');
+    expect(result.warnings.map((issue) => issue.code)).toContain('road.outside_area');
+  });
+});
+
+describe('region composition', () => {
+  it('passes a region and the area(s) inside it with no errors', () => {
+    const result = validateRegionSource(validRegionSource());
+    expect(result.valid).toBe(true);
+  });
+
+  it('rejects a region with no areas', () => {
+    const result = validateRegionSource(
+      brokenSource((source) => {
+        (source.region as unknown as { areaIds: string[] }).areaIds = [];
+      }),
+    );
+    expect(result.errors.map((issue) => issue.code)).toContain('region.no_areas');
+  });
+
+  it('rejects a defaultAreaId that is not one of the region\'s areas', () => {
+    const result = validateRegionSource(
+      brokenSource((source) => {
+        (source.region as { defaultAreaId: string }).defaultAreaId = 'nowhere';
+      }),
+    );
+    expect(result.errors.map((issue) => issue.code)).toContain('region.unknown_default_area');
+  });
+
+  it('rejects a region with no timezone, because region time is region-specific', () => {
+    const result = validateRegionSource(
+      brokenSource((source) => {
+        (source.region as { timezone: string }).timezone = '';
+      }),
+    );
+    expect(result.errors.map((issue) => issue.code)).toContain('region.missing_timezone');
+  });
+
+  it('aggregates area-level issues too, with the area id in the path', () => {
+    const result = validateRegionSource(
+      brokenSource((source) => {
+        (source.areas[0] as unknown as { spawnPoints: unknown[] }).spawnPoints = [];
+      }),
+    );
+    expect(result.errors.map((issue) => issue.code)).toContain('spawn.no_player_default');
+    expect(result.errors.some((issue) => issue.path.startsWith('areas[testville_main].'))).toBe(true);
+  });
+});
+
+describe('area links', () => {
+  /** A second area, so a link has somewhere real to point at. */
+  function otherArea(): AreaDefinition {
+    const clone = structuredClone(validArea()) as AreaDefinition;
+    (clone.area as { id: string }).id = 'testville_other';
+    return clone;
+  }
+
+  function sourceWithLink(patch: Partial<RegionDefinition['areas'][number]['area']['links'][number]>): RegionDefinition {
+    const source = validRegionSource() as RegionDefinition;
+    const main = structuredClone(source.areas[0]!) as AreaDefinition;
+    (main.area as unknown as { links: unknown[] }).links = [
+      { toAreaId: 'testville_other', kind: 'boulevard', atM: 500, arrivalM: 10, ...patch },
+    ];
+    (source.region as unknown as { areaIds: string[] }).areaIds = ['testville_main', 'testville_other'];
+    return { ...source, areas: [main, otherArea()] };
+  }
+
+  it('passes a link that resolves to a real area within both extents', () => {
+    const result = validateRegionSource(sourceWithLink({}));
+    expect(result.valid).toBe(true);
+  });
+
+  it('rejects a link to an area that is not in the region', () => {
+    const result = validateRegionSource(sourceWithLink({ toAreaId: 'nowhere' }));
+    expect(result.errors.map((issue) => issue.code)).toContain('link.unknown_target');
+  });
+
+  it('rejects a link an area declares to itself', () => {
+    const result = validateRegionSource(sourceWithLink({ toAreaId: 'testville_main' }));
+    expect(result.errors.map((issue) => issue.code)).toContain('link.self_link');
+  });
+
+  it('rejects an anchor outside the declaring area\'s own extent', () => {
+    const result = validateRegionSource(sourceWithLink({ atM: 9000 }));
+    expect(result.errors.map((issue) => issue.code)).toContain('link.at_outside_area');
+  });
+
+  it('rejects an arrival point outside the target area\'s extent', () => {
+    const result = validateRegionSource(sourceWithLink({ arrivalM: 9000 }));
+    expect(result.errors.map((issue) => issue.code)).toContain('link.arrival_outside_target');
+  });
+
+  it('rejects two links anchored at the same point', () => {
+    const source = validRegionSource() as RegionDefinition;
+    const main = structuredClone(source.areas[0]!) as AreaDefinition;
+    (main.area as unknown as { links: unknown[] }).links = [
+      { toAreaId: 'testville_other', kind: 'boulevard', atM: 500, arrivalM: 10 },
+      { toAreaId: 'testville_other', kind: 'freeway', atM: 500, arrivalM: 20 },
+    ];
+    (source.region as unknown as { areaIds: string[] }).areaIds = ['testville_main', 'testville_other'];
+    const result = validateRegionSource({ ...source, areas: [main, otherArea()] });
+    expect(result.errors.map((issue) => issue.code)).toContain('link.overlapping_anchor');
   });
 });
 
 describe('issue formatting', () => {
   it('renders severity, path, message, code and any hint', () => {
-    const result = validateRegionDefinition(regionWith({ spawnPoints: [] }));
+    const result = validateAreaDefinition(areaWith({ spawnPoints: [] }));
     const text = formatRegionIssues(result.errors);
     expect(text).toContain('ERROR');
     expect(text).toContain('spawnPoints');

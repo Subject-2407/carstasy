@@ -6,7 +6,7 @@ function room(id: string, overrides: Partial<InteriorDefinition> = {}): Interior
   return {
     schemaVersion: 1,
     id,
-    regionId: 'testville',
+    areaId: 'testville_main',
     buildingId: 'building_garage',
     displayName: id,
     startM: 0,

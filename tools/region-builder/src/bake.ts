@@ -1,25 +1,28 @@
 /**
- * Baking a region into its runtime package (P2-T13).
+ * Baking a region into its runtime packages (P2-T13, P2A-T9).
  *
- * The source of a region is a `RegionDefinition` written by hand or emitted by the
- * geographic importer. What the client and server load is a *baked* package: the same
- * definition, validated, with a chunk index precomputed and an asset manifest attached,
- * serialized deterministically.
+ * The source of a region is a `Region` identity plus one `AreaDefinition` per area,
+ * written by hand or emitted by the geographic importer. What the client and server
+ * load is *baked* packages: the same data, validated, with a chunk index precomputed
+ * per area and an asset manifest attached, serialized deterministically. A region bakes
+ * to one small `BakedRegion` (identity, so a client learns `defaultAreaId` before
+ * fetching anything else) plus one `BakedArea` per area — the thing that is actually
+ * streamed, since a player only ever needs the area they are standing in.
  *
  * Three things baking buys, and each is a thing that would otherwise be paid for at
  * runtime, per client, forever:
  *
- * - **Validation happens once, here.** A region that reaches a player is a region that
+ * - **Validation happens once, here.** An area that reaches a player is an area that
  *   passed, so nothing downstream has to handle a lane linked to a lane that is not
  *   there. That is what lets `region-schema`'s queries be as blunt as they are.
  * - **The chunk index is precomputed.** The streamer asks "what is in chunk seven"
  *   sixty times a second across every client; scanning every road and building to
  *   answer it is work that has the same answer every time.
- * - **The manifest lists every asset the region needs**, so a loader can fetch them
+ * - **The manifest lists every asset an area needs**, so a loader can fetch them
  *   before the player arrives rather than discovering a missing sprite mid-street.
  *
  * The output carries **no timestamp and no build id**. That is not an oversight: a
- * baked region that changes every time it is built is a file that shows up in every
+ * baked package that changes every time it is built is a file that shows up in every
  * commit, and with regions in Git LFS that grows the store for nothing. Two builds of
  * the same source produce identical bytes.
  */
@@ -29,52 +32,77 @@ import {
   chunkContents,
   chunkRange,
   formatRegionIssues,
+  validateAreaDefinition,
+  validateAreaInteriors,
   validateInterior,
-  validateRegionDefinition,
-  validateRegionInteriors,
+  validateRegionSource,
 } from '@carstasy/region-schema';
 import type {
+  AreaDefinition,
+  BakedArea,
   BakedChunk,
   BakedRegion,
   InteriorDefinition,
   RegionDefinition,
   RegionIssue,
 } from '@carstasy/region-schema';
+import type { Region } from '@carstasy/shared-types';
 
-export interface BakeResult {
-  region: BakedRegion | null;
+export interface AreaBakeResult {
+  area: BakedArea | null;
   interiors: readonly InteriorDefinition[];
   issues: readonly RegionIssue[];
   ok: boolean;
 }
 
-/** Collect every asset id the definition mentions. */
-function collectAssetIds(
-  definition: RegionDefinition,
+/** One area, paired with the interiors its buildings open onto. */
+export interface AreaSource {
+  definition: AreaDefinition;
+  interiors: readonly InteriorDefinition[];
+}
+
+/** A region identity plus every area inside it, ready to bake. */
+export interface RegionSource {
+  region: Region;
+  areas: readonly AreaSource[];
+}
+
+export interface RegionBakeResult {
+  region: BakedRegion | null;
+  areas: ReadonlyMap<string, AreaBakeResult>;
+  issues: readonly RegionIssue[];
+  ok: boolean;
+}
+
+/** Collect every asset id one area references. */
+function collectAreaAssetIds(
+  definition: AreaDefinition,
   interiors: readonly InteriorDefinition[],
 ): readonly string[] {
   const ids = new Set<string>();
-
   for (const layer of definition.parallaxLayers) {
     if (layer.assetId !== undefined) ids.add(layer.assetId);
   }
   for (const building of definition.buildings) ids.add(building.assetId);
   for (const interior of interiors) ids.add(interior.assetId);
-  for (const ambience of Object.values(definition.region.audioProfile.ambienceByTimeState)) {
-    ids.add(ambience);
-  }
-  for (const track of definition.region.audioProfile.musicTrackIds) ids.add(track);
+  return [...ids].sort();
+}
 
+/** Collect every asset id the region itself references (region-level audio). */
+function collectRegionAssetIds(region: Region): readonly string[] {
+  const ids = new Set<string>();
+  for (const ambience of Object.values(region.audioProfile.ambienceByTimeState)) ids.add(ambience);
+  for (const track of region.audioProfile.musicTrackIds) ids.add(track);
   return [...ids].sort();
 }
 
 /** Precompute what is in each chunk. */
-function bakeChunks(definition: RegionDefinition): readonly BakedChunk[] {
-  const { first, last } = chunkRange(definition);
+function bakeChunks(area: AreaDefinition): readonly BakedChunk[] {
+  const { first, last } = chunkRange(area);
   const chunks: BakedChunk[] = [];
 
   for (let index = first; index <= last; index++) {
-    const contents = chunkContents(definition, index);
+    const contents = chunkContents(area, index);
     chunks.push({
       index,
       startM: contents.startM,
@@ -90,47 +118,121 @@ function bakeChunks(definition: RegionDefinition): readonly BakedChunk[] {
   return chunks;
 }
 
-/**
- * Validate and bake.
- *
- * Returns every issue found rather than throwing on the first, so an author fixes a
- * region once. `ok` is false when anything is an error; warnings are reported and do
- * not stop the build, because a road that runs a metre past the region boundary is
- * worth knowing about and not worth blocking on.
- */
-export function bakeRegion(
-  definition: RegionDefinition,
-  interiors: readonly InteriorDefinition[] = [],
-): BakeResult {
-  const issues: RegionIssue[] = [...validateRegionDefinition(definition).issues];
-
+/** Issues an area's own data and its interiors raise, ignoring anything region-wide. */
+function areaOwnIssues(
+  definition: AreaDefinition,
+  interiors: readonly InteriorDefinition[],
+): readonly RegionIssue[] {
+  const issues: RegionIssue[] = [...validateAreaDefinition(definition).issues];
   for (const [index, interior] of interiors.entries()) {
     for (const issue of validateInterior(interior)) {
       issues.push({ ...issue, path: `interiors[${index}].${issue.path}` });
     }
   }
-  issues.push(...validateRegionInteriors(definition, interiors));
+  issues.push(...validateAreaInteriors(definition, interiors));
+  return issues;
+}
 
+/** Chunk and manifest an area that is already known to be valid. Never validates. */
+function packageArea(definition: AreaDefinition, interiors: readonly InteriorDefinition[]): BakedArea {
+  const chunks = bakeChunks(definition);
+  return {
+    schemaVersion: 1,
+    chunkWidthM: CHUNK_WIDTH_M,
+    definition,
+    chunks,
+    manifest: {
+      assetIds: collectAreaAssetIds(definition, interiors),
+      interiorIds: interiors.map((interior) => interior.id).sort(),
+      chunkCount: chunks.length,
+    },
+  };
+}
+
+/**
+ * Validate and bake one area on its own terms.
+ *
+ * Area-link resolution (an area's links pointing at real areas) is a region-wide
+ * concern and lives in `validateRegionSource`/`bakeRegion`, not here — an area is still
+ * fully bakeable without the rest of its region loaded.
+ */
+export function bakeArea(
+  definition: AreaDefinition,
+  interiors: readonly InteriorDefinition[] = [],
+): AreaBakeResult {
+  const issues = areaOwnIssues(definition, interiors);
   const errors = issues.filter((issue) => issue.severity === 'error');
   if (errors.length > 0) {
-    return { region: null, interiors, issues, ok: false };
+    return { area: null, interiors, issues, ok: false };
+  }
+  return { area: packageArea(definition, interiors), interiors, issues, ok: true };
+}
+
+/**
+ * Validate and bake a whole region: its own identity, every area inside it, and the
+ * links between them.
+ *
+ * Returns every issue found rather than throwing on the first, so an author fixes a
+ * region once. `ok` is false when anything anywhere is an error; warnings are reported
+ * and do not stop the build.
+ */
+export function bakeRegion(source: RegionSource): RegionBakeResult {
+  const definition: RegionDefinition = {
+    schemaVersion: 1,
+    region: source.region,
+    areas: source.areas.map((area) => area.definition),
+  };
+  // Region identity plus every area's own structural issues (lane/path/building/spawn/
+  // zone rules) and area-link resolution, all already prefixed `areas[id].` for the
+  // per-area ones.
+  const issues: RegionIssue[] = [...validateRegionSource(definition).issues];
+
+  // Interior cross-checks: `validateRegionSource` never sees interiors (they load
+  // separately from everything else), so that pass runs once here per area.
+  const areaInteriorIssues = new Map<string, readonly RegionIssue[]>();
+  for (const area of source.areas) {
+    const own: RegionIssue[] = [];
+    for (const [index, interior] of area.interiors.entries()) {
+      for (const issue of validateInterior(interior)) {
+        own.push({ ...issue, path: `interiors[${index}].${issue.path}` });
+      }
+    }
+    own.push(...validateAreaInteriors(area.definition, area.interiors));
+    areaInteriorIssues.set(area.definition.area.id, own);
+    for (const issue of own) issues.push({ ...issue, path: `areas[${area.definition.area.id}].${issue.path}` });
   }
 
-  const chunks = bakeChunks(definition);
+  const ok = issues.every((issue) => issue.severity !== 'error');
+  const areas = new Map<string, AreaBakeResult>();
+  for (const area of source.areas) {
+    // Recomputes the area's own structural issues (validateRegionSource already found
+    // them too, for the region-wide report) and reuses the interior issues computed
+    // above, so each area's own AreaBakeResult is self-contained and matches what
+    // bakeArea would report for this area in isolation.
+    const own = [...validateAreaDefinition(area.definition).issues, ...(areaInteriorIssues.get(area.definition.area.id) ?? [])];
+    const areaOk = own.every((issue) => issue.severity !== 'error');
+    areas.set(area.definition.area.id, {
+      area: areaOk ? packageArea(area.definition, area.interiors) : null,
+      interiors: area.interiors,
+      issues: own,
+      ok: areaOk,
+    });
+  }
+
+  if (!ok) {
+    return { region: null, areas, issues, ok: false };
+  }
 
   return {
     region: {
       schemaVersion: 1,
-      chunkWidthM: CHUNK_WIDTH_M,
-      definition,
-      chunks,
+      region: source.region,
       manifest: {
-        assetIds: collectAssetIds(definition, interiors),
-        interiorIds: interiors.map((interior) => interior.id).sort(),
-        chunkCount: chunks.length,
+        assetIds: collectRegionAssetIds(source.region),
+        areaIds: source.region.areaIds,
       },
     },
-    interiors,
+    areas,
     issues,
     ok: true,
   };
@@ -141,7 +243,7 @@ export function bakeRegion(
  *
  * Sorted because `JSON.stringify` follows insertion order, and insertion order is a
  * property of the code that built the object rather than of the data — so reordering
- * two fields in a source file would otherwise rewrite the whole baked region. This is
+ * two fields in a source file would otherwise rewrite the whole baked package. This is
  * what makes two builds of the same source produce identical bytes.
  */
 export function serializeBaked(value: unknown): string {
@@ -156,8 +258,8 @@ export function serializeBaked(value: unknown): string {
   return `${JSON.stringify(sortKeys(value), null, 2)}\n`;
 }
 
-/** Human-readable report of a bake, for the CLI. */
-export function formatBakeReport(result: BakeResult): string {
+/** Human-readable report of a region bake, for the CLI. */
+export function formatBakeReport(result: RegionBakeResult): string {
   if (result.issues.length === 0) return '';
   return formatRegionIssues(result.issues);
 }
