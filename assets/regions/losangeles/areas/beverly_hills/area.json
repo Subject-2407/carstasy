@@ -1,0 +1,999 @@
+{
+  "chunkWidthM": 128,
+  "chunks": [
+    {
+      "buildingIds": [
+        "building_beverly_hills_generated_1",
+        "building_beverly_hills_generated_2",
+        "building_beverly_hills_generated_3",
+        "building_beverly_hills_generated_4",
+        "building_beverly_hills_generated_5"
+      ],
+      "endM": 128,
+      "index": 0,
+      "pedestrianPathIds": [
+        "path_beverly_hills_far",
+        "path_beverly_hills_near"
+      ],
+      "propIds": [
+        "prop_beverly_hills_streetlight_1",
+        "prop_beverly_hills_streetlight_2",
+        "prop_beverly_hills_streetlight_3",
+        "prop_beverly_hills_vegetation_20",
+        "prop_beverly_hills_vegetation_21",
+        "prop_beverly_hills_vegetation_22"
+      ],
+      "roadIds": [
+        "road_beverly_hills_main"
+      ],
+      "spawnPointIds": [
+        "spawn_beverly_hills_default",
+        "spawn_beverly_hills_arrival"
+      ],
+      "startM": 0,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_beverly_hills_boutique_001",
+        "building_beverly_hills_generated_5",
+        "building_beverly_hills_generated_6",
+        "building_beverly_hills_generated_7",
+        "building_beverly_hills_generated_8"
+      ],
+      "endM": 256,
+      "index": 1,
+      "pedestrianPathIds": [
+        "path_beverly_hills_far",
+        "path_beverly_hills_near"
+      ],
+      "propIds": [
+        "prop_beverly_hills_streetlight_4",
+        "prop_beverly_hills_streetlight_5",
+        "prop_beverly_hills_streetlight_6",
+        "prop_beverly_hills_vegetation_23",
+        "prop_beverly_hills_vegetation_24",
+        "prop_beverly_hills_vegetation_25"
+      ],
+      "roadIds": [
+        "road_beverly_hills_main"
+      ],
+      "spawnPointIds": [
+        "spawn_beverly_hills_park_01",
+        "spawn_beverly_hills_boutique_exit"
+      ],
+      "startM": 128,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_beverly_hills_generated_8",
+        "building_beverly_hills_generated_9",
+        "building_beverly_hills_generated_10",
+        "building_beverly_hills_generated_11",
+        "building_beverly_hills_generated_12"
+      ],
+      "endM": 384,
+      "index": 2,
+      "pedestrianPathIds": [
+        "path_beverly_hills_far",
+        "path_beverly_hills_near",
+        "path_beverly_hills_crossing_1"
+      ],
+      "propIds": [
+        "prop_beverly_hills_streetlight_7",
+        "prop_beverly_hills_streetlight_8",
+        "prop_beverly_hills_streetlight_9",
+        "prop_beverly_hills_streetlight_10",
+        "prop_beverly_hills_vegetation_26",
+        "prop_beverly_hills_vegetation_27",
+        "prop_beverly_hills_vegetation_28"
+      ],
+      "roadIds": [
+        "road_beverly_hills_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 256,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_beverly_hills_wilshire_001",
+        "building_beverly_hills_generated_13",
+        "building_beverly_hills_generated_14",
+        "building_beverly_hills_generated_15"
+      ],
+      "endM": 512,
+      "index": 3,
+      "pedestrianPathIds": [
+        "path_beverly_hills_far",
+        "path_beverly_hills_near"
+      ],
+      "propIds": [
+        "prop_beverly_hills_streetlight_11",
+        "prop_beverly_hills_streetlight_12",
+        "prop_beverly_hills_streetlight_13",
+        "prop_beverly_hills_vegetation_29",
+        "prop_beverly_hills_vegetation_30",
+        "prop_beverly_hills_vegetation_31"
+      ],
+      "roadIds": [
+        "road_beverly_hills_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 384,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_beverly_hills_wilshire_001",
+        "building_beverly_hills_generated_16",
+        "building_beverly_hills_generated_17",
+        "building_beverly_hills_generated_18",
+        "building_beverly_hills_generated_19",
+        "building_beverly_hills_generated_20"
+      ],
+      "endM": 640,
+      "index": 4,
+      "pedestrianPathIds": [
+        "path_beverly_hills_far",
+        "path_beverly_hills_near"
+      ],
+      "propIds": [
+        "prop_beverly_hills_streetlight_14",
+        "prop_beverly_hills_streetlight_15",
+        "prop_beverly_hills_streetlight_16",
+        "prop_beverly_hills_vegetation_32",
+        "prop_beverly_hills_vegetation_33",
+        "prop_beverly_hills_vegetation_34"
+      ],
+      "roadIds": [
+        "road_beverly_hills_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 512,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_beverly_hills_generated_20",
+        "building_beverly_hills_generated_21",
+        "building_beverly_hills_generated_22",
+        "building_beverly_hills_generated_23",
+        "building_beverly_hills_generated_24"
+      ],
+      "endM": 768,
+      "index": 5,
+      "pedestrianPathIds": [
+        "path_beverly_hills_far",
+        "path_beverly_hills_near"
+      ],
+      "propIds": [
+        "prop_beverly_hills_streetlight_17",
+        "prop_beverly_hills_streetlight_18",
+        "prop_beverly_hills_streetlight_19",
+        "prop_beverly_hills_vegetation_35",
+        "prop_beverly_hills_vegetation_36",
+        "prop_beverly_hills_vegetation_37",
+        "prop_beverly_hills_vegetation_38"
+      ],
+      "roadIds": [
+        "road_beverly_hills_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 640,
+      "zoneIds": []
+    }
+  ],
+  "definition": {
+    "area": {
+      "defaultSpawnM": 60,
+      "displayName": "Beverly Hills",
+      "generation": {
+        "profile": "losangeles_luxury",
+        "seed": 20260303
+      },
+      "id": "beverly_hills",
+      "interiorIds": [
+        "interior_beverly_hills_boutique_001"
+      ],
+      "links": [
+        {
+          "arrivalM": 620,
+          "atM": 0,
+          "kind": "boulevard",
+          "toAreaId": "sunset_strip"
+        },
+        {
+          "arrivalM": 20,
+          "atM": 768,
+          "kind": "boulevard",
+          "toAreaId": "santa_monica"
+        }
+      ],
+      "regionId": "losangeles",
+      "weatherModifiers": {
+        "fogBias": 0,
+        "windShelter": 0
+      },
+      "widthM": 768
+    },
+    "buildings": [
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 22,
+        "id": "building_beverly_hills_wilshire_001",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 36,
+        "xM": 480
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "entrance": {
+          "interiorId": "interior_beverly_hills_boutique_001",
+          "promptRadiusM": 2,
+          "standY": -1.625,
+          "xM": 160
+        },
+        "groundY": -2.375,
+        "heightM": 7,
+        "id": "building_beverly_hills_boutique_001",
+        "kind": "special",
+        "parallaxLayerId": "gameplay",
+        "service": "shop",
+        "widthM": 20,
+        "xM": 150
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 5.1615808005444705,
+        "id": "building_beverly_hills_generated_1",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 14.249868497252464,
+        "xM": 9.865057619288564
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 8.942153451498598,
+        "id": "building_beverly_hills_generated_2",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 14.387586988508701,
+        "xM": 36.068573819473386
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 4.72962005622685,
+        "id": "building_beverly_hills_generated_3",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 23.257559202611446,
+        "xM": 54.91763667576015
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 9.255560237448663,
+        "id": "building_beverly_hills_generated_4",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 19.08172480389476,
+        "xM": 83.75342166051269
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 5.053977010771632,
+        "id": "building_beverly_hills_generated_5",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 29.03465374186635,
+        "xM": 113.46243092045188
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 7.460427111014724,
+        "id": "building_beverly_hills_generated_6",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 27.93682388588786,
+        "xM": 175.59407931938767
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 9.452437015250325,
+        "id": "building_beverly_hills_generated_7",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 22.126556612551212,
+        "xM": 213.18961794674397
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 9.431321509182453,
+        "id": "building_beverly_hills_generated_8",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 18.848313055932522,
+        "xM": 247.19558087736368
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 5.417151697445661,
+        "id": "building_beverly_hills_generated_9",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 28.206717375665903,
+        "xM": 271.9034702312201
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 7.234379144851118,
+        "id": "building_beverly_hills_generated_10",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 23.788692880421877,
+        "xM": 304.4521344099194
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 8.011989178601652,
+        "id": "building_beverly_hills_generated_11",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 20.418711349368095,
+        "xM": 332.5417777597904
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 6.488991507794708,
+        "id": "building_beverly_hills_generated_12",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 19.4691913574934,
+        "xM": 362.26045745797455
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 6.6397897829301655,
+        "id": "building_beverly_hills_generated_13",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 19.054571259766817,
+        "xM": 386.02479876950383
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 9.058785966131836,
+        "id": "building_beverly_hills_generated_14",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 19.7438504062593,
+        "xM": 416.8182998523116
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 5.475618809461594,
+        "id": "building_beverly_hills_generated_15",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 20.490338623523712,
+        "xM": 440.8802960347384
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 9.746410460676998,
+        "id": "building_beverly_hills_generated_16",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 28.224023193120956,
+        "xM": 523.5148132555187
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 6.878533689305186,
+        "id": "building_beverly_hills_generated_17",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 14.011944584548473,
+        "xM": 558.2116010207683
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 6.666047906503081,
+        "id": "building_beverly_hills_generated_18",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 25.34009012579918,
+        "xM": 577.80567525886
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 6.289429637603462,
+        "id": "building_beverly_hills_generated_19",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 21.52931321412325,
+        "xM": 609.3067418467253
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 8.903885090257972,
+        "id": "building_beverly_hills_generated_20",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 24.590314116328955,
+        "xM": 635.3741558752954
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 8.156508838292211,
+        "id": "building_beverly_hills_generated_21",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 16.3802656121552,
+        "xM": 663.969823922962
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 9.84689444117248,
+        "id": "building_beverly_hills_generated_22",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 20.365481231361628,
+        "xM": 691.8438911214471
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 7.879659661557525,
+        "id": "building_beverly_hills_generated_23",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 27.162454791367054,
+        "xM": 720.2088081911206
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 8.235453476198018,
+        "id": "building_beverly_hills_generated_24",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 15.50010846555233,
+        "xM": 751.4280577711761
+      }
+    ],
+    "nodes": [],
+    "parallaxLayers": [
+      {
+        "depth": 0,
+        "factor": 0,
+        "id": "sky"
+      },
+      {
+        "assetId": "env_losangeles_hillside_01",
+        "depth": 1,
+        "factor": 0.1,
+        "id": "skyline_far",
+        "tile": true,
+        "yOffsetPx": 18
+      },
+      {
+        "assetId": "env_losangeles_hedge_01",
+        "depth": 2,
+        "factor": 0.3,
+        "id": "buildings_mid",
+        "tile": true,
+        "yOffsetPx": 114
+      },
+      {
+        "depth": 3,
+        "factor": 0.7,
+        "id": "buildings_main"
+      },
+      {
+        "depth": 4,
+        "factor": 1,
+        "id": "gameplay"
+      },
+      {
+        "depth": 5,
+        "factor": 1.15,
+        "id": "foreground"
+      }
+    ],
+    "pedestrianPaths": [
+      {
+        "centreY": -1.625,
+        "connectsToPathIds": [
+          "path_beverly_hills_crossing_1"
+        ],
+        "endM": 768,
+        "id": "path_beverly_hills_far",
+        "kind": "sidewalk",
+        "servesBuildingIds": [
+          "building_beverly_hills_boutique_001"
+        ],
+        "startM": 0,
+        "widthM": 1.5
+      },
+      {
+        "centreY": 5.375,
+        "connectsToPathIds": [
+          "path_beverly_hills_crossing_1"
+        ],
+        "endM": 768,
+        "id": "path_beverly_hills_near",
+        "kind": "sidewalk",
+        "startM": 0,
+        "widthM": 1.5
+      },
+      {
+        "centreY": 1.875,
+        "connectsToPathIds": [
+          "path_beverly_hills_far",
+          "path_beverly_hills_near"
+        ],
+        "crossesLaneIds": [
+          "road_beverly_hills_main_0",
+          "road_beverly_hills_main_1",
+          "road_beverly_hills_main_2",
+          "road_beverly_hills_main_3"
+        ],
+        "endM": 322,
+        "id": "path_beverly_hills_crossing_1",
+        "kind": "crossing",
+        "startM": 318,
+        "widthM": 8.5
+      }
+    ],
+    "props": [
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_1",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 20,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_2",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 60,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_3",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 100,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_4",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 140,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_5",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 180,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_6",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 220,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_7",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 260,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_8",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 300,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_9",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 340,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_10",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 380,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_11",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 420,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_12",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 460,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_13",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 500,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_14",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 540,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_15",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 580,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_16",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 620,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_17",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 660,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_18",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 700,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_beverly_hills_streetlight_19",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 740,
+        "yM": -1.25
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_beverly_hills_vegetation_20",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 40,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_beverly_hills_vegetation_21",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 80,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_beverly_hills_vegetation_22",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 120,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_beverly_hills_vegetation_23",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 160,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_beverly_hills_vegetation_24",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 200,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_beverly_hills_vegetation_25",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 240,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_beverly_hills_vegetation_26",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 280,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_beverly_hills_vegetation_27",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 320,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_beverly_hills_vegetation_28",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 360,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_beverly_hills_vegetation_29",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 400,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_beverly_hills_vegetation_30",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 440,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_beverly_hills_vegetation_31",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 480,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_beverly_hills_vegetation_32",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 520,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_beverly_hills_vegetation_33",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 560,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_beverly_hills_vegetation_34",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 600,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_beverly_hills_vegetation_35",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 640,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_beverly_hills_vegetation_36",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 680,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_beverly_hills_vegetation_37",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 720,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_beverly_hills_vegetation_38",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 760,
+        "yM": 5
+      }
+    ],
+    "roads": [
+      {
+        "baselineY": 0,
+        "endM": 768,
+        "id": "road_beverly_hills_main",
+        "kind": "boulevard",
+        "lanes": [
+          {
+            "direction": -1,
+            "id": "road_beverly_hills_main_0",
+            "index": 0,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_beverly_hills_main_1"
+              }
+            ]
+          },
+          {
+            "direction": -1,
+            "id": "road_beverly_hills_main_1",
+            "index": 1,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_beverly_hills_main_0"
+              },
+              {
+                "kind": "adjacent",
+                "minHandling": 20,
+                "to": "road_beverly_hills_main_2"
+              }
+            ]
+          },
+          {
+            "direction": 1,
+            "id": "road_beverly_hills_main_2",
+            "index": 2,
+            "links": [
+              {
+                "kind": "adjacent",
+                "minHandling": 20,
+                "to": "road_beverly_hills_main_1"
+              },
+              {
+                "kind": "adjacent",
+                "to": "road_beverly_hills_main_3"
+              }
+            ]
+          },
+          {
+            "direction": 1,
+            "id": "road_beverly_hills_main_3",
+            "index": 3,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_beverly_hills_main_2"
+              }
+            ]
+          }
+        ],
+        "name": "Santa Monica Boulevard",
+        "speedLimitKph": 40,
+        "startM": 0,
+        "surface": "asphalt"
+      }
+    ],
+    "schemaVersion": 1,
+    "spawnPoints": [
+      {
+        "facing": 1,
+        "id": "spawn_beverly_hills_default",
+        "kind": "player_default",
+        "xM": 60,
+        "yM": -1.625
+      },
+      {
+        "facing": 1,
+        "id": "spawn_beverly_hills_arrival",
+        "kind": "travel_arrival",
+        "xM": 66,
+        "yM": -1.625
+      },
+      {
+        "facing": 1,
+        "id": "spawn_beverly_hills_park_01",
+        "kind": "vehicle_parking",
+        "laneId": "road_beverly_hills_main_3",
+        "xM": 130
+      },
+      {
+        "facing": 1,
+        "fromInteriorId": "interior_beverly_hills_boutique_001",
+        "id": "spawn_beverly_hills_boutique_exit",
+        "kind": "interior_exit",
+        "xM": 160,
+        "yM": -1.625
+      }
+    ],
+    "zones": []
+  },
+  "manifest": {
+    "assetIds": [
+      "building_brick_ground_01",
+      "building_office_ground_01",
+      "building_stucco_ground_01",
+      "env_losangeles_hedge_01",
+      "env_losangeles_hillside_01",
+      "env_losangeles_palm_01",
+      "env_losangeles_palm_02",
+      "road_light_street_01"
+    ],
+    "chunkCount": 6,
+    "interiorIds": [
+      "interior_beverly_hills_boutique_001"
+    ]
+  },
+  "schemaVersion": 1
+}

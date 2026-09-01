@@ -1,0 +1,1234 @@
+{
+  "chunkWidthM": 128,
+  "chunks": [
+    {
+      "buildingIds": [
+        "building_sunset_strip_whisky_001",
+        "building_sunset_strip_generated_1",
+        "building_sunset_strip_generated_2",
+        "building_sunset_strip_generated_3",
+        "building_sunset_strip_generated_4",
+        "building_sunset_strip_generated_5",
+        "building_sunset_strip_generated_6",
+        "building_sunset_strip_generated_7",
+        "building_sunset_strip_generated_8"
+      ],
+      "endM": 128,
+      "index": 0,
+      "pedestrianPathIds": [
+        "path_sunset_strip_far",
+        "path_sunset_strip_near"
+      ],
+      "propIds": [
+        "prop_sunset_strip_streetlight_1",
+        "prop_sunset_strip_streetlight_2",
+        "prop_sunset_strip_streetlight_3",
+        "prop_sunset_strip_streetlight_4",
+        "prop_sunset_strip_streetlight_5",
+        "prop_sunset_strip_vegetation_26",
+        "prop_sunset_strip_vegetation_27",
+        "prop_sunset_strip_vegetation_28",
+        "prop_sunset_strip_vegetation_29"
+      ],
+      "roadIds": [
+        "road_sunset_strip_main"
+      ],
+      "spawnPointIds": [
+        "spawn_sunset_strip_default",
+        "spawn_sunset_strip_arrival",
+        "spawn_sunset_strip_park_01"
+      ],
+      "startM": 0,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_sunset_strip_whisky_001",
+        "building_sunset_strip_roxy_001",
+        "building_sunset_strip_generated_9",
+        "building_sunset_strip_generated_10",
+        "building_sunset_strip_generated_11",
+        "building_sunset_strip_generated_12",
+        "building_sunset_strip_generated_13",
+        "building_sunset_strip_generated_14",
+        "building_sunset_strip_generated_15"
+      ],
+      "endM": 256,
+      "index": 1,
+      "pedestrianPathIds": [
+        "path_sunset_strip_far",
+        "path_sunset_strip_near"
+      ],
+      "propIds": [
+        "prop_sunset_strip_streetlight_6",
+        "prop_sunset_strip_streetlight_7",
+        "prop_sunset_strip_streetlight_8",
+        "prop_sunset_strip_streetlight_9",
+        "prop_sunset_strip_streetlight_10",
+        "prop_sunset_strip_vegetation_30",
+        "prop_sunset_strip_vegetation_31",
+        "prop_sunset_strip_vegetation_32",
+        "prop_sunset_strip_vegetation_33",
+        "prop_sunset_strip_vegetation_34"
+      ],
+      "roadIds": [
+        "road_sunset_strip_main"
+      ],
+      "spawnPointIds": [
+        "spawn_sunset_strip_whisky_exit"
+      ],
+      "startM": 128,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_sunset_strip_generated_15",
+        "building_sunset_strip_generated_16",
+        "building_sunset_strip_generated_17",
+        "building_sunset_strip_generated_18",
+        "building_sunset_strip_generated_19",
+        "building_sunset_strip_generated_20",
+        "building_sunset_strip_generated_21",
+        "building_sunset_strip_generated_22",
+        "building_sunset_strip_generated_23",
+        "building_sunset_strip_generated_24"
+      ],
+      "endM": 384,
+      "index": 2,
+      "pedestrianPathIds": [
+        "path_sunset_strip_far",
+        "path_sunset_strip_near",
+        "path_sunset_strip_crossing_1"
+      ],
+      "propIds": [
+        "prop_sunset_strip_streetlight_11",
+        "prop_sunset_strip_streetlight_12",
+        "prop_sunset_strip_streetlight_13",
+        "prop_sunset_strip_streetlight_14",
+        "prop_sunset_strip_streetlight_15",
+        "prop_sunset_strip_vegetation_35",
+        "prop_sunset_strip_vegetation_36",
+        "prop_sunset_strip_vegetation_37",
+        "prop_sunset_strip_vegetation_38",
+        "prop_sunset_strip_vegetation_39"
+      ],
+      "roadIds": [
+        "road_sunset_strip_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 256,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_sunset_strip_chateau_001",
+        "building_sunset_strip_generated_24",
+        "building_sunset_strip_generated_25",
+        "building_sunset_strip_generated_26",
+        "building_sunset_strip_generated_27",
+        "building_sunset_strip_generated_28",
+        "building_sunset_strip_generated_29",
+        "building_sunset_strip_generated_30"
+      ],
+      "endM": 512,
+      "index": 3,
+      "pedestrianPathIds": [
+        "path_sunset_strip_far",
+        "path_sunset_strip_near"
+      ],
+      "propIds": [
+        "prop_sunset_strip_streetlight_16",
+        "prop_sunset_strip_streetlight_17",
+        "prop_sunset_strip_streetlight_18",
+        "prop_sunset_strip_streetlight_19",
+        "prop_sunset_strip_streetlight_20",
+        "prop_sunset_strip_vegetation_40",
+        "prop_sunset_strip_vegetation_41",
+        "prop_sunset_strip_vegetation_42",
+        "prop_sunset_strip_vegetation_43",
+        "prop_sunset_strip_vegetation_44"
+      ],
+      "roadIds": [
+        "road_sunset_strip_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 384,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_sunset_strip_generated_30",
+        "building_sunset_strip_generated_31",
+        "building_sunset_strip_generated_32",
+        "building_sunset_strip_generated_33",
+        "building_sunset_strip_generated_34",
+        "building_sunset_strip_generated_35",
+        "building_sunset_strip_generated_36",
+        "building_sunset_strip_generated_37"
+      ],
+      "endM": 640,
+      "index": 4,
+      "pedestrianPathIds": [
+        "path_sunset_strip_far",
+        "path_sunset_strip_near"
+      ],
+      "propIds": [
+        "prop_sunset_strip_streetlight_21",
+        "prop_sunset_strip_streetlight_22",
+        "prop_sunset_strip_streetlight_23",
+        "prop_sunset_strip_streetlight_24",
+        "prop_sunset_strip_streetlight_25",
+        "prop_sunset_strip_vegetation_45",
+        "prop_sunset_strip_vegetation_46",
+        "prop_sunset_strip_vegetation_47",
+        "prop_sunset_strip_vegetation_48",
+        "prop_sunset_strip_vegetation_49"
+      ],
+      "roadIds": [
+        "road_sunset_strip_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 512,
+      "zoneIds": []
+    }
+  ],
+  "definition": {
+    "area": {
+      "defaultSpawnM": 60,
+      "displayName": "Sunset Strip",
+      "generation": {
+        "profile": "losangeles_strip",
+        "seed": 20260302
+      },
+      "id": "sunset_strip",
+      "interiorIds": [
+        "interior_sunset_strip_whisky_001"
+      ],
+      "links": [
+        {
+          "arrivalM": 1260,
+          "atM": 0,
+          "kind": "boulevard",
+          "toAreaId": "hollywood"
+        },
+        {
+          "arrivalM": 20,
+          "atM": 640,
+          "kind": "boulevard",
+          "toAreaId": "beverly_hills"
+        }
+      ],
+      "regionId": "losangeles",
+      "weatherModifiers": {
+        "fogBias": 0,
+        "windShelter": 0
+      },
+      "widthM": 640
+    },
+    "buildings": [
+      {
+        "assetId": "building_stucco_ground_01",
+        "entrance": {
+          "interiorId": "interior_sunset_strip_whisky_001",
+          "promptRadiusM": 2,
+          "standY": -1.625,
+          "xM": 128
+        },
+        "groundY": -2.375,
+        "heightM": 7,
+        "id": "building_sunset_strip_whisky_001",
+        "kind": "special",
+        "parallaxLayerId": "gameplay",
+        "service": "event_venue",
+        "widthM": 16,
+        "xM": 120
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 6,
+        "id": "building_sunset_strip_roxy_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 14,
+        "xM": 200
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 18,
+        "id": "building_sunset_strip_chateau_001",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 26,
+        "xM": 420
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 6.887616768479347,
+        "id": "building_sunset_strip_generated_1",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 11.869884137064219,
+        "xM": 1.555187919177115
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 9.801362078636885,
+        "id": "building_sunset_strip_generated_2",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 10.971639456227422,
+        "xM": 13.613475649151951
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 11.047585602849722,
+        "id": "building_sunset_strip_generated_3",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 12.22035023663193,
+        "xM": 25.19115084549412
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 11.194135822355747,
+        "id": "building_sunset_strip_generated_4",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 9.854762853123248,
+        "xM": 37.852311617229134
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 4.232150470837951,
+        "id": "building_sunset_strip_generated_5",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 8.807443314231932,
+        "xM": 49.190221182536334
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 8.4102036729455,
+        "id": "building_sunset_strip_generated_6",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 18.166651277802885,
+        "xM": 58.034615873824805
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 7.163340765982866,
+        "id": "building_sunset_strip_generated_7",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 15.323031386360526,
+        "xM": 76.95018358947709
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 9.262371972203255,
+        "id": "building_sunset_strip_generated_8",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 14.462711394764483,
+        "xM": 93.9736901614815
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 6.19233687967062,
+        "id": "building_sunset_strip_generated_9",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 9.24501698743552,
+        "xM": 137.1926215942949
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 10.831910479813814,
+        "id": "building_sunset_strip_generated_10",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 14.08480935357511,
+        "xM": 148.19344024034217
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 6.30973843485117,
+        "id": "building_sunset_strip_generated_11",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 10.377590486779809,
+        "xM": 163.8636943558231
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 7.305876433849335,
+        "id": "building_sunset_strip_generated_12",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 8.452983181923628,
+        "xM": 176.22097158245742
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 9.937824323773384,
+        "id": "building_sunset_strip_generated_13",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 15.229113432578743,
+        "xM": 215.4862691438757
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 5.170213412493467,
+        "id": "building_sunset_strip_generated_14",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 16.171767978928983,
+        "xM": 232.59806550806388
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 11.464253969490528,
+        "id": "building_sunset_strip_generated_15",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 8.002421911805868,
+        "xM": 248.8611275088042
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 9.98446593247354,
+        "id": "building_sunset_strip_generated_16",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 19.278105286881328,
+        "xM": 258.0602402933873
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 11.49085895717144,
+        "id": "building_sunset_strip_generated_17",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 13.45411468949169,
+        "xM": 277.955806278158
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 8.218597948551178,
+        "id": "building_sunset_strip_generated_18",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 11.29157143086195,
+        "xM": 293.21593277715147
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 4.9140836130827665,
+        "id": "building_sunset_strip_generated_19",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 16.908914553932846,
+        "xM": 304.96262422716245
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 9.45122636295855,
+        "id": "building_sunset_strip_generated_20",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 18.846588818356395,
+        "xM": 322.2292871288955
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 11.830466406419873,
+        "id": "building_sunset_strip_generated_21",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 9.090021580457687,
+        "xM": 342.7504272731021
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 10.536103649064898,
+        "id": "building_sunset_strip_generated_22",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 14.078940093517303,
+        "xM": 352.9750448730774
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 4.907821787521243,
+        "id": "building_sunset_strip_generated_23",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 12.989752325229347,
+        "xM": 368.20898020174354
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 10.8620798420161,
+        "id": "building_sunset_strip_generated_24",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 17.32715837098658,
+        "xM": 381.65127547690645
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 6.339764891192317,
+        "id": "building_sunset_strip_generated_25",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 15.049371110275388,
+        "xM": 400.01990935672075
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 11.742500999942422,
+        "id": "building_sunset_strip_generated_26",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 15.809342853724957,
+        "xM": 446.17293635802343
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 5.858428591862321,
+        "id": "building_sunset_strip_generated_27",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 15.232499305158854,
+        "xM": 463.9186453614384
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 7.2570560444146395,
+        "id": "building_sunset_strip_generated_28",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 18.147326939739287,
+        "xM": 479.35644863406196
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 7.937710938975215,
+        "id": "building_sunset_strip_generated_29",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 12.429619170725346,
+        "xM": 498.07737985253334
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 11.714178409427404,
+        "id": "building_sunset_strip_generated_30",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 17.482197928242385,
+        "xM": 511.3319006911479
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 10.814112914726138,
+        "id": "building_sunset_strip_generated_31",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 16.148834619671106,
+        "xM": 529.1623568120413
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 9.580253008753061,
+        "id": "building_sunset_strip_generated_32",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 13.725755686871707,
+        "xM": 546.1541018076241
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 6.654556410387158,
+        "id": "building_sunset_strip_generated_33",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 16.373764558695257,
+        "xM": 561.839598802384
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 4.269126212224364,
+        "id": "building_sunset_strip_generated_34",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 17.24308236129582,
+        "xM": 579.029608849436
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 7.161155626177788,
+        "id": "building_sunset_strip_generated_35",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 8.584501196630299,
+        "xM": 597.6906844191253
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 10.758246593177319,
+        "id": "building_sunset_strip_generated_36",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 9.31106218509376,
+        "xM": 607.9505520155653
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 11.709171306341887,
+        "id": "building_sunset_strip_generated_37",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 11.341296593658626,
+        "xM": 618.4904768657871
+      }
+    ],
+    "nodes": [],
+    "parallaxLayers": [
+      {
+        "depth": 0,
+        "factor": 0,
+        "id": "sky"
+      },
+      {
+        "assetId": "env_losangeles_hillside_01",
+        "depth": 1,
+        "factor": 0.1,
+        "id": "skyline_far",
+        "tile": true,
+        "yOffsetPx": 18
+      },
+      {
+        "assetId": "env_losangeles_billboard_01",
+        "depth": 2,
+        "factor": 0.3,
+        "id": "buildings_mid",
+        "tile": true,
+        "yOffsetPx": 82
+      },
+      {
+        "depth": 3,
+        "factor": 0.7,
+        "id": "buildings_main"
+      },
+      {
+        "depth": 4,
+        "factor": 1,
+        "id": "gameplay"
+      },
+      {
+        "depth": 5,
+        "factor": 1.15,
+        "id": "foreground"
+      }
+    ],
+    "pedestrianPaths": [
+      {
+        "centreY": -1.625,
+        "connectsToPathIds": [
+          "path_sunset_strip_crossing_1"
+        ],
+        "endM": 640,
+        "id": "path_sunset_strip_far",
+        "kind": "sidewalk",
+        "servesBuildingIds": [
+          "building_sunset_strip_whisky_001"
+        ],
+        "startM": 0,
+        "widthM": 1.5
+      },
+      {
+        "centreY": 5.375,
+        "connectsToPathIds": [
+          "path_sunset_strip_crossing_1"
+        ],
+        "endM": 640,
+        "id": "path_sunset_strip_near",
+        "kind": "sidewalk",
+        "startM": 0,
+        "widthM": 1.5
+      },
+      {
+        "centreY": 1.875,
+        "connectsToPathIds": [
+          "path_sunset_strip_far",
+          "path_sunset_strip_near"
+        ],
+        "crossesLaneIds": [
+          "road_sunset_strip_main_0",
+          "road_sunset_strip_main_1",
+          "road_sunset_strip_main_2",
+          "road_sunset_strip_main_3"
+        ],
+        "endM": 262,
+        "id": "path_sunset_strip_crossing_1",
+        "kind": "crossing",
+        "startM": 258,
+        "widthM": 8.5
+      }
+    ],
+    "props": [
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_1",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 13,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_2",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 39,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_3",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 65,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_4",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 91,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_5",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 117,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_6",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 143,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_7",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 169,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_8",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 195,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_9",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 221,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_10",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 247,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_11",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 273,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_12",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 299,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_13",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 325,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_14",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 351,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_15",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 377,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_16",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 403,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_17",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 429,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_18",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 455,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_19",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 481,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_20",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 507,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_21",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 533,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_22",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 559,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_23",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 585,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_24",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 611,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_sunset_strip_streetlight_25",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 637,
+        "yM": -1.25
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_sunset_strip_vegetation_26",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 26,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_sunset_strip_vegetation_27",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 52,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_sunset_strip_vegetation_28",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 78,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_sunset_strip_vegetation_29",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 104,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_sunset_strip_vegetation_30",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 130,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_sunset_strip_vegetation_31",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 156,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_sunset_strip_vegetation_32",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 182,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_sunset_strip_vegetation_33",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 208,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_sunset_strip_vegetation_34",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 234,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_sunset_strip_vegetation_35",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 260,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_sunset_strip_vegetation_36",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 286,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_sunset_strip_vegetation_37",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 312,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_sunset_strip_vegetation_38",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 338,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_sunset_strip_vegetation_39",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 364,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_sunset_strip_vegetation_40",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 390,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_sunset_strip_vegetation_41",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 416,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_sunset_strip_vegetation_42",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 442,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_sunset_strip_vegetation_43",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 468,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_sunset_strip_vegetation_44",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 494,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_sunset_strip_vegetation_45",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 520,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_sunset_strip_vegetation_46",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 546,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_sunset_strip_vegetation_47",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 572,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_sunset_strip_vegetation_48",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 598,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_sunset_strip_vegetation_49",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 624,
+        "yM": 5
+      }
+    ],
+    "roads": [
+      {
+        "baselineY": 0,
+        "endM": 640,
+        "id": "road_sunset_strip_main",
+        "kind": "boulevard",
+        "lanes": [
+          {
+            "direction": -1,
+            "id": "road_sunset_strip_main_0",
+            "index": 0,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_sunset_strip_main_1"
+              }
+            ]
+          },
+          {
+            "direction": -1,
+            "id": "road_sunset_strip_main_1",
+            "index": 1,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_sunset_strip_main_0"
+              },
+              {
+                "kind": "adjacent",
+                "minHandling": 35,
+                "to": "road_sunset_strip_main_2"
+              }
+            ]
+          },
+          {
+            "direction": 1,
+            "id": "road_sunset_strip_main_2",
+            "index": 2,
+            "links": [
+              {
+                "kind": "adjacent",
+                "minHandling": 35,
+                "to": "road_sunset_strip_main_1"
+              },
+              {
+                "kind": "adjacent",
+                "to": "road_sunset_strip_main_3"
+              }
+            ]
+          },
+          {
+            "direction": 1,
+            "id": "road_sunset_strip_main_3",
+            "index": 3,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_sunset_strip_main_2"
+              }
+            ]
+          }
+        ],
+        "name": "Sunset Boulevard",
+        "speedLimitKph": 45,
+        "startM": 0,
+        "surface": "asphalt"
+      }
+    ],
+    "schemaVersion": 1,
+    "spawnPoints": [
+      {
+        "facing": 1,
+        "id": "spawn_sunset_strip_default",
+        "kind": "player_default",
+        "xM": 60,
+        "yM": -1.625
+      },
+      {
+        "facing": 1,
+        "id": "spawn_sunset_strip_arrival",
+        "kind": "travel_arrival",
+        "xM": 66,
+        "yM": -1.625
+      },
+      {
+        "facing": 1,
+        "id": "spawn_sunset_strip_park_01",
+        "kind": "vehicle_parking",
+        "laneId": "road_sunset_strip_main_3",
+        "xM": 100
+      },
+      {
+        "facing": 1,
+        "fromInteriorId": "interior_sunset_strip_whisky_001",
+        "id": "spawn_sunset_strip_whisky_exit",
+        "kind": "interior_exit",
+        "xM": 128,
+        "yM": -1.625
+      }
+    ],
+    "zones": []
+  },
+  "manifest": {
+    "assetIds": [
+      "building_brick_ground_01",
+      "building_office_ground_01",
+      "building_stucco_ground_01",
+      "env_losangeles_billboard_01",
+      "env_losangeles_hillside_01",
+      "env_losangeles_palm_01",
+      "env_losangeles_palm_02",
+      "road_light_street_01"
+    ],
+    "chunkCount": 5,
+    "interiorIds": [
+      "interior_sunset_strip_whisky_001"
+    ]
+  },
+  "schemaVersion": 1
+}

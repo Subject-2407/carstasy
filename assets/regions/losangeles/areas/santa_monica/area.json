@@ -1,0 +1,770 @@
+{
+  "chunkWidthM": 128,
+  "chunks": [
+    {
+      "buildingIds": [
+        "building_santa_monica_route66_001",
+        "building_santa_monica_generated_1",
+        "building_santa_monica_generated_2",
+        "building_santa_monica_generated_3",
+        "building_santa_monica_generated_4"
+      ],
+      "endM": 128,
+      "index": 0,
+      "pedestrianPathIds": [
+        "path_santa_monica_far",
+        "path_santa_monica_near"
+      ],
+      "propIds": [
+        "prop_santa_monica_streetlight_1",
+        "prop_santa_monica_streetlight_2",
+        "prop_santa_monica_streetlight_3",
+        "prop_santa_monica_streetlight_4",
+        "prop_santa_monica_vegetation_15",
+        "prop_santa_monica_vegetation_16",
+        "prop_santa_monica_vegetation_17"
+      ],
+      "roadIds": [
+        "road_santa_monica_main"
+      ],
+      "spawnPointIds": [
+        "spawn_santa_monica_default",
+        "spawn_santa_monica_arrival"
+      ],
+      "startM": 0,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_santa_monica_pier_001",
+        "building_santa_monica_generated_5",
+        "building_santa_monica_generated_6",
+        "building_santa_monica_generated_7"
+      ],
+      "endM": 256,
+      "index": 1,
+      "pedestrianPathIds": [
+        "path_santa_monica_far",
+        "path_santa_monica_near",
+        "path_santa_monica_crossing_1"
+      ],
+      "propIds": [
+        "prop_santa_monica_streetlight_5",
+        "prop_santa_monica_streetlight_6",
+        "prop_santa_monica_streetlight_7",
+        "prop_santa_monica_vegetation_18",
+        "prop_santa_monica_vegetation_19",
+        "prop_santa_monica_vegetation_20",
+        "prop_santa_monica_vegetation_21"
+      ],
+      "roadIds": [
+        "road_santa_monica_main"
+      ],
+      "spawnPointIds": [
+        "spawn_santa_monica_park_01"
+      ],
+      "startM": 128,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_santa_monica_ferriswheel_001",
+        "building_santa_monica_generated_8",
+        "building_santa_monica_generated_9",
+        "building_santa_monica_generated_10",
+        "building_santa_monica_generated_11",
+        "building_santa_monica_generated_12"
+      ],
+      "endM": 384,
+      "index": 2,
+      "pedestrianPathIds": [
+        "path_santa_monica_far",
+        "path_santa_monica_near",
+        "path_santa_monica_crossing_1"
+      ],
+      "propIds": [
+        "prop_santa_monica_streetlight_8",
+        "prop_santa_monica_streetlight_9",
+        "prop_santa_monica_streetlight_10",
+        "prop_santa_monica_streetlight_11",
+        "prop_santa_monica_vegetation_22",
+        "prop_santa_monica_vegetation_23",
+        "prop_santa_monica_vegetation_24"
+      ],
+      "roadIds": [
+        "road_santa_monica_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 256,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_santa_monica_generated_12",
+        "building_santa_monica_generated_13",
+        "building_santa_monica_generated_14",
+        "building_santa_monica_generated_15",
+        "building_santa_monica_generated_16"
+      ],
+      "endM": 512,
+      "index": 3,
+      "pedestrianPathIds": [
+        "path_santa_monica_far",
+        "path_santa_monica_near"
+      ],
+      "propIds": [
+        "prop_santa_monica_streetlight_12",
+        "prop_santa_monica_streetlight_13",
+        "prop_santa_monica_streetlight_14",
+        "prop_santa_monica_vegetation_25",
+        "prop_santa_monica_vegetation_26",
+        "prop_santa_monica_vegetation_27",
+        "prop_santa_monica_vegetation_28"
+      ],
+      "roadIds": [
+        "road_santa_monica_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 384,
+      "zoneIds": []
+    }
+  ],
+  "definition": {
+    "area": {
+      "defaultSpawnM": 60,
+      "displayName": "Santa Monica",
+      "generation": {
+        "profile": "losangeles_coastal",
+        "seed": 20260304
+      },
+      "id": "santa_monica",
+      "interiorIds": [],
+      "links": [
+        {
+          "arrivalM": 748,
+          "atM": 0,
+          "kind": "boulevard",
+          "toAreaId": "beverly_hills"
+        },
+        {
+          "arrivalM": 20,
+          "atM": 512,
+          "kind": "promenade",
+          "toAreaId": "venice"
+        }
+      ],
+      "regionId": "losangeles",
+      "weatherModifiers": {
+        "fogBias": 0.1,
+        "windShelter": 0
+      },
+      "widthM": 512
+    },
+    "buildings": [
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 20,
+        "id": "building_santa_monica_ferriswheel_001",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 24,
+        "xM": 260
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 6,
+        "id": "building_santa_monica_pier_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 30,
+        "xM": 160
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 5,
+        "id": "building_santa_monica_route66_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 8,
+        "xM": 90
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 6.948773922398686,
+        "id": "building_santa_monica_generated_1",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 18.733817365020514,
+        "xM": 9.252117646392435
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 4.388806744478643,
+        "id": "building_santa_monica_generated_2",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 10.894449524581432,
+        "xM": 33.834618164924905
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 6.349055493250489,
+        "id": "building_santa_monica_generated_3",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 17.173725746572018,
+        "xM": 47.77449722867459
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 6.0331169385463,
+        "id": "building_santa_monica_generated_4",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 20.68546088784933,
+        "xM": 104.825424795039
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 5.12686001509428,
+        "id": "building_santa_monica_generated_5",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 12.705735228955746,
+        "xM": 130.16566084488295
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 4.540358131751418,
+        "id": "building_santa_monica_generated_6",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 21.937241587787867,
+        "xM": 193.15216531371698
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 4.110204618424177,
+        "id": "building_santa_monica_generated_7",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 24.644733421504498,
+        "xM": 222.55829762551002
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 4.671044773422182,
+        "id": "building_santa_monica_generated_8",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 15.59975465759635,
+        "xM": 288.3744345223531
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 7.779199663549662,
+        "id": "building_santa_monica_generated_9",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 19.722757909446955,
+        "xM": 307.14755101688206
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 7.044810337945819,
+        "id": "building_santa_monica_generated_10",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 15.463622711598873,
+        "xM": 332.0499651294667
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 7.211768274195492,
+        "id": "building_santa_monica_generated_11",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 13.595602620393038,
+        "xM": 352.0739747879561
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 4.553221304900944,
+        "id": "building_santa_monica_generated_12",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 17.459687430411577,
+        "xM": 371.7983683971688
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 5.808575109578669,
+        "id": "building_santa_monica_generated_13",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 19.311493057757616,
+        "xM": 393.6808908144012
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 4.378812832757831,
+        "id": "building_santa_monica_generated_14",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 14.7234799079597,
+        "xM": 415.9960610498674
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 6.699371715076268,
+        "id": "building_santa_monica_generated_15",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 23.678259693086147,
+        "xM": 434.0311427516863
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 7.167480291798711,
+        "id": "building_santa_monica_generated_16",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 18.379169564694166,
+        "xM": 464.5912001912948
+      }
+    ],
+    "nodes": [],
+    "parallaxLayers": [
+      {
+        "depth": 0,
+        "factor": 0,
+        "id": "sky"
+      },
+      {
+        "assetId": "env_losangeles_horizon_01",
+        "depth": 1,
+        "factor": 0.05,
+        "id": "skyline_far",
+        "tile": true,
+        "yOffsetPx": 18
+      },
+      {
+        "assetId": "env_losangeles_pier_01",
+        "depth": 2,
+        "factor": 0.3,
+        "id": "buildings_mid",
+        "tile": true,
+        "yOffsetPx": 82
+      },
+      {
+        "depth": 3,
+        "factor": 0.7,
+        "id": "buildings_main"
+      },
+      {
+        "depth": 4,
+        "factor": 1,
+        "id": "gameplay"
+      },
+      {
+        "depth": 5,
+        "factor": 1.15,
+        "id": "foreground"
+      }
+    ],
+    "pedestrianPaths": [
+      {
+        "centreY": -1.625,
+        "connectsToPathIds": [
+          "path_santa_monica_crossing_1"
+        ],
+        "endM": 512,
+        "id": "path_santa_monica_far",
+        "kind": "sidewalk",
+        "startM": 0,
+        "widthM": 1.5
+      },
+      {
+        "centreY": 5.375,
+        "connectsToPathIds": [
+          "path_santa_monica_crossing_1"
+        ],
+        "endM": 512,
+        "id": "path_santa_monica_near",
+        "kind": "sidewalk",
+        "startM": 0,
+        "widthM": 1.5
+      },
+      {
+        "centreY": 1.875,
+        "connectsToPathIds": [
+          "path_santa_monica_far",
+          "path_santa_monica_near"
+        ],
+        "crossesLaneIds": [
+          "road_santa_monica_main_0",
+          "road_santa_monica_main_1",
+          "road_santa_monica_main_2",
+          "road_santa_monica_main_3"
+        ],
+        "endM": 258,
+        "id": "path_santa_monica_crossing_1",
+        "kind": "crossing",
+        "startM": 254,
+        "widthM": 8.5
+      }
+    ],
+    "props": [
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_santa_monica_streetlight_1",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 18,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_santa_monica_streetlight_2",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 54,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_santa_monica_streetlight_3",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 90,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_santa_monica_streetlight_4",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 126,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_santa_monica_streetlight_5",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 162,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_santa_monica_streetlight_6",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 198,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_santa_monica_streetlight_7",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 234,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_santa_monica_streetlight_8",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 270,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_santa_monica_streetlight_9",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 306,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_santa_monica_streetlight_10",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 342,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_santa_monica_streetlight_11",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 378,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_santa_monica_streetlight_12",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 414,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_santa_monica_streetlight_13",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 450,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_santa_monica_streetlight_14",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 486,
+        "yM": -1.25
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_santa_monica_vegetation_15",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 36,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_santa_monica_vegetation_16",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 72,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_santa_monica_vegetation_17",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 108,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_santa_monica_vegetation_18",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 144,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_santa_monica_vegetation_19",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 180,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_santa_monica_vegetation_20",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 216,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_santa_monica_vegetation_21",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 252,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_santa_monica_vegetation_22",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 288,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_santa_monica_vegetation_23",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 324,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_santa_monica_vegetation_24",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 360,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_santa_monica_vegetation_25",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 396,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_santa_monica_vegetation_26",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 432,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_santa_monica_vegetation_27",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 468,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_santa_monica_vegetation_28",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 504,
+        "yM": 5
+      }
+    ],
+    "roads": [
+      {
+        "baselineY": 0,
+        "endM": 512,
+        "id": "road_santa_monica_main",
+        "kind": "boulevard",
+        "lanes": [
+          {
+            "direction": -1,
+            "id": "road_santa_monica_main_0",
+            "index": 0,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_santa_monica_main_1"
+              }
+            ]
+          },
+          {
+            "direction": -1,
+            "id": "road_santa_monica_main_1",
+            "index": 1,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_santa_monica_main_0"
+              },
+              {
+                "kind": "adjacent",
+                "minHandling": 25,
+                "to": "road_santa_monica_main_2"
+              }
+            ]
+          },
+          {
+            "direction": 1,
+            "id": "road_santa_monica_main_2",
+            "index": 2,
+            "links": [
+              {
+                "kind": "adjacent",
+                "minHandling": 25,
+                "to": "road_santa_monica_main_1"
+              },
+              {
+                "kind": "adjacent",
+                "to": "road_santa_monica_main_3"
+              }
+            ]
+          },
+          {
+            "direction": 1,
+            "id": "road_santa_monica_main_3",
+            "index": 3,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_santa_monica_main_2"
+              }
+            ]
+          }
+        ],
+        "name": "Santa Monica Boulevard",
+        "speedLimitKph": 40,
+        "startM": 0,
+        "surface": "asphalt"
+      }
+    ],
+    "schemaVersion": 1,
+    "spawnPoints": [
+      {
+        "facing": 1,
+        "id": "spawn_santa_monica_default",
+        "kind": "player_default",
+        "xM": 60,
+        "yM": -1.625
+      },
+      {
+        "facing": 1,
+        "id": "spawn_santa_monica_arrival",
+        "kind": "travel_arrival",
+        "xM": 66,
+        "yM": -1.625
+      },
+      {
+        "facing": 1,
+        "id": "spawn_santa_monica_park_01",
+        "kind": "vehicle_parking",
+        "laneId": "road_santa_monica_main_3",
+        "xM": 200
+      }
+    ],
+    "zones": []
+  },
+  "manifest": {
+    "assetIds": [
+      "building_office_ground_01",
+      "building_stucco_ground_01",
+      "env_losangeles_horizon_01",
+      "env_losangeles_palm_01",
+      "env_losangeles_palm_02",
+      "env_losangeles_pier_01",
+      "road_light_street_01"
+    ],
+    "chunkCount": 4,
+    "interiorIds": []
+  },
+  "schemaVersion": 1
+}

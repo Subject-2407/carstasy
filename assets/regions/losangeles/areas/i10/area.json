@@ -1,0 +1,556 @@
+{
+  "chunkWidthM": 128,
+  "chunks": [
+    {
+      "buildingIds": [
+        "building_i10_roadside_001",
+        "building_i10_generated_1",
+        "building_i10_generated_2",
+        "building_i10_generated_3",
+        "building_i10_generated_4",
+        "building_i10_generated_5",
+        "building_i10_generated_6",
+        "building_i10_generated_7"
+      ],
+      "endM": 128,
+      "index": 0,
+      "pedestrianPathIds": [],
+      "propIds": [
+        "prop_i10_streetlight_1",
+        "prop_i10_streetlight_2",
+        "prop_i10_streetlight_3",
+        "prop_i10_streetlight_4",
+        "prop_i10_streetlight_5",
+        "prop_i10_vegetation_10",
+        "prop_i10_vegetation_11",
+        "prop_i10_vegetation_12",
+        "prop_i10_vegetation_13"
+      ],
+      "roadIds": [
+        "road_i10_main"
+      ],
+      "spawnPointIds": [
+        "spawn_i10_default"
+      ],
+      "startM": 0,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_i10_generated_8",
+        "building_i10_generated_9",
+        "building_i10_generated_10",
+        "building_i10_generated_11",
+        "building_i10_generated_12",
+        "building_i10_generated_13",
+        "building_i10_generated_14",
+        "building_i10_generated_15"
+      ],
+      "endM": 256,
+      "index": 1,
+      "pedestrianPathIds": [],
+      "propIds": [
+        "prop_i10_streetlight_6",
+        "prop_i10_streetlight_7",
+        "prop_i10_streetlight_8",
+        "prop_i10_streetlight_9",
+        "prop_i10_vegetation_14",
+        "prop_i10_vegetation_15",
+        "prop_i10_vegetation_16",
+        "prop_i10_vegetation_17",
+        "prop_i10_vegetation_18"
+      ],
+      "roadIds": [
+        "road_i10_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 128,
+      "zoneIds": []
+    }
+  ],
+  "definition": {
+    "area": {
+      "defaultSpawnM": 20,
+      "displayName": "I-10 Santa Monica Freeway",
+      "generation": {
+        "profile": "losangeles_downtown",
+        "seed": 20260306
+      },
+      "id": "i10",
+      "interiorIds": [],
+      "links": [
+        {
+          "arrivalM": 492,
+          "atM": 0,
+          "kind": "freeway",
+          "toAreaId": "venice"
+        },
+        {
+          "arrivalM": 20,
+          "atM": 256,
+          "kind": "freeway",
+          "toAreaId": "dtla"
+        }
+      ],
+      "regionId": "losangeles",
+      "weatherModifiers": {
+        "fogBias": 0,
+        "windShelter": 0.3
+      },
+      "widthM": 256
+    },
+    "buildings": [
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 10,
+        "id": "building_i10_roadside_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 24,
+        "xM": 40
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 59.9962464440614,
+        "id": "building_i10_generated_1",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 8.698583878111094,
+        "xM": 1.8872574465349317
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 29.12910893559456,
+        "id": "building_i10_generated_2",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 8.005169215146452,
+        "xM": 10.587754970416427
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 35.696029542014,
+        "id": "building_i10_generated_3",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 12.816817210521549,
+        "xM": 19.956956507638097
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 21.161265391856432,
+        "id": "building_i10_generated_4",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 17.095697484444827,
+        "xM": 64.54587634257041
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 57.058589700609446,
+        "id": "building_i10_generated_5",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 14.70913012465462,
+        "xM": 83.32597066415474
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 28.196314247325063,
+        "id": "building_i10_generated_6",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 9.859217677265406,
+        "xM": 99.57392657524906
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 47.16595356352627,
+        "id": "building_i10_generated_7",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 16.655461405869573,
+        "xM": 110.07083984464407
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 50.89339786209166,
+        "id": "building_i10_generated_8",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 14.881441767327487,
+        "xM": 129.1486421546433
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 22.89627148769796,
+        "id": "building_i10_generated_9",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 11.002129127271473,
+        "xM": 146.06523324525915
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 58.884996362030506,
+        "id": "building_i10_generated_10",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 12.433911016676575,
+        "xM": 159.83028728421777
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 44.936115834861994,
+        "id": "building_i10_generated_11",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 11.544111833907664,
+        "xM": 172.96713081886992
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 55.89471177197993,
+        "id": "building_i10_generated_12",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 17.58617740077898,
+        "xM": 185.95071094180457
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 21.95213794708252,
+        "id": "building_i10_generated_13",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 17.707113003823906,
+        "xM": 204.13357461011037
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 37.68872986547649,
+        "id": "building_i10_generated_14",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 13.810318267904222,
+        "xM": 223.06582441111095
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 32.88094130344689,
+        "id": "building_i10_generated_15",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 9.464218304026872,
+        "xM": 237.69235307490453
+      }
+    ],
+    "nodes": [],
+    "parallaxLayers": [
+      {
+        "depth": 0,
+        "factor": 0,
+        "id": "sky"
+      },
+      {
+        "assetId": "env_losangeles_skyline_far_01",
+        "depth": 1,
+        "factor": 0.15,
+        "id": "skyline_far",
+        "tile": true,
+        "yOffsetPx": 18
+      },
+      {
+        "depth": 2,
+        "factor": 1,
+        "id": "gameplay"
+      }
+    ],
+    "pedestrianPaths": [],
+    "props": [
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_i10_streetlight_1",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 14,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_i10_streetlight_2",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 42,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_i10_streetlight_3",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 70,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_i10_streetlight_4",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 98,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_i10_streetlight_5",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 126,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_i10_streetlight_6",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 154,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_i10_streetlight_7",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 182,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_i10_streetlight_8",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 210,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_i10_streetlight_9",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 238,
+        "yM": -1.25
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_i10_vegetation_10",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 28,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_i10_vegetation_11",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 56,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_i10_vegetation_12",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 84,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_i10_vegetation_13",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 112,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_i10_vegetation_14",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 140,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_i10_vegetation_15",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 168,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_i10_vegetation_16",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 196,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_i10_vegetation_17",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 224,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_i10_vegetation_18",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 252,
+        "yM": 7.5
+      }
+    ],
+    "roads": [
+      {
+        "baselineY": 0,
+        "endM": 256,
+        "id": "road_i10_main",
+        "kind": "highway",
+        "lanes": [
+          {
+            "direction": -1,
+            "id": "road_i10_main_0",
+            "index": 0,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_i10_main_1"
+              }
+            ]
+          },
+          {
+            "direction": -1,
+            "id": "road_i10_main_1",
+            "index": 1,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_i10_main_0"
+              },
+              {
+                "kind": "adjacent",
+                "to": "road_i10_main_2"
+              }
+            ]
+          },
+          {
+            "direction": -1,
+            "id": "road_i10_main_2",
+            "index": 2,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_i10_main_1"
+              },
+              {
+                "kind": "adjacent",
+                "minHandling": 60,
+                "to": "road_i10_main_3"
+              }
+            ]
+          },
+          {
+            "direction": 1,
+            "id": "road_i10_main_3",
+            "index": 3,
+            "links": [
+              {
+                "kind": "adjacent",
+                "minHandling": 60,
+                "to": "road_i10_main_2"
+              },
+              {
+                "kind": "adjacent",
+                "to": "road_i10_main_4"
+              }
+            ]
+          },
+          {
+            "direction": 1,
+            "id": "road_i10_main_4",
+            "index": 4,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_i10_main_3"
+              },
+              {
+                "kind": "adjacent",
+                "to": "road_i10_main_5"
+              }
+            ]
+          },
+          {
+            "direction": 1,
+            "id": "road_i10_main_5",
+            "index": 5,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_i10_main_4"
+              }
+            ]
+          }
+        ],
+        "name": "I-10 Santa Monica Freeway",
+        "speedLimitKph": 105,
+        "startM": 0,
+        "surface": "asphalt"
+      }
+    ],
+    "schemaVersion": 1,
+    "spawnPoints": [
+      {
+        "facing": 1,
+        "id": "spawn_i10_default",
+        "kind": "player_default",
+        "xM": 20,
+        "yM": -2.375
+      }
+    ],
+    "zones": []
+  },
+  "manifest": {
+    "assetIds": [
+      "building_brick_ground_01",
+      "building_office_ground_01",
+      "building_stucco_ground_01",
+      "env_losangeles_palm_01",
+      "env_losangeles_palm_02",
+      "env_losangeles_skyline_far_01",
+      "road_light_street_01"
+    ],
+    "chunkCount": 2,
+    "interiorIds": []
+  },
+  "schemaVersion": 1
+}

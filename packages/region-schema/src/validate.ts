@@ -162,6 +162,18 @@ function checkAreaLinks(areas: readonly AreaDefinition[], report: Report): void 
           `link arrives at ${link.arrivalM} m, outside area "${link.toAreaId}"'s 0..${target.area.widthM} m extent`,
         );
       }
+      /*
+       * Links resolve both ways (SRS §6.1.2 "every link is bidirectional"). Missing the
+       * reverse leaves a real place a player can drive out of but never back into, which
+       * reads as a bug rather than a one-way road nobody authored on purpose.
+       */
+      if (target !== undefined && !target.area.links.some((back) => back.toAreaId === area.area.id)) {
+        report.error(
+          'link.not_reciprocated',
+          path,
+          `area "${area.area.id}" links to "${link.toAreaId}", which has no link back`,
+        );
+      }
 
       const clash = seenAtM.get(link.atM);
       if (clash !== undefined) {

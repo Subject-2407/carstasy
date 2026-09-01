@@ -78,7 +78,7 @@ import type {
   Road,
 } from '@carstasy/region-schema';
 import { Facing, NEUTRAL_INPUT_FRAME, PlayerState, SeatRole } from '@carstasy/shared-types';
-import type { InputFrame, RegionId, VehicleId } from '@carstasy/shared-types';
+import type { AreaLink, InputFrame, RegionId, VehicleId } from '@carstasy/shared-types';
 import { createFixedStep } from '@carstasy/utilities';
 
 import { FollowCamera } from '../game/camera.js';
@@ -105,7 +105,7 @@ import { AvatarView, avatarTextureKeys } from '../world/avatar-view.js';
 import { InteriorView } from '../world/interior-view.js';
 import { STREET_TEXTURES, StreetView } from '../world/street-view.js';
 import type { ChunkContent } from '../world/street-view.js';
-import { loadInterior, spritePathFor } from '../world/region-source.js';
+import { loadBakedArea, loadInterior, spritePathFor } from '../world/region-source.js';
 import { WheelView, wheelTextureKeys } from '../world/wheel-view.js';
 import {
   DEPTH_BIAS,
@@ -167,15 +167,32 @@ interface VehicleInstance {
   wheels: WheelView;
 }
 
+/**
+ * Where to place the player on arrival, when they got here by crossing an `AreaLink`
+ * rather than starting fresh (P2A-T4/T14). Absent means "use the area's own default
+ * spawn," exactly as booting into the region for the first time does.
+ */
+export interface AreaArrival {
+  positionM: number;
+  lateralM: number;
+  facing: Facing;
+  /** Present when the player crossed while driving — the car comes with them. */
+  vehicle?: { id: VehicleId; state: VehicleSimState };
+}
+
 export interface WorldSceneData {
   regionId: RegionId;
   baked: BakedArea;
+  arrival?: AreaArrival;
 }
 
 export class WorldScene extends Phaser.Scene {
   private regionId!: RegionId;
   private baked!: BakedArea;
   private definition!: AreaDefinition;
+  private arrival: AreaArrival | null = null;
+  /** Guards against triggering the same crossing twice while its area is loading. */
+  private pendingAreaTransition = false;
 
   private controls!: InputManager;
   private detachInput: (() => void) | null = null;
@@ -210,6 +227,8 @@ export class WorldScene extends Phaser.Scene {
     this.regionId = data.regionId;
     this.baked = data.baked;
     this.definition = data.baked.definition;
+    this.arrival = data.arrival ?? null;
+    this.pendingAreaTransition = false;
   }
 
   preload(): void {
@@ -372,10 +391,47 @@ export class WorldScene extends Phaser.Scene {
   // Setup
   // -------------------------------------------------------------------------
 
-  /** Park a car at every parking spot the area declares, so there is more than one to get into. */
+  /**
+   * Park a car at every parking spot the area declares, so there is more than one to
+   * get into. Plus one more, unparked, if the player crossed into this area still
+   * driving one (P2A-T4/T14) — carried over from the area they just left, not built
+   * fresh, so its speed, gear and RPM survive the crossing.
+   */
   private buildVehicles(container: Phaser.GameObjects.Container): void {
     const spots = this.definition.spawnPoints.filter((point) => point.kind === 'vehicle_parking');
     this.vehicles = spots.map((spot, index) => this.buildVehicleAt(container, spot, index));
+
+    const carried = this.arrival?.vehicle;
+    if (carried !== undefined) {
+      this.vehicles.push(this.buildCarriedVehicle(container, carried));
+    }
+  }
+
+  private buildCarriedVehicle(
+    container: Phaser.GameObjects.Container,
+    carried: NonNullable<AreaArrival['vehicle']>,
+  ): VehicleInstance {
+    const { sprite, id } = VEHICLE_SEDAN_001;
+    const car = this.add
+      .image(0, 0, `${id}_body_right`)
+      .setOrigin(sprite.origin.x / sprite.canvasWidth, sprite.origin.y / sprite.canvasHeight);
+    // The same paint every time: this is always the player's own car, never one of the
+    // area's parked ones, so there is no index to cycle through.
+    car.setTint(Number.parseInt(getPaletteColour(PARKED_CAR_PAINTS[0]).hex.slice(1), 16));
+    container.add(car);
+    const wheels = new WheelView(this, container, VEHICLE_SEDAN_001);
+
+    return {
+      id: carried.id,
+      state: carried.state,
+      previousPose: {
+        positionM: carried.state.positionM,
+        lateralM: carried.state.lateralM,
+        altitudeM: carried.state.altitudeM,
+      },
+      car,
+      wheels,
+    };
   }
 
   private buildVehicleAt(
@@ -424,8 +480,31 @@ export class WorldScene extends Phaser.Scene {
     };
   }
 
-  /** Put the player where the area says a player with no saved position starts. */
+  /**
+   * Put the player where the area says a player with no saved position starts — or,
+   * having just crossed an `AreaLink`, exactly where that link said to arrive
+   * (P2A-T4/T14), still driving if that is how they crossed.
+   */
   private spawnPlayer(): void {
+    const arrival = this.arrival;
+    if (arrival !== null) {
+      this.avatar = createAvatarSimState({
+        positionM: arrival.positionM,
+        lateralM: arrival.lateralM,
+        targetLateralM: arrival.lateralM,
+        facing: arrival.facing,
+        ...(arrival.vehicle === undefined
+          ? {}
+          : { state: PlayerState.Driving, vehicleId: arrival.vehicle.id, seatRole: SeatRole.Driver }),
+      });
+      this.previousAvatarPose = {
+        positionM: this.avatar.positionM,
+        lateralM: this.avatar.lateralM,
+        altitudeM: this.avatar.altitudeM,
+      };
+      return;
+    }
+
     const spawn =
       this.definition.spawnPoints.find((point) => point.kind === 'player_default') ??
       this.definition.spawnPoints[0];
@@ -855,7 +934,78 @@ export class WorldScene extends Phaser.Scene {
       this.camera.snapTo(this.cameraTarget());
     }
 
+    // Reached with the interior clamp already applied above, so a door right at an
+    // area's edge cannot trigger both at once.
+    if (this.activeInterior === null) this.checkAreaLinks();
+
     this.previousAvatarPose = previousAvatarPose;
+  }
+
+  // -------------------------------------------------------------------------
+  // Area links (P2A-T4/T14)
+  // -------------------------------------------------------------------------
+
+  /**
+   * How close to an edge triggers the crossing, in metres. Comfortably more than the
+   * sedan's own half-length, so this always fires before `roadBounds`'s hard clamp
+   * would otherwise stop the car dead at the edge of a through-road.
+   */
+  private static readonly LINK_TRIGGER_MARGIN_M = 4;
+
+  /** Whether the avatar has reached the edge one of this area's links is anchored to. */
+  private checkAreaLinks(): void {
+    if (this.pendingAreaTransition) return;
+    const widthM = this.definition.area.widthM;
+    const margin = WorldScene.LINK_TRIGGER_MARGIN_M;
+
+    for (const link of this.definition.area.links) {
+      const atStart = link.atM <= 0 && this.avatar.positionM <= margin;
+      const atEnd = link.atM >= widthM && this.avatar.positionM >= widthM - margin;
+      if (atStart || atEnd) {
+        void this.crossAreaLink(link);
+        return;
+      }
+    }
+  }
+
+  /**
+   * Leave the current area and arrive in the one a link points to (SRS §6.1.2).
+   *
+   * Phase 2A is client-only (SRS §55) — there is no room handoff yet, so "crossing" is
+   * a scene restart with the new area's baked package already in hand: `init`/`create`
+   * run again exactly as they do on first boot, `arrival` standing in for the area's
+   * own default spawn. Driving across carries the vehicle's live state along rather
+   * than rebuilding it parked, so speed, gear and RPM survive the crossing; a player
+   * on foot just walks over the border.
+   */
+  private async crossAreaLink(link: AreaLink): Promise<void> {
+    this.pendingAreaTransition = true;
+
+    const driving = isRiding(this.avatar.state);
+    const ridden = driving ? this.riddenVehicle() : null;
+
+    let baked: BakedArea;
+    try {
+      baked = await loadBakedArea(this.regionId, link.toAreaId);
+    } catch (cause) {
+      // Stay put rather than getting stuck on a load that will never finish — the
+      // usual cause is the destination area not having been baked yet.
+      console.error(`could not load area "${link.toAreaId}"`, cause);
+      this.pendingAreaTransition = false;
+      return;
+    }
+
+    const arrival: AreaArrival = {
+      positionM: link.arrivalM,
+      lateralM: ridden?.state.lateralM ?? 0,
+      facing: this.avatar.facing,
+      ...(ridden === null
+        ? {}
+        : { vehicle: { id: ridden.id, state: { ...ridden.state, positionM: link.arrivalM } } }),
+    };
+
+    const data: WorldSceneData = { regionId: this.regionId, baked, arrival };
+    this.scene.restart(data);
   }
 
   /**

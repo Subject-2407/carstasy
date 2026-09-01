@@ -1,0 +1,33 @@
+{
+  "acousticZone": "interior",
+  "ambientScale": 0.5,
+  "areaId": "sunset_strip",
+  "assetId": "building_stucco_ground_01",
+  "buildingId": "building_sunset_strip_whisky_001",
+  "depthM": 6,
+  "displayName": "Whisky a Go Go",
+  "doors": [
+    {
+      "exitsToSpawnPointId": "spawn_sunset_strip_whisky_exit",
+      "facing": -1,
+      "id": "door_sunset_strip_whisky_street",
+      "standY": 0,
+      "xM": 3
+    }
+  ],
+  "endM": 18,
+  "fixtures": [
+    {
+      "id": "fixture_sunset_strip_whisky_bar",
+      "promptRadiusM": 2,
+      "service": "event_signup",
+      "standY": 0,
+      "xM": 9
+    }
+  ],
+  "floorY": 0,
+  "heightM": 6,
+  "id": "interior_sunset_strip_whisky_001",
+  "schemaVersion": 1,
+  "startM": 0
+}

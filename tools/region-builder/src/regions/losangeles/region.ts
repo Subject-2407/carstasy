@@ -78,10 +78,10 @@ const LIGHTING: Readonly<Record<TimeState, LightingProfileEntry>> = {
 };
 
 /**
- * Los Angeles. `areaIds` grows as P2A-T13 adds `dtla`, `sunset_strip`, `beverly_hills`,
- * `santa_monica` and `venice` alongside `hollywood`; `defaultAreaId` stays `hollywood`
- * throughout — it is the migrated prototype corridor and the area every existing save,
- * test and bookmark already expects to land in.
+ * Los Angeles. Seven areas: the six from `docs/regions/losangeles.md`'s ring plus
+ * `i10`, the thin freeway corridor that closes the Venice-to-DTLA leg (P2A-T14).
+ * `defaultAreaId` stays `hollywood` — it is the migrated prototype corridor and the
+ * area every existing save, test and bookmark already expects to land in.
  */
 export function losAngelesRegion(): Region {
   return {
@@ -91,7 +91,7 @@ export function losAngelesRegion(): Region {
     timezone: 'America/Los_Angeles',
     latitude: 34.0522,
     longitude: -118.2437,
-    areaIds: ['hollywood'],
+    areaIds: ['dtla', 'hollywood', 'sunset_strip', 'beverly_hills', 'santa_monica', 'venice', 'i10'],
     defaultAreaId: 'hollywood',
     audioProfile: {
       ambienceByTimeState: Object.fromEntries(

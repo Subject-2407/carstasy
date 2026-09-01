@@ -467,10 +467,13 @@ describe('region composition (SRS §7.1, §63.13)', () => {
 });
 
 describe('area links (SRS §6.1.2)', () => {
-  /** A second area, so a link has somewhere real to point at. */
+  /** A second area, linking back to `testville_main` so links resolve both ways. */
   function otherArea(): AreaDefinition {
     const clone = structuredClone(validArea()) as AreaDefinition;
     (clone.area as { id: string }).id = 'testville_other';
+    (clone.area as unknown as { links: unknown[] }).links = [
+      { toAreaId: 'testville_main', kind: 'boulevard', atM: 5, arrivalM: 500 },
+    ];
     return clone;
   }
 
@@ -483,6 +486,20 @@ describe('area links (SRS §6.1.2)', () => {
     (source.region as unknown as { areaIds: string[] }).areaIds = ['testville_main', 'testville_other'];
     return { ...source, areas: [main, otherArea()] };
   }
+
+  it('rejects a link whose target has no link back', () => {
+    const source = validRegionSource() as RegionDefinition;
+    const main = structuredClone(source.areas[0]!) as AreaDefinition;
+    (main.area as unknown as { links: unknown[] }).links = [
+      { toAreaId: 'testville_other', kind: 'boulevard', atM: 500, arrivalM: 10 },
+    ];
+    (source.region as unknown as { areaIds: string[] }).areaIds = ['testville_main', 'testville_other'];
+    const lonely = structuredClone(validArea()) as AreaDefinition;
+    (lonely.area as { id: string }).id = 'testville_other';
+    // No links back to testville_main.
+    const result = validateRegionSource({ ...source, areas: [main, lonely] });
+    expect(result.errors.map((issue) => issue.code)).toContain('link.not_reciprocated');
+  });
 
   it('passes a link that resolves to a real area within both extents', () => {
     const result = validateRegionSource(sourceWithLink({}));
