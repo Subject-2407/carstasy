@@ -1,0 +1,663 @@
+{
+  "chunkWidthM": 128,
+  "chunks": [
+    {
+      "buildingIds": [
+        "building_hollywood_shop_001",
+        "building_hollywood_garage_001",
+        "building_hollywood_block_001"
+      ],
+      "endM": 128,
+      "index": 0,
+      "pedestrianPathIds": [
+        "path_hollywood_far",
+        "path_hollywood_near",
+        "path_hollywood_crossing_1"
+      ],
+      "roadIds": [
+        "road_hollywood_main"
+      ],
+      "spawnPointIds": [
+        "spawn_hollywood_default",
+        "spawn_hollywood_arrival",
+        "spawn_hollywood_park_01",
+        "spawn_hollywood_garage_exit"
+      ],
+      "startM": 0,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_hollywood_block_001",
+        "building_hollywood_store_001",
+        "building_hollywood_tower_001",
+        "building_hollywood_block_002"
+      ],
+      "endM": 256,
+      "index": 1,
+      "pedestrianPathIds": [
+        "path_hollywood_far",
+        "path_hollywood_near",
+        "path_hollywood_crossing_1"
+      ],
+      "roadIds": [
+        "road_hollywood_main"
+      ],
+      "spawnPointIds": [
+        "spawn_hollywood_store_exit"
+      ],
+      "startM": 128,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_hollywood_block_002",
+        "building_hollywood_block_003",
+        "building_hollywood_tower_002"
+      ],
+      "endM": 384,
+      "index": 2,
+      "pedestrianPathIds": [
+        "path_hollywood_far",
+        "path_hollywood_near"
+      ],
+      "roadIds": [
+        "road_hollywood_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 256,
+      "zoneIds": [
+        "zone_hollywood_plaza"
+      ]
+    },
+    {
+      "buildingIds": [
+        "building_hollywood_tower_002",
+        "building_hollywood_block_004",
+        "building_hollywood_block_005"
+      ],
+      "endM": 512,
+      "index": 3,
+      "pedestrianPathIds": [
+        "path_hollywood_far",
+        "path_hollywood_near",
+        "path_hollywood_crossing_2"
+      ],
+      "roadIds": [
+        "road_hollywood_main"
+      ],
+      "spawnPointIds": [
+        "spawn_hollywood_park_02"
+      ],
+      "startM": 384,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_hollywood_tower_003",
+        "building_hollywood_block_006"
+      ],
+      "endM": 640,
+      "index": 4,
+      "pedestrianPathIds": [
+        "path_hollywood_far",
+        "path_hollywood_near",
+        "path_hollywood_crossing_2"
+      ],
+      "roadIds": [
+        "road_hollywood_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 512,
+      "zoneIds": [
+        "zone_hollywood_underpass"
+      ]
+    },
+    {
+      "buildingIds": [
+        "building_hollywood_block_006",
+        "building_hollywood_block_007"
+      ],
+      "endM": 768,
+      "index": 5,
+      "pedestrianPathIds": [
+        "path_hollywood_far",
+        "path_hollywood_near"
+      ],
+      "roadIds": [
+        "road_hollywood_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 640,
+      "zoneIds": [
+        "zone_hollywood_underpass"
+      ]
+    },
+    {
+      "buildingIds": [
+        "building_hollywood_block_008",
+        "building_hollywood_tower_004"
+      ],
+      "endM": 896,
+      "index": 6,
+      "pedestrianPathIds": [
+        "path_hollywood_far",
+        "path_hollywood_near"
+      ],
+      "roadIds": [
+        "road_hollywood_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 768,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_hollywood_block_009"
+      ],
+      "endM": 1024,
+      "index": 7,
+      "pedestrianPathIds": [
+        "path_hollywood_far",
+        "path_hollywood_near"
+      ],
+      "roadIds": [
+        "road_hollywood_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 896,
+      "zoneIds": [
+        "zone_hollywood_lot"
+      ]
+    },
+    {
+      "buildingIds": [],
+      "endM": 1152,
+      "index": 8,
+      "pedestrianPathIds": [
+        "path_hollywood_far",
+        "path_hollywood_near"
+      ],
+      "roadIds": [
+        "road_hollywood_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 1024,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [],
+      "endM": 1280,
+      "index": 9,
+      "pedestrianPathIds": [
+        "path_hollywood_far",
+        "path_hollywood_near"
+      ],
+      "roadIds": [
+        "road_hollywood_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 1152,
+      "zoneIds": []
+    }
+  ],
+  "definition": {
+    "area": {
+      "defaultSpawnM": 96,
+      "displayName": "Hollywood",
+      "generation": {
+        "profile": "losangeles_boulevard",
+        "seed": 20260212
+      },
+      "id": "hollywood",
+      "interiorIds": [
+        "interior_hollywood_garage_001",
+        "interior_hollywood_store_001"
+      ],
+      "links": [],
+      "regionId": "losangeles",
+      "weatherModifiers": {
+        "fogBias": 0,
+        "windShelter": 0
+      },
+      "widthM": 1280
+    },
+    "buildings": [
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 7,
+        "id": "building_hollywood_shop_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 16,
+        "xM": 40
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "entrance": {
+          "interiorId": "interior_hollywood_garage_001",
+          "promptRadiusM": 2,
+          "standY": -1.625,
+          "xM": 86
+        },
+        "groundY": -2.375,
+        "heightM": 8,
+        "id": "building_hollywood_garage_001",
+        "kind": "special",
+        "parallaxLayerId": "gameplay",
+        "service": "garage",
+        "widthM": 24,
+        "xM": 74
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 10,
+        "id": "building_hollywood_block_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 20,
+        "xM": 108
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "entrance": {
+          "interiorId": "interior_hollywood_store_001",
+          "promptRadiusM": 2,
+          "standY": -1.625,
+          "xM": 149
+        },
+        "groundY": -2.375,
+        "heightM": 9,
+        "id": "building_hollywood_store_001",
+        "kind": "enterable",
+        "parallaxLayerId": "gameplay",
+        "widthM": 18,
+        "xM": 140
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 26,
+        "id": "building_hollywood_tower_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 32,
+        "xM": 190
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 7,
+        "id": "building_hollywood_block_002",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 24,
+        "xM": 240
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 13,
+        "id": "building_hollywood_block_003",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 28,
+        "xM": 300
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 32,
+        "id": "building_hollywood_tower_002",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 36,
+        "xM": 360
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 7,
+        "id": "building_hollywood_block_004",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 22,
+        "xM": 430
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 10,
+        "id": "building_hollywood_block_005",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 26,
+        "xM": 470
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 29,
+        "id": "building_hollywood_tower_003",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 30,
+        "xM": 540
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 7,
+        "id": "building_hollywood_block_006",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 24,
+        "xM": 620
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 16,
+        "id": "building_hollywood_block_007",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 30,
+        "xM": 700
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 7,
+        "id": "building_hollywood_block_008",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 26,
+        "xM": 790
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 23,
+        "id": "building_hollywood_tower_004",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 34,
+        "xM": 860
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 10,
+        "id": "building_hollywood_block_009",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 28,
+        "xM": 940
+      }
+    ],
+    "nodes": [],
+    "parallaxLayers": [
+      {
+        "depth": 0,
+        "factor": 0,
+        "id": "sky"
+      },
+      {
+        "assetId": "env_losangeles_skyline_far_01",
+        "depth": 1,
+        "factor": 0.1,
+        "id": "skyline_far",
+        "tile": true,
+        "yOffsetPx": 18
+      },
+      {
+        "assetId": "env_losangeles_skyline_mid_01",
+        "depth": 2,
+        "factor": 0.3,
+        "id": "buildings_mid",
+        "tile": true,
+        "yOffsetPx": 82
+      },
+      {
+        "depth": 3,
+        "factor": 0.7,
+        "id": "buildings_main"
+      },
+      {
+        "depth": 4,
+        "factor": 1,
+        "id": "gameplay"
+      },
+      {
+        "depth": 5,
+        "factor": 1.15,
+        "id": "foreground"
+      }
+    ],
+    "pedestrianPaths": [
+      {
+        "centreY": -1.625,
+        "connectsToPathIds": [
+          "path_hollywood_crossing_1",
+          "path_hollywood_crossing_2"
+        ],
+        "endM": 1280,
+        "id": "path_hollywood_far",
+        "kind": "sidewalk",
+        "servesBuildingIds": [
+          "building_hollywood_garage_001",
+          "building_hollywood_store_001"
+        ],
+        "startM": 0,
+        "widthM": 1.5
+      },
+      {
+        "centreY": 5.375,
+        "connectsToPathIds": [
+          "path_hollywood_crossing_1",
+          "path_hollywood_crossing_2"
+        ],
+        "endM": 1280,
+        "id": "path_hollywood_near",
+        "kind": "sidewalk",
+        "startM": 0,
+        "widthM": 1.5
+      },
+      {
+        "centreY": 1.875,
+        "connectsToPathIds": [
+          "path_hollywood_far",
+          "path_hollywood_near"
+        ],
+        "crossesLaneIds": [
+          "road_hollywood_main_0",
+          "road_hollywood_main_1",
+          "road_hollywood_main_2",
+          "road_hollywood_main_3"
+        ],
+        "endM": 130,
+        "id": "path_hollywood_crossing_1",
+        "kind": "crossing",
+        "startM": 126,
+        "widthM": 8.5
+      },
+      {
+        "centreY": 1.875,
+        "connectsToPathIds": [
+          "path_hollywood_far",
+          "path_hollywood_near"
+        ],
+        "crossesLaneIds": [
+          "road_hollywood_main_0",
+          "road_hollywood_main_1",
+          "road_hollywood_main_2",
+          "road_hollywood_main_3"
+        ],
+        "endM": 514,
+        "id": "path_hollywood_crossing_2",
+        "kind": "crossing",
+        "startM": 510,
+        "widthM": 8.5
+      }
+    ],
+    "roads": [
+      {
+        "baselineY": 0,
+        "endM": 1280,
+        "id": "road_hollywood_main",
+        "kind": "boulevard",
+        "lanes": [
+          {
+            "direction": -1,
+            "id": "road_hollywood_main_0",
+            "index": 0,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_hollywood_main_1"
+              }
+            ]
+          },
+          {
+            "direction": -1,
+            "id": "road_hollywood_main_1",
+            "index": 1,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_hollywood_main_0"
+              },
+              {
+                "kind": "adjacent",
+                "minHandling": 35,
+                "to": "road_hollywood_main_2"
+              }
+            ]
+          },
+          {
+            "direction": 1,
+            "id": "road_hollywood_main_2",
+            "index": 2,
+            "links": [
+              {
+                "kind": "adjacent",
+                "minHandling": 35,
+                "to": "road_hollywood_main_1"
+              },
+              {
+                "kind": "adjacent",
+                "to": "road_hollywood_main_3"
+              }
+            ]
+          },
+          {
+            "direction": 1,
+            "id": "road_hollywood_main_3",
+            "index": 3,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_hollywood_main_2"
+              }
+            ]
+          }
+        ],
+        "name": "Sunset Boulevard",
+        "speedLimitKph": 55,
+        "startM": 0,
+        "surface": "asphalt"
+      }
+    ],
+    "schemaVersion": 1,
+    "spawnPoints": [
+      {
+        "facing": 1,
+        "id": "spawn_hollywood_default",
+        "kind": "player_default",
+        "xM": 96,
+        "yM": -1.625
+      },
+      {
+        "facing": 1,
+        "id": "spawn_hollywood_arrival",
+        "kind": "travel_arrival",
+        "xM": 100,
+        "yM": -1.625
+      },
+      {
+        "facing": 1,
+        "id": "spawn_hollywood_park_01",
+        "kind": "vehicle_parking",
+        "laneId": "road_hollywood_main_3",
+        "xM": 112
+      },
+      {
+        "facing": 1,
+        "id": "spawn_hollywood_park_02",
+        "kind": "vehicle_parking",
+        "laneId": "road_hollywood_main_3",
+        "xM": 480
+      },
+      {
+        "facing": 1,
+        "fromInteriorId": "interior_hollywood_garage_001",
+        "id": "spawn_hollywood_garage_exit",
+        "kind": "interior_exit",
+        "xM": 86,
+        "yM": -1.625
+      },
+      {
+        "facing": 1,
+        "fromInteriorId": "interior_hollywood_store_001",
+        "id": "spawn_hollywood_store_exit",
+        "kind": "interior_exit",
+        "xM": 149,
+        "yM": -1.625
+      }
+    ],
+    "zones": [
+      {
+        "acousticZone": "underpass",
+        "endM": 700,
+        "id": "zone_hollywood_underpass",
+        "kind": "acoustic",
+        "reverbMix": 0.45,
+        "startM": 640
+      },
+      {
+        "bottomY": -0.625,
+        "endM": 300,
+        "id": "zone_hollywood_plaza",
+        "kind": "no_vehicles",
+        "startM": 264,
+        "topY": -2.375
+      },
+      {
+        "bottomY": -0.625,
+        "endM": 940,
+        "id": "zone_hollywood_lot",
+        "kind": "surface",
+        "startM": 900,
+        "surface": "dirt",
+        "topY": -3.625
+      }
+    ]
+  },
+  "manifest": {
+    "assetIds": [
+      "building_brick_ground_01",
+      "building_office_ground_01",
+      "building_stucco_ground_01",
+      "env_losangeles_skyline_far_01",
+      "env_losangeles_skyline_mid_01"
+    ],
+    "chunkCount": 10,
+    "interiorIds": [
+      "interior_hollywood_garage_001",
+      "interior_hollywood_store_001"
+    ]
+  },
+  "schemaVersion": 1
+}

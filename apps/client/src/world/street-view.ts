@@ -18,7 +18,7 @@
 import Phaser from 'phaser';
 import { LANE_SPACING_M, metresToPixels } from '@carstasy/game-data';
 import { laneBand, laneCentreY, pathBand } from '@carstasy/region-schema';
-import type { Building, PedestrianPath, RegionDefinition, Road } from '@carstasy/region-schema';
+import type { AreaDefinition, Building, PedestrianPath, Road } from '@carstasy/region-schema';
 import { DEPTH_BIAS, GROUND_SCREEN_Y, depthFor, localY } from './world-geometry.js';
 import type { ObjectPool } from '../game/object-pool.js';
 
@@ -61,7 +61,7 @@ const KERB_PX = 4;
 
 export interface StreetViewOptions {
   scene: Phaser.Scene;
-  definition: RegionDefinition;
+  definition: AreaDefinition;
   /** Container every chunk's objects are added to — the gameplay parallax layer. */
   container: Phaser.GameObjects.Container;
   pools: StreetViewPools;
@@ -76,7 +76,7 @@ export interface StreetViewOptions {
  */
 export class StreetView {
   private readonly scene: Phaser.Scene;
-  private readonly definition: RegionDefinition;
+  private readonly definition: AreaDefinition;
   private readonly container: Phaser.GameObjects.Container;
   private readonly pools: StreetViewPools;
 

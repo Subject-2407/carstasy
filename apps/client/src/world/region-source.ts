@@ -18,7 +18,7 @@
  * texture-bind optimisation and belongs with the rest of the performance pass (P9-T6).
  */
 
-import type { BakedRegion, InteriorDefinition } from '@carstasy/region-schema';
+import type { BakedArea, BakedRegion, InteriorDefinition } from '@carstasy/region-schema';
 
 /** Where the asset tree is served from. Vite serves the repository's `assets/` at root. */
 export const ASSET_BASE = '';
@@ -91,7 +91,11 @@ export function spritePathFor(assetId: string, vehicleBrandId?: string): string 
 
 export class RegionLoadError extends Error {}
 
-/** Fetch a baked region package. */
+/**
+ * Fetch the small region package: identity, `defaultAreaId`, and which areas exist.
+ * The first thing a client loads — everything else (the area itself, its interiors)
+ * is fetched separately once it is known which area is wanted (SRS §6.1).
+ */
 export async function loadBakedRegion(regionId: string): Promise<BakedRegion> {
   const url = `${ASSET_BASE}/regions/${regionId}/region.json`;
   const response = await fetch(url);
@@ -101,18 +105,35 @@ export async function loadBakedRegion(regionId: string): Promise<BakedRegion> {
     );
   }
   const baked = (await response.json()) as BakedRegion;
-  if (baked.definition?.region?.id !== regionId) {
+  if (baked.region?.id !== regionId) {
     throw new RegionLoadError(`region package at ${url} declares a different region`);
   }
   return baked;
 }
 
-/** Fetch one of a region's interiors. Used as the `InteriorLoader`'s fetcher. */
+/** Fetch one area's baked package — roads, buildings, chunks, manifest. */
+export async function loadBakedArea(regionId: string, areaId: string): Promise<BakedArea> {
+  const url = `${ASSET_BASE}/regions/${regionId}/areas/${areaId}/area.json`;
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new RegionLoadError(
+      `area "${areaId}" is not built (${response.status} from ${url}) — run pnpm regions:build`,
+    );
+  }
+  const baked = (await response.json()) as BakedArea;
+  if (baked.definition?.area?.id !== areaId) {
+    throw new RegionLoadError(`area package at ${url} declares a different area`);
+  }
+  return baked;
+}
+
+/** Fetch one of an area's interiors. Used as the `InteriorLoader`'s fetcher. */
 export async function loadInterior(
   regionId: string,
+  areaId: string,
   interiorId: string,
 ): Promise<InteriorDefinition> {
-  const url = `${ASSET_BASE}/regions/${regionId}/interiors/${interiorId}.json`;
+  const url = `${ASSET_BASE}/regions/${regionId}/areas/${areaId}/interiors/${interiorId}.json`;
   const response = await fetch(url);
   if (!response.ok) {
     throw new RegionLoadError(`interior "${interiorId}" is not built (${response.status})`);

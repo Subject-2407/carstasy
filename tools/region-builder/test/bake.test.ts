@@ -6,36 +6,37 @@ import {
   nearestEntrance,
   pathAt,
   resolveLaneChange,
-  validateRegionDefinition,
+  validateAreaDefinition,
   vehicleTrespass,
 } from '@carstasy/region-schema';
-import type { RegionDefinition } from '@carstasy/region-schema';
-import { bakeRegion, serializeBaked } from '../src/bake.js';
+import type { AreaDefinition } from '@carstasy/region-schema';
+import { bakeArea, bakeRegion, serializeBaked } from '../src/bake.js';
 import {
-  LOSANGELES_LAYOUT,
-  losAngelesInteriors,
-  losAngelesRegion,
-} from '../src/regions/losangeles.js';
+  HOLLYWOOD_LAYOUT,
+  hollywoodArea,
+  hollywoodInteriors,
+  losAngelesRegionSource,
+} from '../src/regions/losangeles/index.js';
 
-const definition = losAngelesRegion();
-const interiors = losAngelesInteriors();
-const baked = bakeRegion(definition, interiors);
+const definition = hollywoodArea();
+const interiors = hollywoodInteriors();
+const baked = bakeArea(definition, interiors);
 
-describe('the Los Angeles corridor is valid data', () => {
-  it('passes the region validator with no errors and no warnings', () => {
-    const result = validateRegionDefinition(definition);
+describe('the Hollywood corridor is valid data', () => {
+  it('passes the area validator with no errors and no warnings', () => {
+    const result = validateAreaDefinition(definition);
     expect(result.issues).toEqual([]);
   });
 
   it('bakes cleanly, interiors included', () => {
     expect(baked.issues).toEqual([]);
     expect(baked.ok).toBe(true);
-    expect(baked.region).not.toBeNull();
+    expect(baked.area).not.toBeNull();
   });
 
   it('lays four lanes out on the canonical spacing', () => {
     const road = definition.roads[0]!;
-    expect(road.lanes.length).toBe(LOSANGELES_LAYOUT.laneCount);
+    expect(road.lanes.length).toBe(HOLLYWOOD_LAYOUT.laneCount);
     expect(laneCentreY(road, road.lanes[0]!)).toBe(0);
     expect(laneCentreY(road, road.lanes[3]!)).toBe(LANE_SPACING_M * 3);
   });
@@ -79,17 +80,17 @@ describe('the Los Angeles corridor is valid data', () => {
   });
 
   it('puts a pavement on both sides and crossings that reach both', () => {
-    expect(pathAt(definition, 200, LOSANGELES_LAYOUT.farWalkY)?.id).toBe('path_losangeles_far');
-    expect(pathAt(definition, 200, LOSANGELES_LAYOUT.nearWalkY)?.id).toBe('path_losangeles_near');
-    for (const crossing of LOSANGELES_LAYOUT.crossings) {
-      expect(pathAt(definition, crossing, LOSANGELES_LAYOUT.farWalkY)?.kind).toBe('crossing');
-      expect(pathAt(definition, crossing, LOSANGELES_LAYOUT.nearWalkY)?.kind).toBe('crossing');
+    expect(pathAt(definition, 200, HOLLYWOOD_LAYOUT.farWalkY)?.id).toBe('path_hollywood_far');
+    expect(pathAt(definition, 200, HOLLYWOOD_LAYOUT.nearWalkY)?.id).toBe('path_hollywood_near');
+    for (const crossing of HOLLYWOOD_LAYOUT.crossings) {
+      expect(pathAt(definition, crossing, HOLLYWOOD_LAYOUT.farWalkY)?.kind).toBe('crossing');
+      expect(pathAt(definition, crossing, HOLLYWOOD_LAYOUT.nearWalkY)?.kind).toBe('crossing');
     }
   });
 
   it('lets a car use a crossing and not a pavement', () => {
-    expect(vehicleTrespass(definition, LOSANGELES_LAYOUT.crossings[0] as number, 0)).toBeNull();
-    expect(vehicleTrespass(definition, 300, LOSANGELES_LAYOUT.farWalkY)?.kind).toBe('sidewalk');
+    expect(vehicleTrespass(definition, HOLLYWOOD_LAYOUT.crossings[0] as number, 0)).toBeNull();
+    expect(vehicleTrespass(definition, 300, HOLLYWOOD_LAYOUT.farWalkY)?.kind).toBe('sidewalk');
   });
 
   it('puts a door within reach of where a player spawns', () => {
@@ -141,36 +142,36 @@ describe('the Los Angeles corridor is valid data', () => {
   });
 });
 
-describe('baking', () => {
-  it('indexes every chunk the region spans', () => {
-    const region = baked.region!;
-    const expectedChunkCount = Math.ceil(LOSANGELES_LAYOUT.widthM / CHUNK_WIDTH_M);
-    expect(region.manifest.chunkCount).toBe(expectedChunkCount);
-    expect(region.chunks.length).toBe(expectedChunkCount);
-    expect(region.chunks[0]!.startM).toBe(0);
-    expect(region.chunks[expectedChunkCount - 1]!.endM).toBe(LOSANGELES_LAYOUT.widthM);
+describe('baking an area', () => {
+  it('indexes every chunk the area spans', () => {
+    const area = baked.area!;
+    const expectedChunkCount = Math.ceil(HOLLYWOOD_LAYOUT.widthM / CHUNK_WIDTH_M);
+    expect(area.manifest.chunkCount).toBe(expectedChunkCount);
+    expect(area.chunks.length).toBe(expectedChunkCount);
+    expect(area.chunks[0]!.startM).toBe(0);
+    expect(area.chunks[expectedChunkCount - 1]!.endM).toBe(HOLLYWOOD_LAYOUT.widthM);
   });
 
   it('precomputes what is in a chunk, so the streamer does not rescan', () => {
     /*
      * The streamer asks this sixty times a second across every client, and the answer
      * is the same every time. Doing it once at build time is the difference between
-     * an index lookup and a scan of every road and building in the region.
+     * an index lookup and a scan of every road and building in the area.
      */
-    const chunk = baked.region!.chunks[0]!;
-    expect(chunk.roadIds).toContain('road_losangeles_main');
-    expect(chunk.buildingIds).toContain('building_losangeles_garage_001');
-    expect(chunk.spawnPointIds).toContain('spawn_losangeles_default');
+    const chunk = baked.area!.chunks[0]!;
+    expect(chunk.roadIds).toContain('road_hollywood_main');
+    expect(chunk.buildingIds).toContain('building_hollywood_garage_001');
+    expect(chunk.spawnPointIds).toContain('spawn_hollywood_default');
   });
 
   it('carries a long road in every chunk it crosses', () => {
-    for (const chunk of baked.region!.chunks) {
-      expect(chunk.roadIds, `chunk ${chunk.index}`).toContain('road_losangeles_main');
+    for (const chunk of baked.area!.chunks) {
+      expect(chunk.roadIds, `chunk ${chunk.index}`).toContain('road_hollywood_main');
     }
   });
 
-  it('lists every asset the region needs, sorted and deduplicated', () => {
-    const { assetIds } = baked.region!.manifest;
+  it('lists every asset the area needs, sorted and deduplicated', () => {
+    const { assetIds } = baked.area!.manifest;
     expect(assetIds).toEqual([...assetIds].sort());
     expect(new Set(assetIds).size).toBe(assetIds.length);
     expect(assetIds).toContain('env_losangeles_skyline_far_01');
@@ -181,62 +182,95 @@ describe('baking', () => {
   });
 
   it('lists the interiors separately, because they load separately', () => {
-    expect(baked.region!.manifest.interiorIds).toEqual([
-      'interior_losangeles_garage_001',
-      'interior_losangeles_store_001',
+    expect(baked.area!.manifest.interiorIds).toEqual([
+      'interior_hollywood_garage_001',
+      'interior_hollywood_store_001',
     ]);
   });
 });
 
-describe('a bad region does not bake', () => {
-  function broken(mutate: (definition: RegionDefinition) => void): RegionDefinition {
-    const copy = structuredClone(definition) as RegionDefinition;
+describe('a bad area does not bake', () => {
+  function broken(mutate: (definition: AreaDefinition) => void): AreaDefinition {
+    const copy = structuredClone(definition) as AreaDefinition;
     mutate(copy);
     return copy;
   }
 
   it('refuses on an error and writes nothing', () => {
-    // A half-written region package is worse than an out-of-date one: the second is
+    // A half-written area package is worse than an out-of-date one: the second is
     // obvious and the first is not.
-    const result = bakeRegion(
-      broken((region) => {
-        (region.roads[0]!.lanes[0]! as { links: unknown }).links = [
+    const result = bakeArea(
+      broken((area) => {
+        (area.roads[0]!.lanes[0]! as { links: unknown }).links = [
           { to: 'road_nowhere_0', kind: 'adjacent' },
         ];
       }),
       interiors,
     );
     expect(result.ok).toBe(false);
-    expect(result.region).toBeNull();
+    expect(result.area).toBeNull();
     expect(result.issues.map((issue) => issue.code)).toContain('lane.unknown_link_target');
   });
 
   it('refuses when a door opens onto an interior nobody supplied', () => {
-    const result = bakeRegion(definition, []);
+    const result = bakeArea(definition, []);
     expect(result.ok).toBe(false);
     expect(result.issues.map((issue) => issue.code)).toContain('interior.missing');
   });
 
   it('bakes despite a warning, because a warning is worth knowing and not worth blocking', () => {
-    const result = bakeRegion(
-      broken((region) => {
-        (region.roads[0]! as { endM: number }).endM = region.region.widthM + 40;
+    const result = bakeArea(
+      broken((area) => {
+        (area.roads[0]! as { endM: number }).endM = area.area.widthM + 40;
       }),
       interiors,
     );
     expect(result.ok).toBe(true);
-    expect(result.issues.map((issue) => issue.code)).toContain('road.outside_region');
+    expect(result.issues.map((issue) => issue.code)).toContain('road.outside_area');
+  });
+});
+
+describe('baking a region', () => {
+  const regionBake = bakeRegion(losAngelesRegionSource());
+
+  it('bakes the region and every area inside it', () => {
+    expect(regionBake.ok).toBe(true);
+    expect(regionBake.region).not.toBeNull();
+    expect(regionBake.areas.get('hollywood')?.ok).toBe(true);
+  });
+
+  it('lists every area that belongs to the region, and the region-level assets', () => {
+    expect(regionBake.region!.manifest.areaIds).toEqual(['hollywood']);
+    expect(regionBake.region!.manifest.assetIds).toContain('sfx_env_losangeles_ambience_noon');
+  });
+
+  it('does not embed area geometry in the region package', () => {
+    expect(regionBake.region).not.toHaveProperty('chunks');
+    expect(regionBake.region).not.toHaveProperty('definition');
+  });
+
+  it('refuses the whole region when one area fails to validate', () => {
+    const broken = losAngelesRegionSource();
+    const brokenHollywood = structuredClone(broken.areas[0]!.definition) as AreaDefinition;
+    brokenHollywood.spawnPoints = [];
+    const result = bakeRegion({
+      ...broken,
+      areas: [{ definition: brokenHollywood, interiors: broken.areas[0]!.interiors }],
+    });
+    expect(result.ok).toBe(false);
+    expect(result.region).toBeNull();
+    expect(result.issues.map((issue) => issue.code)).toContain('spawn.no_player_default');
   });
 });
 
 describe('serialization is deterministic', () => {
   it('produces identical bytes for two bakes of the same source', () => {
     /*
-     * Not a nicety. A baked region that changes on every build shows up in every
+     * Not a nicety. A baked package that changes on every build shows up in every
      * commit, and with regions in Git LFS that grows the store for nothing.
      */
-    const first = serializeBaked(bakeRegion(losAngelesRegion(), losAngelesInteriors()).region);
-    const second = serializeBaked(bakeRegion(losAngelesRegion(), losAngelesInteriors()).region);
+    const first = serializeBaked(bakeArea(hollywoodArea(), hollywoodInteriors()).area);
+    const second = serializeBaked(bakeArea(hollywoodArea(), hollywoodInteriors()).area);
     expect(first).toBe(second);
   });
 
@@ -248,7 +282,7 @@ describe('serialization is deterministic', () => {
   });
 
   it('carries no timestamp or build id', () => {
-    const text = serializeBaked(baked.region);
+    const text = serializeBaked(baked.area);
     expect(text).not.toMatch(/builtAt|timestamp|buildId/i);
   });
 });

@@ -12,9 +12,9 @@ import {
   resolveLaneChange,
 } from '../src/index.js';
 import type { LanePlacement, Lane, Road } from '../src/index.js';
-import { validRegion } from './fixture.js';
+import { validArea } from './fixture.js';
 
-const definition = validRegion();
+const definition = validArea();
 const main = definition.roads[0] as Road;
 const [inner, outer] = main.lanes as readonly [Lane, Lane];
 

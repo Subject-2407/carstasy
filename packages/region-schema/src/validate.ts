@@ -1,15 +1,16 @@
 /**
- * Region definition validation.
+ * Region and area definition validation.
  *
- * A region is data, and the whole bet of the design is that a new region is *only*
- * data (SRS §27.3). That bet only pays off if bad data fails at build time with a
- * message that says what is wrong — otherwise every authoring mistake becomes a
- * runtime mystery, and the answer to "why can't I drive down this street" turns out
- * to be a lane id with a typo in it.
+ * An area is data, and the whole bet of the design is that a new area is *only* data
+ * (SRS §27.4). That bet only pays off if bad data fails at build time with a message
+ * that says what is wrong — otherwise every authoring mistake becomes a runtime
+ * mystery, and the answer to "why can't I drive down this street" turns out to be a
+ * lane id with a typo in it.
  *
  * So this is deliberately unforgiving about references. A lane link to a lane that
  * does not exist, a door to a building that is not there, a crossing over a lane on
- * another road: all errors, all named.
+ * another road, an area link to an area that is not in the region: all errors, all
+ * named.
  *
  * Hand-written rather than a schema library, matching `tools/asset-validator`: the
  * shape is small and stable, and the interesting checks are relational — that a
@@ -20,9 +21,10 @@
 import { GAMEPLAY_PARALLAX_FACTOR, isForeground } from './parallax.js';
 import { pathsTouch } from './pedestrian.js';
 import { laneCentreY } from './road.js';
-import type { RegionDefinition } from './definition.js';
+import type { AreaDefinition, RegionDefinition } from './definition.js';
 import type { Lane, Road } from './road.js';
 import type { Zone } from './surfaces.js';
+import type { Region } from '@carstasy/shared-types';
 import type { ZoneKind } from '@carstasy/shared-types';
 
 export type IssueSeverity = 'error' | 'warning';
@@ -68,26 +70,26 @@ function duplicates(values: readonly string[]): string[] {
 }
 
 // ---------------------------------------------------------------------------
+// Region-level checks
+// ---------------------------------------------------------------------------
 
-function checkRegion(definition: RegionDefinition, report: Report): void {
-  if (definition.schemaVersion !== 1) {
+function checkRegion(region: Region, report: Report): void {
+  if (region.areaIds.length === 0) {
     report.error(
-      'region.bad_schema_version',
-      'schemaVersion',
-      `unsupported schemaVersion ${String(definition.schemaVersion)}`,
-      'A baked region package built against a different schema will not load correctly.',
+      'region.no_areas',
+      'region.areaIds',
+      `region "${region.id}" declares no areas`,
+      'A region with nothing playable inside it is not a region yet.',
     );
   }
-
-  const { region } = definition;
-  if (!(region.widthM > 0)) {
-    report.error('region.bad_width', 'region.widthM', `widthM must be positive, got ${region.widthM}`);
+  for (const duplicate of duplicates(region.areaIds)) {
+    report.error('region.duplicate_area_id', 'region.areaIds', `duplicate area id "${duplicate}"`);
   }
-  if (region.defaultSpawnM < 0 || region.defaultSpawnM > region.widthM) {
+  if (!region.areaIds.includes(region.defaultAreaId)) {
     report.error(
-      'region.spawn_outside',
-      'region.defaultSpawnM',
-      `defaultSpawnM ${region.defaultSpawnM} is outside the region's 0..${region.widthM} m extent`,
+      'region.unknown_default_area',
+      'region.defaultAreaId',
+      `defaultAreaId "${region.defaultAreaId}" is not one of the region's areaIds`,
     );
   }
   if (region.timezone.length === 0) {
@@ -100,10 +102,85 @@ function checkRegion(definition: RegionDefinition, report: Report): void {
   }
 }
 
-function checkParallax(definition: RegionDefinition, report: Report): void {
-  const layers = definition.parallaxLayers;
+// ---------------------------------------------------------------------------
+// Area-level checks
+// ---------------------------------------------------------------------------
+
+function checkArea(area: AreaDefinition, report: Report): void {
+  if (area.schemaVersion !== 1) {
+    report.error(
+      'area.bad_schema_version',
+      'schemaVersion',
+      `unsupported schemaVersion ${String(area.schemaVersion)}`,
+      'A baked area package built against a different schema will not load correctly.',
+    );
+  }
+
+  const { widthM, defaultSpawnM } = area.area;
+  if (!(widthM > 0)) {
+    report.error('area.bad_width', 'area.widthM', `widthM must be positive, got ${widthM}`);
+  }
+  if (defaultSpawnM < 0 || defaultSpawnM > widthM) {
+    report.error(
+      'area.spawn_outside',
+      'area.defaultSpawnM',
+      `defaultSpawnM ${defaultSpawnM} is outside the area's 0..${widthM} m extent`,
+    );
+  }
+}
+
+function checkAreaLinks(areas: readonly AreaDefinition[], report: Report): void {
+  const areaIds = new Set(areas.map((area) => area.area.id));
+
+  areas.forEach((area, areaIndex) => {
+    const seenAtM = new Map<number, number>();
+
+    area.area.links.forEach((link, linkIndex) => {
+      const path = `areas[${areaIndex}].area.links[${linkIndex}]`;
+      if (!areaIds.has(link.toAreaId)) {
+        report.error(
+          'link.unknown_target',
+          path,
+          `area "${area.area.id}" links to unknown area "${link.toAreaId}"`,
+        );
+      }
+      if (link.toAreaId === area.area.id) {
+        report.error('link.self_link', path, `area "${area.area.id}" links to itself`);
+      }
+      if (link.atM < 0 || link.atM > area.area.widthM) {
+        report.error(
+          'link.at_outside_area',
+          path,
+          `link at ${link.atM} m is outside area "${area.area.id}"'s 0..${area.area.widthM} m extent`,
+        );
+      }
+      const target = areas.find((candidate) => candidate.area.id === link.toAreaId);
+      if (target !== undefined && (link.arrivalM < 0 || link.arrivalM > target.area.widthM)) {
+        report.error(
+          'link.arrival_outside_target',
+          path,
+          `link arrives at ${link.arrivalM} m, outside area "${link.toAreaId}"'s 0..${target.area.widthM} m extent`,
+        );
+      }
+
+      const clash = seenAtM.get(link.atM);
+      if (clash !== undefined) {
+        report.error(
+          'link.overlapping_anchor',
+          path,
+          `link shares atM ${link.atM} with area.links[${clash}]`,
+          'Two links anchored at the same point are indistinguishable to a player crossing it.',
+        );
+      }
+      seenAtM.set(link.atM, linkIndex);
+    });
+  });
+}
+
+function checkParallax(area: AreaDefinition, report: Report): void {
+  const layers = area.parallaxLayers;
   if (layers.length === 0) {
-    report.error('parallax.empty', 'parallaxLayers', 'a region must declare at least a gameplay layer');
+    report.error('parallax.empty', 'parallaxLayers', 'an area must declare at least a gameplay layer');
     return;
   }
 
@@ -187,24 +264,24 @@ function checkParallax(definition: RegionDefinition, report: Report): void {
   }
 }
 
-function checkRoads(definition: RegionDefinition, report: Report): void {
-  for (const duplicate of duplicates(definition.roads.map((road) => road.id))) {
+function checkRoads(area: AreaDefinition, report: Report): void {
+  for (const duplicate of duplicates(area.roads.map((road) => road.id))) {
     report.error('road.duplicate_id', 'roads', `duplicate road id "${duplicate}"`);
   }
 
-  const nodeIds = new Set(definition.nodes.map((node) => node.id));
-  const { widthM } = definition.region;
+  const nodeIds = new Set(area.nodes.map((node) => node.id));
+  const { widthM } = area.area;
 
-  definition.roads.forEach((road, roadIndex) => {
+  area.roads.forEach((road, roadIndex) => {
     const path = `roads[${roadIndex}]`;
     if (!(road.endM > road.startM)) {
       report.error('road.bad_extent', path, `road "${road.id}" ends at ${road.endM} m, at or before its start ${road.startM} m`);
     }
     if (road.startM < 0 || road.endM > widthM) {
       report.warn(
-        'road.outside_region',
+        'road.outside_area',
         path,
-        `road "${road.id}" spans ${road.startM}..${road.endM} m, outside the region's 0..${widthM} m`,
+        `road "${road.id}" spans ${road.startM}..${road.endM} m, outside the area's 0..${widthM} m`,
       );
     }
     if (!(road.speedLimitKph > 0)) {
@@ -258,20 +335,20 @@ function checkRoads(definition: RegionDefinition, report: Report): void {
     });
   });
 
-  for (const duplicate of duplicates(definition.roads.flatMap((road) => road.lanes.map((lane) => lane.id)))) {
+  for (const duplicate of duplicates(area.roads.flatMap((road) => road.lanes.map((lane) => lane.id)))) {
     report.error(
       'lane.duplicate_id',
       'roads',
       `duplicate lane id "${duplicate}"`,
-      'Lane ids are referenced from links, spawns and crossings, so they must be unique across the region.',
+      'Lane ids are referenced from links, spawns and crossings, so they must be unique across the area.',
     );
   }
 }
 
-function checkLaneLinks(definition: RegionDefinition, report: Report, laneIndex: Map<string, { road: Road; lane: Lane }>): void {
-  const nodesById = new Map(definition.nodes.map((node) => [node.id, node]));
+function checkLaneLinks(area: AreaDefinition, report: Report, laneIndex: Map<string, { road: Road; lane: Lane }>): void {
+  const nodesById = new Map(area.nodes.map((node) => [node.id, node]));
 
-  definition.roads.forEach((road, roadIndex) => {
+  area.roads.forEach((road, roadIndex) => {
     road.lanes.forEach((lane, index) => {
       (lane.links ?? []).forEach((link, linkIndex) => {
         const path = `roads[${roadIndex}].lanes[${index}].links[${linkIndex}]`;
@@ -331,7 +408,7 @@ function checkLaneLinks(definition: RegionDefinition, report: Report, laneIndex:
     });
   });
 
-  definition.nodes.forEach((node, index) => {
+  area.nodes.forEach((node, index) => {
     for (const laneId of node.laneIds) {
       if (!laneIndex.has(laneId)) {
         report.error('node.unknown_lane', `nodes[${index}]`, `node "${node.id}" lists unknown lane "${laneId}"`);
@@ -348,15 +425,15 @@ function checkLaneLinks(definition: RegionDefinition, report: Report, laneIndex:
   });
 }
 
-function checkPaths(definition: RegionDefinition, report: Report, laneIndex: Map<string, { road: Road; lane: Lane }>): void {
-  const pathIds = new Set(definition.pedestrianPaths.map((path) => path.id));
-  const buildingIds = new Set(definition.buildings.map((building) => building.id));
+function checkPaths(area: AreaDefinition, report: Report, laneIndex: Map<string, { road: Road; lane: Lane }>): void {
+  const pathIds = new Set(area.pedestrianPaths.map((path) => path.id));
+  const buildingIds = new Set(area.buildings.map((building) => building.id));
 
-  for (const duplicate of duplicates(definition.pedestrianPaths.map((path) => path.id))) {
+  for (const duplicate of duplicates(area.pedestrianPaths.map((path) => path.id))) {
     report.error('path.duplicate_id', 'pedestrianPaths', `duplicate pedestrian path id "${duplicate}"`);
   }
 
-  definition.pedestrianPaths.forEach((walk, index) => {
+  area.pedestrianPaths.forEach((walk, index) => {
     const at = `pedestrianPaths[${index}]`;
     if (!(walk.endM > walk.startM)) {
       report.error('path.bad_extent', at, `path "${walk.id}" ends at or before it starts`);
@@ -375,7 +452,7 @@ function checkPaths(definition: RegionDefinition, report: Report, laneIndex: Map
        * teleport — and the usual cause is a crossing drawn too shallow to reach the
        * pavement it serves.
        */
-      const target = definition.pedestrianPaths.find((candidate) => candidate.id === other);
+      const target = area.pedestrianPaths.find((candidate) => candidate.id === other);
       if (target !== undefined && !pathsTouch(walk, target)) {
         report.warn(
           'path.connection_not_touching',
@@ -406,14 +483,14 @@ function checkPaths(definition: RegionDefinition, report: Report, laneIndex: Map
   });
 }
 
-function checkBuildings(definition: RegionDefinition, report: Report): void {
-  const layerIds = new Set(definition.parallaxLayers.map((layer) => layer.id));
+function checkBuildings(area: AreaDefinition, report: Report): void {
+  const layerIds = new Set(area.parallaxLayers.map((layer) => layer.id));
 
-  for (const duplicate of duplicates(definition.buildings.map((building) => building.id))) {
+  for (const duplicate of duplicates(area.buildings.map((building) => building.id))) {
     report.error('building.duplicate_id', 'buildings', `duplicate building id "${duplicate}"`);
   }
 
-  definition.buildings.forEach((building, index) => {
+  area.buildings.forEach((building, index) => {
     const at = `buildings[${index}]`;
     if (!(building.widthM > 0) || !(building.heightM > 0)) {
       report.error('building.bad_size', at, `building "${building.id}" has a non-positive size`);
@@ -460,12 +537,12 @@ function checkBuildings(definition: RegionDefinition, report: Report): void {
   });
 }
 
-function checkSpawns(definition: RegionDefinition, report: Report, laneIndex: Map<string, { road: Road; lane: Lane }>): void {
-  for (const duplicate of duplicates(definition.spawnPoints.map((spawn) => spawn.id))) {
+function checkSpawns(area: AreaDefinition, report: Report, laneIndex: Map<string, { road: Road; lane: Lane }>): void {
+  for (const duplicate of duplicates(area.spawnPoints.map((spawn) => spawn.id))) {
     report.error('spawn.duplicate_id', 'spawnPoints', `duplicate spawn point id "${duplicate}"`);
   }
 
-  if (!definition.spawnPoints.some((spawn) => spawn.kind === 'player_default')) {
+  if (!area.spawnPoints.some((spawn) => spawn.kind === 'player_default')) {
     report.error(
       'spawn.no_player_default',
       'spawnPoints',
@@ -474,7 +551,7 @@ function checkSpawns(definition: RegionDefinition, report: Report, laneIndex: Ma
     );
   }
 
-  definition.spawnPoints.forEach((spawn, index) => {
+  area.spawnPoints.forEach((spawn, index) => {
     const at = `spawnPoints[${index}]`;
     if (spawn.laneId === undefined && spawn.yM === undefined) {
       report.error('spawn.no_position', at, `spawn "${spawn.id}" declares neither a laneId nor a yM`);
@@ -495,8 +572,8 @@ function checkSpawns(definition: RegionDefinition, report: Report, laneIndex: Ma
     if (spawn.facing !== 1 && spawn.facing !== -1) {
       report.error('spawn.bad_facing', at, `spawn "${spawn.id}" facing must be -1 or 1`);
     }
-    if (spawn.xM < 0 || spawn.xM > definition.region.widthM) {
-      report.error('spawn.outside_region', at, `spawn "${spawn.id}" at ${spawn.xM} m is outside the region`);
+    if (spawn.xM < 0 || spawn.xM > area.area.widthM) {
+      report.error('spawn.outside_area', at, `spawn "${spawn.id}" at ${spawn.xM} m is outside the area`);
     }
     if (spawn.kind === 'interior_exit' && spawn.fromInteriorId === undefined) {
       report.error('spawn.exit_without_interior', at, `interior_exit spawn "${spawn.id}" names no interior`);
@@ -507,8 +584,8 @@ function checkSpawns(definition: RegionDefinition, report: Report, laneIndex: Ma
   });
 }
 
-function checkZones(definition: RegionDefinition, report: Report): void {
-  for (const duplicate of duplicates(definition.zones.map((zone) => zone.id))) {
+function checkZones(area: AreaDefinition, report: Report): void {
+  for (const duplicate of duplicates(area.zones.map((zone) => zone.id))) {
     report.error('zone.duplicate_id', 'zones', `duplicate zone id "${duplicate}"`);
   }
 
@@ -519,7 +596,7 @@ function checkZones(definition: RegionDefinition, report: Report): void {
     trigger: 'triggerId',
   };
 
-  definition.zones.forEach((zone, index) => {
+  area.zones.forEach((zone, index) => {
     const at = `zones[${index}]`;
     if (!(zone.endM > zone.startM)) {
       report.error('zone.bad_extent', at, `zone "${zone.id}" ends at or before it starts`);
@@ -543,33 +620,56 @@ function checkZones(definition: RegionDefinition, report: Report): void {
 }
 
 /**
- * Validate a region definition.
+ * Validate one area on its own terms.
  *
  * Returns every problem found in one pass rather than throwing on the first, so an
- * author fixes a region once instead of running the tool repeatedly.
+ * author fixes an area once instead of running the tool repeatedly. Deliberately does
+ * not check area links resolve — that needs every area in the region at once, and lives
+ * in `validateRegionSource`/`checkAreaLinks`.
  */
-export function validateRegionDefinition(definition: RegionDefinition): RegionValidationResult {
+export function validateAreaDefinition(area: AreaDefinition): RegionValidationResult {
   const report = new Report();
 
   const laneIndex = new Map<string, { road: Road; lane: Lane }>();
-  for (const road of definition.roads) {
+  for (const road of area.roads) {
     for (const lane of road.lanes) {
       if (!laneIndex.has(lane.id)) laneIndex.set(lane.id, { road, lane });
     }
   }
 
-  checkRegion(definition, report);
-  checkParallax(definition, report);
-  checkRoads(definition, report);
-  checkLaneLinks(definition, report, laneIndex);
-  checkPaths(definition, report, laneIndex);
-  checkBuildings(definition, report);
-  checkSpawns(definition, report, laneIndex);
-  checkZones(definition, report);
+  checkArea(area, report);
+  checkParallax(area, report);
+  checkRoads(area, report);
+  checkLaneLinks(area, report, laneIndex);
+  checkPaths(area, report, laneIndex);
+  checkBuildings(area, report);
+  checkSpawns(area, report, laneIndex);
+  checkZones(area, report);
 
   const errors = report.issues.filter((issue) => issue.severity === 'error');
   const warnings = report.issues.filter((issue) => issue.severity === 'warning');
   return { valid: errors.length === 0, issues: report.issues, errors, warnings };
+}
+
+/**
+ * Validate a whole region: its own identity, every area inside it, and the links
+ * between them.
+ */
+export function validateRegionSource(source: RegionDefinition): RegionValidationResult {
+  const report = new Report();
+  checkRegion(source.region, report);
+  checkAreaLinks(source.areas, report);
+
+  const issues: RegionIssue[] = [...report.issues];
+  for (const area of source.areas) {
+    for (const issue of validateAreaDefinition(area).issues) {
+      issues.push({ ...issue, path: `areas[${area.area.id}].${issue.path}` });
+    }
+  }
+
+  const errors = issues.filter((issue) => issue.severity === 'error');
+  const warnings = issues.filter((issue) => issue.severity === 'warning');
+  return { valid: errors.length === 0, issues, errors, warnings };
 }
 
 /** One-line-per-issue rendering, for a CLI or a test failure message. */

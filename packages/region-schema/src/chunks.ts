@@ -1,11 +1,11 @@
 /**
  * What lives in a chunk (P2-T5).
  *
- * The region is streamed in `CHUNK_WIDTH_M` slices, so something has to answer "what
- * is in slice 7". Answering it here rather than in the renderer keeps the query pure
- * and shared: the server needs the same answer to decide what a joining player should
- * be told about, and two implementations of "overlaps chunk 7" would eventually
- * disagree at a boundary.
+ * An area is streamed in `CHUNK_WIDTH_M` slices, so something has to answer "what is
+ * in slice 7". Answering it here rather than in the renderer keeps the query pure and
+ * shared: the server needs the same answer to decide what a joining player should be
+ * told about, and two implementations of "overlaps chunk 7" would eventually disagree
+ * at a boundary.
  *
  * Everything that spans a boundary appears in **every** chunk it touches. A 48 m
  * building straddling 128 m is in both, and both must draw it or it would vanish for
@@ -14,7 +14,7 @@
 
 import { CHUNK_WIDTH_M } from '@carstasy/game-data';
 import { chunkBounds, chunkIndexAt } from './definition.js';
-import type { RegionDefinition } from './definition.js';
+import type { AreaDefinition } from './definition.js';
 import type { Road } from './road.js';
 import type { Building, PedestrianPath, SpawnPoint, Zone } from './surfaces.js';
 
@@ -50,23 +50,23 @@ export function visibleChunks(fromM: number, toM: number): readonly number[] {
 }
 
 /** Everything overlapping one chunk. */
-export function chunkContents(definition: RegionDefinition, index: number): ChunkContents {
+export function chunkContents(area: AreaDefinition, index: number): ChunkContents {
   const { startM, endM } = chunkBounds(index);
 
   return {
     index,
     startM,
     endM,
-    roads: definition.roads.filter((road) => overlaps(road.startM, road.endM, startM, endM)),
-    pedestrianPaths: definition.pedestrianPaths.filter((path) =>
+    roads: area.roads.filter((road) => overlaps(road.startM, road.endM, startM, endM)),
+    pedestrianPaths: area.pedestrianPaths.filter((path) =>
       overlaps(path.startM, path.endM, startM, endM),
     ),
-    buildings: definition.buildings.filter((building) =>
+    buildings: area.buildings.filter((building) =>
       overlaps(building.xM, building.xM + building.widthM, startM, endM),
     ),
-    zones: definition.zones.filter((zone) => overlaps(zone.startM, zone.endM, startM, endM)),
+    zones: area.zones.filter((zone) => overlaps(zone.startM, zone.endM, startM, endM)),
     // A spawn point is a position, so it belongs to exactly the chunk it falls in.
-    spawnPoints: definition.spawnPoints.filter((spawn) => chunkIndexAt(spawn.xM) === index),
+    spawnPoints: area.spawnPoints.filter((spawn) => chunkIndexAt(spawn.xM) === index),
   };
 }
 
@@ -82,11 +82,11 @@ export function isChunkEmpty(contents: ChunkContents): boolean {
 }
 
 /**
- * How many chunks a region occupies, and the last valid index.
+ * How many chunks an area occupies, and the last valid index.
  *
- * A region 512 m wide has chunks 0 through 3; asking for chunk 4 is not an error, it
+ * An area 512 m wide has chunks 0 through 3; asking for chunk 4 is not an error, it
  * is simply empty, but a streamer should not bother.
  */
-export function chunkRange(definition: RegionDefinition): { first: number; last: number } {
-  return { first: 0, last: Math.max(0, Math.ceil(definition.region.widthM / CHUNK_WIDTH_M) - 1) };
+export function chunkRange(area: AreaDefinition): { first: number; last: number } {
+  return { first: 0, last: Math.max(0, Math.ceil(area.area.widthM / CHUNK_WIDTH_M) - 1) };
 }

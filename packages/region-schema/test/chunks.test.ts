@@ -9,13 +9,13 @@ import {
   isChunkEmpty,
   visibleChunks,
 } from '../src/index.js';
-import type { Building, RegionDefinition } from '../src/index.js';
-import { validRegion } from './fixture.js';
+import type { AreaDefinition, Building } from '../src/index.js';
+import { validArea } from './fixture.js';
 
 /** The fixture with its collections mutable, so a test can move one building. */
-type Editable = Omit<RegionDefinition, 'buildings'> & { buildings: Building[] };
+type Editable = Omit<AreaDefinition, 'buildings'> & { buildings: Building[] };
 
-const definition = validRegion() as Editable;
+const definition = validArea() as Editable;
 
 describe('chunk arithmetic', () => {
   it('lists every chunk a span touches', () => {
@@ -28,7 +28,7 @@ describe('chunk arithmetic', () => {
     expect(visibleChunks(300, 340)).toEqual([2]);
   });
 
-  it('knows how many chunks the region occupies', () => {
+  it('knows how many chunks the area occupies', () => {
     // 512 m at 128 m per chunk is exactly four: indices 0 through 3.
     expect(chunkRange(definition)).toEqual({ first: 0, last: 3 });
     expect(chunkBounds(3)).toEqual({ startM: 384, endM: 512 });

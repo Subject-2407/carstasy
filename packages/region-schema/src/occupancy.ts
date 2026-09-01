@@ -16,7 +16,7 @@
  */
 
 import type { VehicleCategory } from '@carstasy/shared-types';
-import type { RegionDefinition } from './definition.js';
+import type { AreaDefinition } from './definition.js';
 import type { Lane, LaneLink, Road } from './road.js';
 import { laneAdmits, laneBand, laneCentreY, roadContainsX } from './road.js';
 
@@ -107,13 +107,13 @@ export function laneAt(road: Road, yM: number): Lane | null {
   return best;
 }
 
-/** The lane a world position falls in, searched across every road in the region. */
+/** The lane a world position falls in, searched across every road in the area. */
 export function laneAtPosition(
-  definition: RegionDefinition,
+  area: AreaDefinition,
   xM: number,
   yM: number,
 ): LanePlacement | null {
-  for (const road of definition.roads) {
+  for (const road of area.roads) {
     if (!roadContainsX(road, xM)) continue;
     const lane = laneAt(road, yM);
     if (lane !== null) return { road, lane };

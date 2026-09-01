@@ -12,20 +12,20 @@
  * they mean anyway. What it does have is a link back to the region and the door it
  * belongs to, so leaving is unambiguous.
  *
- * Note what an interior does keep: a `RegionState`-derived acoustic zone and lighting
- * override. Standing in a garage at 3 a.m. in the rain, the lighting is the garage's
- * and the reverb is the garage's, but the *time* and the *weather* are still the
- * region's — because there is one world state and interiors are inside it, not beside
- * it (CLAUDE.md invariant 6).
+ * Note what an interior does keep: a `LiveRegionState`-derived acoustic zone and
+ * lighting override. Standing in a garage at 3 a.m. in the rain, the lighting is the
+ * garage's and the reverb is the garage's, but the *time* and the *weather* are still
+ * the region's — because there is one world state and interiors are inside it, not
+ * beside it (CLAUDE.md invariant 6).
  */
 
-import type { RegionDefinition } from './definition.js';
+import type { AreaDefinition } from './definition.js';
 import type {
   AcousticZone,
+  AreaId,
   BuildingId,
   Facing,
   InteriorId,
-  RegionId,
   SpawnPointId,
 } from '@carstasy/shared-types';
 
@@ -66,8 +66,8 @@ export interface InteriorDoor {
 export interface InteriorDefinition {
   schemaVersion: 1;
   id: InteriorId;
-  /** The region and building this belongs to, so leaving is never ambiguous. */
-  regionId: RegionId;
+  /** The area and building this belongs to, so leaving is never ambiguous. */
+  areaId: AreaId;
   buildingId: BuildingId;
   displayName: string;
 
@@ -250,14 +250,14 @@ export function validateInterior(interior: InteriorDefinition): readonly Interio
 }
 
 /**
- * Cross-check a region against the interiors it links to.
+ * Cross-check an area against the interiors it links to.
  *
  * Separate from `validateInterior` because it needs both halves, and separate from the
- * region validator because a region is perfectly valid without its interiors loaded —
- * that is the point of loading them separately. The build runs this when it has both.
+ * area validator because an area is perfectly valid without its interiors loaded — that
+ * is the point of loading them separately. The build runs this when it has both.
  */
-export function validateRegionInteriors(
-  definition: RegionDefinition,
+export function validateAreaInteriors(
+  area: AreaDefinition,
   interiors: readonly InteriorDefinition[],
 ): readonly InteriorIssue[] {
   const issues: InteriorIssue[] = [];
@@ -269,11 +269,11 @@ export function validateRegionInteriors(
   };
 
   const byId = new Map(interiors.map((interior) => [interior.id, interior]));
-  const buildingIds = new Set(definition.buildings.map((building) => building.id));
-  const spawnById = new Map(definition.spawnPoints.map((spawn) => [spawn.id, spawn]));
+  const buildingIds = new Set(area.buildings.map((building) => building.id));
+  const spawnById = new Map(area.spawnPoints.map((spawn) => [spawn.id, spawn]));
   const linked = new Set<InteriorId>();
 
-  definition.buildings.forEach((building, index) => {
+  area.buildings.forEach((building, index) => {
     const target = building.entrance?.interiorId;
     if (target === undefined) return;
     linked.add(target);
@@ -289,11 +289,11 @@ export function validateRegionInteriors(
 
   interiors.forEach((interior, index) => {
     const path = `interiors[${index}]`;
-    if (interior.regionId !== definition.region.id) {
+    if (interior.areaId !== area.area.id) {
       fail(
-        'interior.wrong_region',
+        'interior.wrong_area',
         path,
-        `interior "${interior.id}" belongs to region "${interior.regionId}", not "${definition.region.id}"`,
+        `interior "${interior.id}" belongs to area "${interior.areaId}", not "${area.area.id}"`,
       );
     }
     if (!buildingIds.has(interior.buildingId)) {

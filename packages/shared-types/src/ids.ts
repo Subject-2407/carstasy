@@ -17,8 +17,10 @@ export type PartId = string;
 export type UpgradeId = string;
 export type GarageId = string;
 export type RegionId = string;
-/** A single running simulation instance of a region (SRS §6.2). */
-export type RegionInstanceId = string;
+/** A playable map inside a region (SRS §6.1, §27.4). e.g. `hollywood`. */
+export type AreaId = string;
+/** A single running simulation instance of an area (SRS §6.2). */
+export type AreaInstanceId = string;
 
 /** A road in a region's network (SRS §9.2). e.g. `road_losangeles_042`. */
 export type RoadId = string;

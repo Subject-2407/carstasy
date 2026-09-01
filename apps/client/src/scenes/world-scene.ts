@@ -71,14 +71,14 @@ import {
   pathsAt,
 } from '@carstasy/region-schema';
 import type {
-  BakedRegion,
+  AreaDefinition,
+  BakedArea,
   InteriorDefinition,
   Lane,
-  RegionDefinition,
   Road,
 } from '@carstasy/region-schema';
 import { Facing, NEUTRAL_INPUT_FRAME, PlayerState, SeatRole } from '@carstasy/shared-types';
-import type { InputFrame, VehicleId } from '@carstasy/shared-types';
+import type { InputFrame, RegionId, VehicleId } from '@carstasy/shared-types';
 import { createFixedStep } from '@carstasy/utilities';
 
 import { FollowCamera } from '../game/camera.js';
@@ -168,12 +168,14 @@ interface VehicleInstance {
 }
 
 export interface WorldSceneData {
-  baked: BakedRegion;
+  regionId: RegionId;
+  baked: BakedArea;
 }
 
 export class WorldScene extends Phaser.Scene {
-  private baked!: BakedRegion;
-  private definition!: RegionDefinition;
+  private regionId!: RegionId;
+  private baked!: BakedArea;
+  private definition!: AreaDefinition;
 
   private controls!: InputManager;
   private detachInput: (() => void) | null = null;
@@ -205,6 +207,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   init(data: WorldSceneData): void {
+    this.regionId = data.regionId;
     this.baked = data.baked;
     this.definition = data.baked.definition;
   }
@@ -295,7 +298,7 @@ export class WorldScene extends Phaser.Scene {
     );
 
     this.interiors = new InteriorLoader({
-      fetch: (id) => loadInterior(this.definition.region.id, id),
+      fetch: (id) => loadInterior(this.regionId, this.definition.area.id, id),
     });
 
     this.interiorView = new InteriorView(this);
@@ -365,7 +368,7 @@ export class WorldScene extends Phaser.Scene {
   // Setup
   // -------------------------------------------------------------------------
 
-  /** Park a car at every parking spot the region declares, so there is more than one to get into. */
+  /** Park a car at every parking spot the area declares, so there is more than one to get into. */
   private buildVehicles(container: Phaser.GameObjects.Container): void {
     const spots = this.definition.spawnPoints.filter((point) => point.kind === 'vehicle_parking');
     this.vehicles = spots.map((spot, index) => this.buildVehicleAt(container, spot, index));
@@ -373,7 +376,7 @@ export class WorldScene extends Phaser.Scene {
 
   private buildVehicleAt(
     container: Phaser.GameObjects.Container,
-    spot: RegionDefinition['spawnPoints'][number],
+    spot: AreaDefinition['spawnPoints'][number],
     index: number,
   ): VehicleInstance {
     const { sprite, id } = VEHICLE_SEDAN_001;
@@ -417,7 +420,7 @@ export class WorldScene extends Phaser.Scene {
     };
   }
 
-  /** Put the player where the region says a player with no saved position starts. */
+  /** Put the player where the area says a player with no saved position starts. */
   private spawnPlayer(): void {
     const spawn =
       this.definition.spawnPoints.find((point) => point.kind === 'player_default') ??
@@ -425,7 +428,7 @@ export class WorldScene extends Phaser.Scene {
     const lateralM = spawn?.yM ?? 0;
 
     this.avatar = createAvatarSimState({
-      positionM: spawn?.xM ?? this.definition.region.defaultSpawnM,
+      positionM: spawn?.xM ?? this.definition.area.defaultSpawnM,
       lateralM,
       targetLateralM: lateralM,
       facing: spawn?.facing ?? Facing.Right,
@@ -471,7 +474,7 @@ export class WorldScene extends Phaser.Scene {
   /**
    * How far along the road the car may travel before a barrier stops it, world metres.
    *
-   * Bounded by the vehicle's own half-length rather than the bare region width, so it
+   * Bounded by the vehicle's own half-length rather than the bare area width, so it
    * is the car's *front* that stops at the barrier rather than its centreline passing
    * through it — the origin is the ground-contact centreline (CLAUDE.md §3), not the
    * bumper.
@@ -480,7 +483,7 @@ export class WorldScene extends Phaser.Scene {
     const halfLengthM = VEHICLE_SEDAN_001.chassis.bodyLengthM / 2;
     return {
       minM: halfLengthM,
-      maxM: this.definition.region.widthM - halfLengthM,
+      maxM: this.definition.area.widthM - halfLengthM,
     };
   }
 
@@ -575,9 +578,9 @@ export class WorldScene extends Phaser.Scene {
     const pavement = pathAt(this.definition, beside.positionM, beside.lateralM);
 
     return {
-      // Off a pavement the whole region is walkable along x; the road has no ends.
+      // Off a pavement the whole area is walkable along x; the road has no ends.
       surfaceMinM: path?.startM ?? 0,
-      surfaceMaxM: path?.endM ?? this.definition.region.widthM,
+      surfaceMaxM: path?.endM ?? this.definition.area.widthM,
       depthMinM: band.minM,
       depthMaxM: band.maxM,
       vehicleInReach: this.boardingOffer?.vehicleId ?? null,
@@ -681,7 +684,7 @@ export class WorldScene extends Phaser.Scene {
       interiorInReach: null,
       // Only at the door, so the prompt and the action agree.
       exitInReach: door !== null,
-      disembarkM: exitSpawn?.xM ?? fallback?.xM ?? this.definition.region.defaultSpawnM,
+      disembarkM: exitSpawn?.xM ?? fallback?.xM ?? this.definition.area.defaultSpawnM,
       disembarkY: exitSpawn?.yM ?? fallback?.yM ?? 0,
     };
   }

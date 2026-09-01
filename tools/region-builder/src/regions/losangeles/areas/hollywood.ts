@@ -1,30 +1,42 @@
 /**
- * The Los Angeles prototype corridor — region *source* data.
+ * `hollywood` — the migrated Phase 2 prototype corridor (P2A-T12).
  *
  * A kilometre of boulevard with pavements, crossings, a terrace of buildings, a garage
  * and a shop you can walk into, somewhere to park and somewhere to arrive. Enough to
  * walk down a street, go inside, get in a car and drive away, which is the Phase 2 exit
- * criterion; **not** the real Los Angeles, which P7 imports from OSM and lays out
+ * criterion; **not** the real Hollywood, which P7 imports from OSM and lays out
  * properly. This is here so the pipeline has something true to bake and the engine has
  * a street to prove itself on.
  *
- * Source lives in the builder rather than in `@carstasy/game-data` for a concrete
- * reason: `region-schema` depends on `game-data` for the canonical constants, so a
- * region living in `game-data` would close a dependency cycle. It also belongs here in
- * spirit — the client and server load a *baked* region, never this file.
+ * This is the same corridor Phase 2 built, unchanged in feel — P2A-T12 exists to prove
+ * the region/area split without inventing anything, so nothing about the geometry,
+ * layout or feel moved. What moved is the *identity* it authors under: every structural
+ * id (roads, buildings, spawns, zones, interiors) is now `..._hollywood_...` rather than
+ * `..._losangeles_...`, because this content belongs to the Hollywood *area*, not to the
+ * Los Angeles *region* that contains it (SRS §7.1-7.2, CLAUDE.md invariant 13). Sprite
+ * and audio asset ids are untouched — those are real files on disk
+ * (`assets/environment/losangeles/skyline_far_01.png`) and renaming them is real
+ * content-track work, out of scope for a migration that has to leave the game playing
+ * exactly as it did before.
  *
- * Coordinates: x runs along the street in metres. y is depth, down-positive toward the
- * camera, so the far pavement is negative and the near side positive. Buildings stand on
- * the far side only, because a building in front of the road would hide the game. The
- * near pavement's far edge is also where the bottom vehicle HUD starts on screen (see
- * `world-scene.ts`'s `hudFloorScreenY`) — the two are meant to meet exactly, not overlap
- * and not leave a gap, so moving this pavement moves the HUD with it.
+ * Source lives in the builder rather than in `@carstasy/game-data` for a concrete
+ * reason: `region-schema` depends on `game-data` for the canonical constants, so an
+ * area living in `game-data` would close a dependency cycle. It also belongs here in
+ * spirit — the client and server load a *baked* area, never this file.
+ *
+ * Coordinates: x runs along the street in metres, area-local — 0 is this area's own
+ * start, not a region-wide offset (SRS §7.2, §44.1). y is depth, down-positive toward
+ * the camera, so the far pavement is negative and the near side positive. Buildings
+ * stand on the far side only, because a building in front of the road would hide the
+ * game. The near pavement's far edge is also where the bottom vehicle HUD starts on
+ * screen (see `world-scene.ts`'s `hudFloorScreenY`) — the two are meant to meet
+ * exactly, not overlap and not leave a gap, so moving this pavement moves the HUD with
+ * it.
  */
 
 import { LANE_SPACING_M, NATIVE_HEIGHT, PIXELS_PER_METER } from '@carstasy/game-data';
-import type { LightingProfileEntry, Region, TimeState } from '@carstasy/shared-types';
-import { TIME_STATES } from '@carstasy/shared-types';
-import type { InteriorDefinition, RegionDefinition } from '@carstasy/region-schema';
+import type { Area } from '@carstasy/shared-types';
+import type { AreaDefinition, InteriorDefinition } from '@carstasy/region-schema';
 
 /** How long the corridor runs, metres. Ten streaming chunks. */
 const WIDTH_M = 1280;
@@ -70,97 +82,20 @@ const NEAR_WALK_Y = (NEAR_KERB_FAR_EDGE_Y + NEAR_WALK_NEAR_EDGE_Y) / 2;
  */
 const FACADE_SCREEN_Y = Math.round(NATIVE_HEIGHT * 0.6) + Math.round(FACADE_Y * PIXELS_PER_METER);
 
-/**
- * Lighting through the day, tuned to the sunset reference.
- *
- * Applied at runtime over neutral assets, never baked into them (invariant 7). The
- * warm end of the day is where Los Angeles is most itself, so dusk gets the strongest
- * colour and the shortest transition either side of it.
- */
-const LIGHTING: Readonly<Record<TimeState, LightingProfileEntry>> = {
-  dawn: {
-    ambientColour: '#7a6a8a',
-    ambientIntensity: 0.45,
-    worldLightColour: '#d1704f',
-    worldLightIntensity: 0.35,
-    artificialLightsOn: true,
-  },
-  morning: {
-    ambientColour: '#b8c4d6',
-    ambientIntensity: 0.8,
-    worldLightColour: '#ffe9c4',
-    worldLightIntensity: 0.85,
-    artificialLightsOn: false,
-  },
-  noon: {
-    ambientColour: '#d6e2f0',
-    ambientIntensity: 1,
-    worldLightColour: '#fff6e2',
-    worldLightIntensity: 1,
-    artificialLightsOn: false,
-  },
-  afternoon: {
-    ambientColour: '#ddd6c8',
-    ambientIntensity: 0.92,
-    worldLightColour: '#ffeec6',
-    worldLightIntensity: 0.9,
-    artificialLightsOn: false,
-  },
-  sunset: {
-    ambientColour: '#c4906a',
-    ambientIntensity: 0.7,
-    worldLightColour: '#ec9a58',
-    worldLightIntensity: 0.75,
-    artificialLightsOn: true,
-  },
-  evening: {
-    ambientColour: '#7a3a55',
-    ambientIntensity: 0.4,
-    worldLightColour: '#a85055',
-    worldLightIntensity: 0.3,
-    artificialLightsOn: true,
-  },
-  night: {
-    ambientColour: '#2c3a52',
-    ambientIntensity: 0.22,
-    worldLightColour: '#4a5a7a',
-    worldLightIntensity: 0.12,
-    artificialLightsOn: true,
-  },
-  midnight: {
-    ambientColour: '#1e2838',
-    ambientIntensity: 0.16,
-    worldLightColour: '#38455e',
-    worldLightIntensity: 0.08,
-    artificialLightsOn: true,
-  },
-};
-
-const REGION: Region = {
-  id: 'losangeles',
-  name: 'Los Angeles',
-  country: 'US',
-  timezone: 'America/Los_Angeles',
-  latitude: 34.0522,
-  longitude: -118.2437,
+const AREA: Area = {
+  id: 'hollywood',
+  regionId: 'losangeles',
+  displayName: 'Hollywood',
   widthM: WIDTH_M,
   defaultSpawnM: 96,
-  audioProfile: {
-    ambienceByTimeState: Object.fromEntries(
-      TIME_STATES.map((state) => [state, `sfx_env_losangeles_ambience_${state}`]),
-    ) as Readonly<Record<TimeState, string>>,
-    musicTrackIds: [],
-    defaultAcousticZone: 'open_street',
-  },
-  lightingProfile: LIGHTING,
-  weatherConfig: {
-    latitude: 34.0522,
-    longitude: -118.2437,
-    // A quarter of an hour: weather does not change faster than that and a shorter
-    // poll would just be load on the provider (SRS §19.2).
-    pollIntervalSeconds: 900,
-    transitionSeconds: 45,
-  },
+  interiorIds: ['interior_hollywood_garage_001', 'interior_hollywood_store_001'],
+  // No other areas exist yet. P2A-T14 wires the ring's links once they do.
+  links: [],
+  weatherModifiers: { fogBias: 0, windShelter: 0 },
+  // docs/regions/losangeles.md §3.2: Hollywood's profile is `losangeles_boulevard`.
+  // Not yet consumed — P2A-T9 wires generation into the bake; the seed is fixed now so
+  // it does not shift under a later author.
+  generation: { seed: 20260212, profile: 'losangeles_boulevard' },
 };
 
 /** Terrace along the far pavement: style, x, width, height and what it is. */
@@ -185,40 +120,40 @@ interface Frontage {
  * loop rather than half a minute of walking to reach it.
  */
 const FRONTAGES: readonly Frontage[] = [
-  { id: 'building_losangeles_shop_001', style: 'stucco', xM: 40, widthM: 16, heightM: 7 },
+  { id: 'building_hollywood_shop_001', style: 'stucco', xM: 40, widthM: 16, heightM: 7 },
   {
-    id: 'building_losangeles_garage_001',
+    id: 'building_hollywood_garage_001',
     style: 'brick',
     xM: 74,
     widthM: 24,
     heightM: 8,
     service: 'garage',
-    interiorId: 'interior_losangeles_garage_001',
+    interiorId: 'interior_hollywood_garage_001',
   },
-  { id: 'building_losangeles_block_001', style: 'stucco', xM: 108, widthM: 20, heightM: 10 },
+  { id: 'building_hollywood_block_001', style: 'stucco', xM: 108, widthM: 20, heightM: 10 },
   {
-    id: 'building_losangeles_store_001',
+    id: 'building_hollywood_store_001',
     style: 'brick',
     xM: 140,
     widthM: 18,
     heightM: 9,
-    interiorId: 'interior_losangeles_store_001',
+    interiorId: 'interior_hollywood_store_001',
   },
-  { id: 'building_losangeles_tower_001', style: 'office', xM: 190, widthM: 32, heightM: 26 },
-  { id: 'building_losangeles_block_002', style: 'stucco', xM: 240, widthM: 24, heightM: 7 },
-  { id: 'building_losangeles_block_003', style: 'brick', xM: 300, widthM: 28, heightM: 13 },
-  { id: 'building_losangeles_tower_002', style: 'office', xM: 360, widthM: 36, heightM: 32 },
-  { id: 'building_losangeles_block_004', style: 'stucco', xM: 430, widthM: 22, heightM: 7 },
-  { id: 'building_losangeles_block_005', style: 'brick', xM: 470, widthM: 26, heightM: 10 },
-  { id: 'building_losangeles_tower_003', style: 'office', xM: 540, widthM: 30, heightM: 29 },
-  { id: 'building_losangeles_block_006', style: 'stucco', xM: 620, widthM: 24, heightM: 7 },
-  { id: 'building_losangeles_block_007', style: 'brick', xM: 700, widthM: 30, heightM: 16 },
-  { id: 'building_losangeles_block_008', style: 'stucco', xM: 790, widthM: 26, heightM: 7 },
-  { id: 'building_losangeles_tower_004', style: 'office', xM: 860, widthM: 34, heightM: 23 },
-  { id: 'building_losangeles_block_009', style: 'stucco', xM: 940, widthM: 28, heightM: 10 },
+  { id: 'building_hollywood_tower_001', style: 'office', xM: 190, widthM: 32, heightM: 26 },
+  { id: 'building_hollywood_block_002', style: 'stucco', xM: 240, widthM: 24, heightM: 7 },
+  { id: 'building_hollywood_block_003', style: 'brick', xM: 300, widthM: 28, heightM: 13 },
+  { id: 'building_hollywood_tower_002', style: 'office', xM: 360, widthM: 36, heightM: 32 },
+  { id: 'building_hollywood_block_004', style: 'stucco', xM: 430, widthM: 22, heightM: 7 },
+  { id: 'building_hollywood_block_005', style: 'brick', xM: 470, widthM: 26, heightM: 10 },
+  { id: 'building_hollywood_tower_003', style: 'office', xM: 540, widthM: 30, heightM: 29 },
+  { id: 'building_hollywood_block_006', style: 'stucco', xM: 620, widthM: 24, heightM: 7 },
+  { id: 'building_hollywood_block_007', style: 'brick', xM: 700, widthM: 30, heightM: 16 },
+  { id: 'building_hollywood_block_008', style: 'stucco', xM: 790, widthM: 26, heightM: 7 },
+  { id: 'building_hollywood_tower_004', style: 'office', xM: 860, widthM: 34, heightM: 23 },
+  { id: 'building_hollywood_block_009', style: 'stucco', xM: 940, widthM: 28, heightM: 10 },
 ];
 
-function buildingFrom(frontage: Frontage): RegionDefinition['buildings'][number] {
+function buildingFrom(frontage: Frontage): AreaDefinition['buildings'][number] {
   const kind =
     frontage.service !== undefined
       ? ('special' as const)
@@ -261,13 +196,18 @@ function buildingFrom(frontage: Frontage): RegionDefinition['buildings'][number]
 /** Where the two zebra crossings are, metres. */
 const CROSSINGS: readonly number[] = [128, 512];
 
-/** The prototype corridor. */
-export function losAngelesRegion(): RegionDefinition {
-  const laneIds = ['road_losangeles_main_0', 'road_losangeles_main_1', 'road_losangeles_main_2', 'road_losangeles_main_3'];
+/** The prototype corridor, now the `hollywood` area. */
+export function hollywoodArea(): AreaDefinition {
+  const laneIds = [
+    'road_hollywood_main_0',
+    'road_hollywood_main_1',
+    'road_hollywood_main_2',
+    'road_hollywood_main_3',
+  ];
 
   return {
     schemaVersion: 1,
-    region: REGION,
+    area: AREA,
     /*
      * The six-layer structure from SRS §30A.3. The gameplay layer at exactly 1.0 is the
      * anchor every other factor is defined against; `buildings_mid` and `buildings_main`
@@ -303,7 +243,7 @@ export function losAngelesRegion(): RegionDefinition {
 
     roads: [
       {
-        id: 'road_losangeles_main',
+        id: 'road_hollywood_main',
         name: 'Sunset Boulevard',
         kind: 'boulevard',
         startM: 0,
@@ -356,26 +296,26 @@ export function losAngelesRegion(): RegionDefinition {
 
     pedestrianPaths: [
       {
-        id: 'path_losangeles_far',
+        id: 'path_hollywood_far',
         kind: 'sidewalk',
         startM: 0,
         endM: WIDTH_M,
         centreY: FAR_WALK_Y,
         widthM: FAR_WALK_WIDTH_M,
         servesBuildingIds: FRONTAGES.filter((f) => f.interiorId !== undefined).map((f) => f.id),
-        connectsToPathIds: CROSSINGS.map((_, index) => `path_losangeles_crossing_${index + 1}`),
+        connectsToPathIds: CROSSINGS.map((_, index) => `path_hollywood_crossing_${index + 1}`),
       },
       {
-        id: 'path_losangeles_near',
+        id: 'path_hollywood_near',
         kind: 'sidewalk',
         startM: 0,
         endM: WIDTH_M,
         centreY: NEAR_WALK_Y,
         widthM: NEAR_WALK_WIDTH_M,
-        connectsToPathIds: CROSSINGS.map((_, index) => `path_losangeles_crossing_${index + 1}`),
+        connectsToPathIds: CROSSINGS.map((_, index) => `path_hollywood_crossing_${index + 1}`),
       },
       ...CROSSINGS.map((xM, index) => ({
-        id: `path_losangeles_crossing_${index + 1}`,
+        id: `path_hollywood_crossing_${index + 1}`,
         kind: 'crossing' as const,
         startM: xM - 2,
         endM: xM + 2,
@@ -383,50 +323,50 @@ export function losAngelesRegion(): RegionDefinition {
         centreY: (FACADE_Y + NEAR_WALK_NEAR_EDGE_Y) / 2,
         widthM: NEAR_WALK_NEAR_EDGE_Y - FACADE_Y,
         crossesLaneIds: laneIds,
-        connectsToPathIds: ['path_losangeles_far', 'path_losangeles_near'],
+        connectsToPathIds: ['path_hollywood_far', 'path_hollywood_near'],
       })),
     ],
 
     buildings: FRONTAGES.map(buildingFrom),
 
     spawnPoints: [
-      { id: 'spawn_losangeles_default', kind: 'player_default', xM: 96, yM: FAR_WALK_Y, facing: 1 },
-      { id: 'spawn_losangeles_arrival', kind: 'travel_arrival', xM: 100, yM: FAR_WALK_Y, facing: 1 },
+      { id: 'spawn_hollywood_default', kind: 'player_default', xM: 96, yM: FAR_WALK_Y, facing: 1 },
+      { id: 'spawn_hollywood_arrival', kind: 'travel_arrival', xM: 100, yM: FAR_WALK_Y, facing: 1 },
       {
-        id: 'spawn_losangeles_park_01',
+        id: 'spawn_hollywood_park_01',
         kind: 'vehicle_parking',
         xM: 112,
         laneId: laneIds[3] as string,
         facing: 1,
       },
       {
-        id: 'spawn_losangeles_park_02',
+        id: 'spawn_hollywood_park_02',
         kind: 'vehicle_parking',
         xM: 480,
         laneId: laneIds[3] as string,
         facing: 1,
       },
       {
-        id: 'spawn_losangeles_garage_exit',
+        id: 'spawn_hollywood_garage_exit',
         kind: 'interior_exit',
         xM: 86,
         yM: FAR_WALK_Y,
         facing: 1,
-        fromInteriorId: 'interior_losangeles_garage_001',
+        fromInteriorId: 'interior_hollywood_garage_001',
       },
       {
-        id: 'spawn_losangeles_store_exit',
+        id: 'spawn_hollywood_store_exit',
         kind: 'interior_exit',
         xM: 149,
         yM: FAR_WALK_Y,
         facing: 1,
-        fromInteriorId: 'interior_losangeles_store_001',
+        fromInteriorId: 'interior_hollywood_store_001',
       },
     ],
 
     zones: [
       {
-        id: 'zone_losangeles_underpass',
+        id: 'zone_hollywood_underpass',
         kind: 'acoustic',
         startM: 640,
         endM: 700,
@@ -435,7 +375,7 @@ export function losAngelesRegion(): RegionDefinition {
       },
       {
         // A pedestrianised plaza. Vehicles are barred by data, not by a wall.
-        id: 'zone_losangeles_plaza',
+        id: 'zone_hollywood_plaza',
         kind: 'no_vehicles',
         startM: 264,
         endM: 300,
@@ -443,7 +383,7 @@ export function losAngelesRegion(): RegionDefinition {
         bottomY: FAR_WALK_Y + 1,
       },
       {
-        id: 'zone_losangeles_lot',
+        id: 'zone_hollywood_lot',
         kind: 'surface',
         startM: 900,
         endM: 940,
@@ -456,13 +396,13 @@ export function losAngelesRegion(): RegionDefinition {
 }
 
 /** The two rooms the corridor's doors open onto. */
-export function losAngelesInteriors(): readonly InteriorDefinition[] {
+export function hollywoodInteriors(): readonly InteriorDefinition[] {
   return [
     {
       schemaVersion: 1,
-      id: 'interior_losangeles_garage_001',
-      regionId: 'losangeles',
-      buildingId: 'building_losangeles_garage_001',
+      id: 'interior_hollywood_garage_001',
+      areaId: 'hollywood',
+      buildingId: 'building_hollywood_garage_001',
       displayName: 'Meridian Garage',
       startM: 0,
       endM: 22,
@@ -479,7 +419,7 @@ export function losAngelesInteriors(): readonly InteriorDefinition[] {
           xM: 3,
           standY: 0,
           facing: -1,
-          exitsToSpawnPointId: 'spawn_losangeles_garage_exit',
+          exitsToSpawnPointId: 'spawn_hollywood_garage_exit',
         },
       ],
       fixtures: [
@@ -489,9 +429,9 @@ export function losAngelesInteriors(): readonly InteriorDefinition[] {
     },
     {
       schemaVersion: 1,
-      id: 'interior_losangeles_store_001',
-      regionId: 'losangeles',
-      buildingId: 'building_losangeles_store_001',
+      id: 'interior_hollywood_store_001',
+      areaId: 'hollywood',
+      buildingId: 'building_hollywood_store_001',
       displayName: 'Boulevard Store',
       startM: 0,
       endM: 16,
@@ -507,7 +447,7 @@ export function losAngelesInteriors(): readonly InteriorDefinition[] {
           xM: 2,
           standY: 0,
           facing: -1,
-          exitsToSpawnPointId: 'spawn_losangeles_store_exit',
+          exitsToSpawnPointId: 'spawn_hollywood_store_exit',
         },
       ],
       fixtures: [
@@ -517,8 +457,8 @@ export function losAngelesInteriors(): readonly InteriorDefinition[] {
   ];
 }
 
-/** Lane spacing this corridor was laid out against, for the tests to check. */
-export const LOSANGELES_LAYOUT = Object.freeze({
+/** Lane spacing this area was laid out against, for the tests to check. */
+export const HOLLYWOOD_LAYOUT = Object.freeze({
   widthM: WIDTH_M,
   laneCount: 4,
   laneSpacingM: LANE_SPACING_M,

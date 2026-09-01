@@ -13,13 +13,13 @@
  * car that has spun off the road really is on the pavement and pretending otherwise
  * would be the lie.
  *
- * Same discipline as `occupancy.ts`: pure functions over region data, so the client
+ * Same discipline as `occupancy.ts`: pure functions over area data, so the client
  * predicting a step onto a kerb and the server authorising it agree by construction.
  */
 
 import { DEFAULT_PEDESTRIAN_PATH_WIDTH_M } from '@carstasy/game-data';
 import type { BuildingId, PedestrianPathId } from '@carstasy/shared-types';
-import type { RegionDefinition } from './definition.js';
+import type { AreaDefinition } from './definition.js';
 import type { Building, BuildingEntrance, PedestrianPath } from './surfaces.js';
 import { pathBand, zoneContains } from './surfaces.js';
 
@@ -43,11 +43,11 @@ export function pathContains(path: PedestrianPath, xM: number, yM: number): bool
  * for stepping off a kerb.
  */
 export function pathsAt(
-  definition: RegionDefinition,
+  area: AreaDefinition,
   xM: number,
   yM: number,
 ): readonly PedestrianPath[] {
-  return definition.pedestrianPaths.filter((path) => pathContains(path, xM, yM));
+  return area.pedestrianPaths.filter((path) => pathContains(path, xM, yM));
 }
 
 /**
@@ -57,18 +57,18 @@ export function pathsAt(
  * happening at the corner of a sidewalk, and an avatar standing there is crossing.
  */
 export function pathAt(
-  definition: RegionDefinition,
+  area: AreaDefinition,
   xM: number,
   yM: number,
 ): PedestrianPath | null {
   let best: PedestrianPath | null = null;
   let bestArea = Number.POSITIVE_INFINITY;
-  for (const path of pathsAt(definition, xM, yM)) {
+  for (const path of pathsAt(area, xM, yM)) {
     const band = bandOf(path);
-    const area = (path.endM - path.startM) * (band.bottomY - band.topY);
-    if (area < bestArea) {
+    const pathArea = (path.endM - path.startM) * (band.bottomY - band.topY);
+    if (pathArea < bestArea) {
       best = path;
-      bestArea = area;
+      bestArea = pathArea;
     }
   }
   return best;
@@ -84,10 +84,10 @@ export function pathsTouch(a: PedestrianPath, b: PedestrianPath): boolean {
 
 /** Look a path up by id. */
 export function findPath(
-  definition: RegionDefinition,
+  area: AreaDefinition,
   id: PedestrianPathId,
 ): PedestrianPath | null {
-  return definition.pedestrianPaths.find((path) => path.id === id) ?? null;
+  return area.pedestrianPaths.find((path) => path.id === id) ?? null;
 }
 
 /**
@@ -100,18 +100,18 @@ export function findPath(
  * *to* is one they meant to be walkable *from*.
  */
 export function connectedPaths(
-  definition: RegionDefinition,
+  area: AreaDefinition,
   path: PedestrianPath,
 ): readonly PedestrianPath[] {
   const reachable = new Set<PedestrianPathId>(path.connectsToPathIds ?? []);
-  for (const other of definition.pedestrianPaths) {
+  for (const other of area.pedestrianPaths) {
     if (other.connectsToPathIds?.includes(path.id) === true) reachable.add(other.id);
   }
   reachable.delete(path.id);
 
   const found: PedestrianPath[] = [];
   for (const id of reachable) {
-    const target = findPath(definition, id);
+    const target = findPath(area, id);
     if (target !== null) found.push(target);
   }
   return found;
@@ -119,13 +119,13 @@ export function connectedPaths(
 
 /** Whether an avatar may step directly from one path to another. */
 export function canWalkBetween(
-  definition: RegionDefinition,
+  area: AreaDefinition,
   from: PedestrianPathId,
   to: PedestrianPathId,
 ): boolean {
-  const start = findPath(definition, from);
+  const start = findPath(area, from);
   if (start === null) return false;
-  return connectedPaths(definition, start).some((path) => path.id === to);
+  return connectedPaths(area, start).some((path) => path.id === to);
 }
 
 /**
@@ -168,11 +168,11 @@ export const DEFAULT_ENTRANCE_PROMPT_RADIUS_M = 1.5;
  * the pavement is not something a player is asked to line up.
  */
 export function reachableEntrances(
-  definition: RegionDefinition,
+  area: AreaDefinition,
   xM: number,
 ): readonly ReachableEntrance[] {
   const found: ReachableEntrance[] = [];
-  for (const building of definition.buildings) {
+  for (const building of area.buildings) {
     const { entrance } = building;
     if (entrance === undefined || entrance.interiorId === undefined) continue;
     const distanceM = Math.abs(xM - entrance.xM);
@@ -184,19 +184,19 @@ export function reachableEntrances(
 
 /** The nearest usable door, or `null`. What drives the interaction prompt (P2-T8). */
 export function nearestEntrance(
-  definition: RegionDefinition,
+  area: AreaDefinition,
   xM: number,
 ): ReachableEntrance | null {
-  return reachableEntrances(definition, xM)[0] ?? null;
+  return reachableEntrances(area, xM)[0] ?? null;
 }
 
 /** Buildings a given path serves, resolved from ids. */
 export function buildingsServedBy(
-  definition: RegionDefinition,
+  area: AreaDefinition,
   path: PedestrianPath,
 ): readonly Building[] {
   const wanted = new Set<BuildingId>(path.servesBuildingIds ?? []);
-  return definition.buildings.filter((building) => wanted.has(building.id));
+  return area.buildings.filter((building) => wanted.has(building.id));
 }
 
 // ---------------------------------------------------------------------------
@@ -215,31 +215,31 @@ export function buildingsServedBy(
  * costs.
  */
 export function vehicleTrespass(
-  definition: RegionDefinition,
+  area: AreaDefinition,
   xM: number,
   yM: number,
 ): PedestrianPath | null {
-  for (const path of pathsAt(definition, xM, yM)) {
+  for (const path of pathsAt(area, xM, yM)) {
     if (path.kind !== 'crossing') return path;
   }
   return null;
 }
 
 /** Whether an authored `no_vehicles` zone covers this point. */
-export function isVehicleBarred(definition: RegionDefinition, xM: number, yM: number): boolean {
-  return definition.zones.some((zone) => zone.kind === 'no_vehicles' && zoneContains(zone, xM, yM));
+export function isVehicleBarred(area: AreaDefinition, xM: number, yM: number): boolean {
+  return area.zones.some((zone) => zone.kind === 'no_vehicles' && zoneContains(zone, xM, yM));
 }
 
 /**
  * Whether a vehicle has any business being at this position.
  *
  * The two ways it can be wrong, in one call: standing on a pedestrian surface, or
- * inside an area the region has closed to traffic.
+ * inside an area that has been closed to traffic.
  */
 export function isVehiclePermitted(
-  definition: RegionDefinition,
+  area: AreaDefinition,
   xM: number,
   yM: number,
 ): boolean {
-  return vehicleTrespass(definition, xM, yM) === null && !isVehicleBarred(definition, xM, yM);
+  return vehicleTrespass(area, xM, yM) === null && !isVehicleBarred(area, xM, yM);
 }

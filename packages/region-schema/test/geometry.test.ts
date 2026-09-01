@@ -18,9 +18,9 @@ import {
   zoneContains,
 } from '../src/index.js';
 import type { Lane, Road } from '../src/index.js';
-import { validRegion } from './fixture.js';
+import { validArea } from './fixture.js';
 
-const definition = validRegion();
+const definition = validArea();
 const mainRoad = definition.roads[0] as Road;
 
 describe('lane geometry', () => {
