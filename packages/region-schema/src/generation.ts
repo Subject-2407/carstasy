@@ -145,6 +145,7 @@ function generateProps(area: AreaDefinition, profile: GenerationProfile): readon
       kind: 'streetlight',
       assetId: 'road_light_street_01',
       xM,
+      yM: kerbs.farY,
       parallaxLayerId: 'gameplay',
     });
   }
@@ -162,6 +163,7 @@ function generateProps(area: AreaDefinition, profile: GenerationProfile): readon
       // convention every other environment asset in the region follows.
       assetId: `env_${area.area.regionId}_${vegetation}_0${(variant % 2) + 1}`,
       xM,
+      yM: kerbs.nearY,
       parallaxLayerId: 'gameplay',
     });
   }

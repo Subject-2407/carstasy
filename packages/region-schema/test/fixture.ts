@@ -203,7 +203,7 @@ export function validArea(): AreaDefinition {
       { id: 'zone_lot', kind: 'surface', startM: 430, endM: 470, surface: 'dirt' },
     ],
     props: [
-      { id: 'prop_streetlight_a', kind: 'streetlight', assetId: 'road_light_street_01', xM: 30, parallaxLayerId: 'gameplay' },
+      { id: 'prop_streetlight_a', kind: 'streetlight', assetId: 'road_light_street_01', xM: 30, yM: -1.9, parallaxLayerId: 'gameplay' },
     ],
   };
 }

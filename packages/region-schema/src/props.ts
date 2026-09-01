@@ -29,6 +29,8 @@ export interface Prop {
   assetId: string;
   /** World x, area-local metres. */
   xM: number;
+  /** World y (lateral/depth position), metres. */
+  yM: number;
   /** Which parallax layer this draws on — usually `gameplay`, sometimes a background one. */
   parallaxLayerId: ParallaxLayerId;
   /** Which way the sprite faces. Absent means the art is symmetric or facing is moot. */

@@ -17,7 +17,7 @@
 
 import Phaser from 'phaser';
 import { LANE_SPACING_M, metresToPixels } from '@carstasy/game-data';
-import { laneBand, laneCentreY, pathBand } from '@carstasy/region-schema';
+import { laneBand, laneCentreY, pathBand, propInBounds } from '@carstasy/region-schema';
 import type { AreaDefinition, Building, PedestrianPath, Road } from '@carstasy/region-schema';
 import { DEPTH_BIAS, GROUND_SCREEN_Y, depthFor, localY } from './world-geometry.js';
 import type { ObjectPool } from '../game/object-pool.js';
@@ -32,9 +32,7 @@ export const STREET_TEXTURES = Object.freeze({
   kerbNear: 'road_kerb_near_01',
   paving: 'road_sidewalk_paving_01',
   barrier: 'road_barrier_concrete_01',
-  streetLight: 'road_light_street_01',
   speedSign: 'road_sign_speed_01',
-  palm: ['env_losangeles_palm_01', 'env_losangeles_palm_02'],
   pole: 'env_losangeles_pole_01',
   billboard: 'env_losangeles_billboard_01',
 });
@@ -50,11 +48,6 @@ export interface StreetViewPools {
   tiles: ObjectPool<Phaser.GameObjects.TileSprite>;
   images: ObjectPool<Phaser.GameObjects.Image>;
 }
-
-/** Metres between street lights. Far enough apart to read as a rhythm, not a fence. */
-const LIGHT_SPACING_M = 44;
-/** Metres between palms on the near pavement. Offset from the lights so they interleave. */
-const PALM_SPACING_M = 61;
 
 /** Height of the kerb face, native pixels. Matches the forged art. */
 const KERB_PX = 4;
@@ -380,52 +373,21 @@ export class StreetView {
   }
 
   /**
-   * Street furniture on a fixed spacing.
-   *
-   * Placed from the chunk's own bounds rather than from a running counter, so a chunk
-   * loaded on its own puts its lights in the same places as one loaded after its
-   * neighbour — which is what stops a lamp post appearing to move when you drive back
-   * the way you came.
+   * Street furniture — streetlights, vegetation, signage — drawn straight from the
+   * area's `props` (P2A-T7/T9). These are baked, not computed here: generation runs
+   * once at build time and every prop already carries its own position and asset id,
+   * so this is exactly the same read-the-data-and-paint-it pattern `drawBuilding` and
+   * `drawRoad` already follow.
    */
   private drawProps(content: ChunkContent, bounds: { startM: number; endM: number }): void {
-    const road = this.definition.roads[0];
-    if (road === undefined) return;
-
-    const lanes = [...road.lanes].sort((a, b) => a.index - b.index);
-    const farLane = lanes[0];
-    const nearLane = lanes[lanes.length - 1];
-    if (farLane === undefined || nearLane === undefined) return;
-
-    const farKerbY = laneCentreY(road, farLane) - LANE_SPACING_M;
-    const nearKerbY = laneCentreY(road, nearLane) + LANE_SPACING_M;
-
-    for (
-      let xM = Math.ceil(bounds.startM / LIGHT_SPACING_M) * LIGHT_SPACING_M;
-      xM < bounds.endM;
-      xM += LIGHT_SPACING_M
-    ) {
+    for (const prop of this.definition.props) {
+      if (!propInBounds(prop, bounds.startM, bounds.endM)) continue;
       this.image(
         content,
-        STREET_TEXTURES.streetLight,
-        metresToPixels(xM),
-        localY({ lateralM: farKerbY }),
-        depthFor(farKerbY, DEPTH_BIAS.prop),
-      );
-    }
-
-    for (
-      let xM = Math.ceil(bounds.startM / PALM_SPACING_M) * PALM_SPACING_M;
-      xM < bounds.endM;
-      xM += PALM_SPACING_M
-    ) {
-      // Alternating palms, so a row of them is not a row of the same tree.
-      const which = Math.floor(xM / PALM_SPACING_M) % STREET_TEXTURES.palm.length;
-      this.image(
-        content,
-        STREET_TEXTURES.palm[which] as string,
-        metresToPixels(xM),
-        localY({ lateralM: nearKerbY }),
-        depthFor(nearKerbY, DEPTH_BIAS.prop),
+        prop.assetId,
+        metresToPixels(prop.xM),
+        localY({ lateralM: prop.yM }),
+        depthFor(prop.yM, DEPTH_BIAS.prop),
       );
     }
   }
