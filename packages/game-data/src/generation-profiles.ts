@@ -34,18 +34,29 @@ export interface GenerationProfile {
     readonly streetlightSpacingM: number;
     /** Vegetation style id, e.g. `palm`. */
     readonly vegetation: string;
+    /**
+     * A ground-level decal scattered along the area's pavement, e.g. the Hollywood
+     * Walk of Fame's terrazzo stars. Optional: most areas have nothing to scatter here.
+     */
+    readonly decal?: {
+      readonly assetId: string;
+      readonly spacingM: number;
+    };
   };
 }
 
 /**
  * Hollywood Boulevard's character:
- * mixed stucco/brick/office, medium heights, wide frontages. The values are the specification
- * own worked example under this exact profile name.
+ * mixed stucco/brick/office, medium heights, wide frontages. Height/frontage/gap and
+ * the stucco:brick:office ratio are the specification own worked example under this exact
+ * profile name; `moderne` was added for the P2A content pass carved out of that same
+ * ratio (the real Hollywood Boulevard theatre district is genuinely Streamline Art
+ * Deco) rather than reshuffled from scratch.
  */
 const LOSANGELES_BOULEVARD: GenerationProfile = {
   id: 'losangeles_boulevard',
   building: {
-    styleWeights: { stucco: 0.5, brick: 0.2, office: 0.3 },
+    styleWeights: { stucco: 0.4, brick: 0.15, office: 0.25, moderne: 0.2 },
     heightM: { min: 6, max: 28 },
     frontageM: { min: 12, max: 34 },
     gapM: { min: 0, max: 6 },
@@ -53,6 +64,8 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
   props: {
     streetlightSpacingM: 32,
     vegetation: 'palm',
+    // Walk of Fame terrazzo stars (§3.2: "a sidewalk decal the generator scatters").
+    decal: { assetId: 'env_hollywood_terrazzo_star_01', spacingM: 8 },
   },
 };
 

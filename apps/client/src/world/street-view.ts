@@ -393,12 +393,19 @@ export class StreetView {
   private drawProps(content: ChunkContent, bounds: { startM: number; endM: number }): void {
     for (const prop of this.definition.props) {
       if (!propInBounds(prop, bounds.startM, bounds.endM)) continue;
+
+      // A decal lies flat on the pavement — centred on its own position rather than
+      // standing on it, and drawn at the paving's own depth tier rather than the prop
+      // tier above it, or a terrazzo star would render as a sign floating over the
+      // sidewalk instead of a mark in it.
+      const isDecal = prop.kind === 'decal';
       this.image(
         content,
         prop.assetId,
         metresToPixels(prop.xM),
         localY({ lateralM: prop.yM }),
-        depthFor(prop.yM, DEPTH_BIAS.prop),
+        depthFor(prop.yM, isDecal ? DEPTH_BIAS.kerb : DEPTH_BIAS.prop),
+        isDecal ? { x: 0.5, y: 0.5 } : undefined,
       );
     }
   }
