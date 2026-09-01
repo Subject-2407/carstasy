@@ -239,6 +239,10 @@ export class WorldScene extends Phaser.Scene {
       if (layer.assetId !== undefined) queue(layer.assetId);
     }
 
+    // Generated street furniture (P2A-T7/T9) — each prop names its own asset, so there
+    // is nothing to enumerate by style the way buildings are above.
+    for (const prop of this.definition.props) queue(prop.assetId);
+
     queue(`${VEHICLE_SEDAN_001.id}_body_right`, VEHICLE_SEDAN_001.manufacturer);
     for (const key of wheelTextureKeys(VEHICLE_SEDAN_001)) {
       queue(key, VEHICLE_SEDAN_001.manufacturer);

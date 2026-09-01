@@ -27,11 +27,12 @@
  * the same source produce identical bytes.
  */
 
-import { CHUNK_WIDTH_M } from '@carstasy/game-data';
+import { CHUNK_WIDTH_M, getGenerationProfile } from '@carstasy/game-data';
 import {
   chunkContents,
   chunkRange,
   formatRegionIssues,
+  generateFill,
   validateAreaDefinition,
   validateAreaInteriors,
   validateInterior,
@@ -95,6 +96,26 @@ function collectRegionAssetIds(region: Region): readonly string[] {
   for (const ambience of Object.values(region.audioProfile.ambienceByTimeState)) ids.add(ambience);
   for (const track of region.audioProfile.musicTrackIds) ids.add(track);
   return [...ids].sort();
+}
+
+/**
+ * Merge an area's generated fill into its authored content (P2A-T9).
+ *
+ * Runs before validation and chunking, never after: the baked package — and
+ * everything downstream that checks it, chunks it or ships it — sees one area, not an
+ * authored skeleton plus a generated afterthought. Every area declares a
+ * `generation` config (SRS §27.4), so this always runs; an area with nothing left to
+ * fill just gets an empty `GeneratedFill` back.
+ */
+function withGeneratedFill(definition: AreaDefinition): AreaDefinition {
+  const { generation } = definition.area;
+  const profile = getGenerationProfile(generation.profile);
+  const fill = generateFill(definition, profile, generation.seed);
+  return {
+    ...definition,
+    buildings: [...definition.buildings, ...fill.buildings],
+    props: [...definition.props, ...fill.props],
+  };
 }
 
 /** Precompute what is in each chunk. */
@@ -162,12 +183,13 @@ export function bakeArea(
   definition: AreaDefinition,
   interiors: readonly InteriorDefinition[] = [],
 ): AreaBakeResult {
-  const issues = areaOwnIssues(definition, interiors);
+  const filled = withGeneratedFill(definition);
+  const issues = areaOwnIssues(filled, interiors);
   const errors = issues.filter((issue) => issue.severity === 'error');
   if (errors.length > 0) {
     return { area: null, interiors, issues, ok: false };
   }
-  return { area: packageArea(definition, interiors), interiors, issues, ok: true };
+  return { area: packageArea(filled, interiors), interiors, issues, ok: true };
 }
 
 /**
@@ -179,10 +201,18 @@ export function bakeArea(
  * and do not stop the build.
  */
 export function bakeRegion(source: RegionSource): RegionBakeResult {
+  // Filled once, up front, so validation, chunking and the manifest all agree on
+  // exactly the same area — generated fill included — rather than validating an
+  // authored skeleton and shipping something else.
+  const filledAreas = source.areas.map((area) => ({
+    ...area,
+    definition: withGeneratedFill(area.definition),
+  }));
+
   const definition: RegionDefinition = {
     schemaVersion: 1,
     region: source.region,
-    areas: source.areas.map((area) => area.definition),
+    areas: filledAreas.map((area) => area.definition),
   };
   // Region identity plus every area's own structural issues (lane/path/building/spawn/
   // zone rules) and area-link resolution, all already prefixed `areas[id].` for the
@@ -192,7 +222,7 @@ export function bakeRegion(source: RegionSource): RegionBakeResult {
   // Interior cross-checks: `validateRegionSource` never sees interiors (they load
   // separately from everything else), so that pass runs once here per area.
   const areaInteriorIssues = new Map<string, readonly RegionIssue[]>();
-  for (const area of source.areas) {
+  for (const area of filledAreas) {
     const own: RegionIssue[] = [];
     for (const [index, interior] of area.interiors.entries()) {
       for (const issue of validateInterior(interior)) {
@@ -206,7 +236,7 @@ export function bakeRegion(source: RegionSource): RegionBakeResult {
 
   const ok = issues.every((issue) => issue.severity !== 'error');
   const areas = new Map<string, AreaBakeResult>();
-  for (const area of source.areas) {
+  for (const area of filledAreas) {
     // Recomputes the area's own structural issues (validateRegionSource already found
     // them too, for the region-wide report) and reuses the interior issues computed
     // above, so each area's own AreaBakeResult is self-contained and matches what

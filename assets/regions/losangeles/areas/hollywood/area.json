@@ -5,7 +5,8 @@
       "buildingIds": [
         "building_hollywood_shop_001",
         "building_hollywood_garage_001",
-        "building_hollywood_block_001"
+        "building_hollywood_block_001",
+        "building_hollywood_generated_1"
       ],
       "endM": 128,
       "index": 0,
@@ -14,7 +15,15 @@
         "path_hollywood_near",
         "path_hollywood_crossing_1"
       ],
-      "propIds": [],
+      "propIds": [
+        "prop_hollywood_streetlight_1",
+        "prop_hollywood_streetlight_2",
+        "prop_hollywood_streetlight_3",
+        "prop_hollywood_streetlight_4",
+        "prop_hollywood_vegetation_41",
+        "prop_hollywood_vegetation_42",
+        "prop_hollywood_vegetation_43"
+      ],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -41,7 +50,16 @@
         "path_hollywood_near",
         "path_hollywood_crossing_1"
       ],
-      "propIds": [],
+      "propIds": [
+        "prop_hollywood_streetlight_5",
+        "prop_hollywood_streetlight_6",
+        "prop_hollywood_streetlight_7",
+        "prop_hollywood_streetlight_8",
+        "prop_hollywood_vegetation_44",
+        "prop_hollywood_vegetation_45",
+        "prop_hollywood_vegetation_46",
+        "prop_hollywood_vegetation_47"
+      ],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -55,7 +73,9 @@
       "buildingIds": [
         "building_hollywood_block_002",
         "building_hollywood_block_003",
-        "building_hollywood_tower_002"
+        "building_hollywood_tower_002",
+        "building_hollywood_generated_2",
+        "building_hollywood_generated_3"
       ],
       "endM": 384,
       "index": 2,
@@ -63,7 +83,16 @@
         "path_hollywood_far",
         "path_hollywood_near"
       ],
-      "propIds": [],
+      "propIds": [
+        "prop_hollywood_streetlight_9",
+        "prop_hollywood_streetlight_10",
+        "prop_hollywood_streetlight_11",
+        "prop_hollywood_streetlight_12",
+        "prop_hollywood_vegetation_48",
+        "prop_hollywood_vegetation_49",
+        "prop_hollywood_vegetation_50",
+        "prop_hollywood_vegetation_51"
+      ],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -77,7 +106,9 @@
       "buildingIds": [
         "building_hollywood_tower_002",
         "building_hollywood_block_004",
-        "building_hollywood_block_005"
+        "building_hollywood_block_005",
+        "building_hollywood_generated_4",
+        "building_hollywood_generated_5"
       ],
       "endM": 512,
       "index": 3,
@@ -86,7 +117,16 @@
         "path_hollywood_near",
         "path_hollywood_crossing_2"
       ],
-      "propIds": [],
+      "propIds": [
+        "prop_hollywood_streetlight_13",
+        "prop_hollywood_streetlight_14",
+        "prop_hollywood_streetlight_15",
+        "prop_hollywood_streetlight_16",
+        "prop_hollywood_vegetation_52",
+        "prop_hollywood_vegetation_53",
+        "prop_hollywood_vegetation_54",
+        "prop_hollywood_vegetation_55"
+      ],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -99,7 +139,9 @@
     {
       "buildingIds": [
         "building_hollywood_tower_003",
-        "building_hollywood_block_006"
+        "building_hollywood_block_006",
+        "building_hollywood_generated_5",
+        "building_hollywood_generated_6"
       ],
       "endM": 640,
       "index": 4,
@@ -108,7 +150,16 @@
         "path_hollywood_near",
         "path_hollywood_crossing_2"
       ],
-      "propIds": [],
+      "propIds": [
+        "prop_hollywood_streetlight_17",
+        "prop_hollywood_streetlight_18",
+        "prop_hollywood_streetlight_19",
+        "prop_hollywood_streetlight_20",
+        "prop_hollywood_vegetation_56",
+        "prop_hollywood_vegetation_57",
+        "prop_hollywood_vegetation_58",
+        "prop_hollywood_vegetation_59"
+      ],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -121,7 +172,10 @@
     {
       "buildingIds": [
         "building_hollywood_block_006",
-        "building_hollywood_block_007"
+        "building_hollywood_block_007",
+        "building_hollywood_generated_7",
+        "building_hollywood_generated_8",
+        "building_hollywood_generated_9"
       ],
       "endM": 768,
       "index": 5,
@@ -129,7 +183,16 @@
         "path_hollywood_far",
         "path_hollywood_near"
       ],
-      "propIds": [],
+      "propIds": [
+        "prop_hollywood_streetlight_21",
+        "prop_hollywood_streetlight_22",
+        "prop_hollywood_streetlight_23",
+        "prop_hollywood_streetlight_24",
+        "prop_hollywood_vegetation_60",
+        "prop_hollywood_vegetation_61",
+        "prop_hollywood_vegetation_62",
+        "prop_hollywood_vegetation_63"
+      ],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -142,7 +205,8 @@
     {
       "buildingIds": [
         "building_hollywood_block_008",
-        "building_hollywood_tower_004"
+        "building_hollywood_tower_004",
+        "building_hollywood_generated_10"
       ],
       "endM": 896,
       "index": 6,
@@ -150,7 +214,16 @@
         "path_hollywood_far",
         "path_hollywood_near"
       ],
-      "propIds": [],
+      "propIds": [
+        "prop_hollywood_streetlight_25",
+        "prop_hollywood_streetlight_26",
+        "prop_hollywood_streetlight_27",
+        "prop_hollywood_streetlight_28",
+        "prop_hollywood_vegetation_64",
+        "prop_hollywood_vegetation_65",
+        "prop_hollywood_vegetation_66",
+        "prop_hollywood_vegetation_67"
+      ],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -160,7 +233,11 @@
     },
     {
       "buildingIds": [
-        "building_hollywood_block_009"
+        "building_hollywood_block_009",
+        "building_hollywood_generated_11",
+        "building_hollywood_generated_12",
+        "building_hollywood_generated_13",
+        "building_hollywood_generated_14"
       ],
       "endM": 1024,
       "index": 7,
@@ -168,7 +245,16 @@
         "path_hollywood_far",
         "path_hollywood_near"
       ],
-      "propIds": [],
+      "propIds": [
+        "prop_hollywood_streetlight_29",
+        "prop_hollywood_streetlight_30",
+        "prop_hollywood_streetlight_31",
+        "prop_hollywood_streetlight_32",
+        "prop_hollywood_vegetation_68",
+        "prop_hollywood_vegetation_69",
+        "prop_hollywood_vegetation_70",
+        "prop_hollywood_vegetation_71"
+      ],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -179,14 +265,30 @@
       ]
     },
     {
-      "buildingIds": [],
+      "buildingIds": [
+        "building_hollywood_generated_14",
+        "building_hollywood_generated_15",
+        "building_hollywood_generated_16",
+        "building_hollywood_generated_17",
+        "building_hollywood_generated_18",
+        "building_hollywood_generated_19"
+      ],
       "endM": 1152,
       "index": 8,
       "pedestrianPathIds": [
         "path_hollywood_far",
         "path_hollywood_near"
       ],
-      "propIds": [],
+      "propIds": [
+        "prop_hollywood_streetlight_33",
+        "prop_hollywood_streetlight_34",
+        "prop_hollywood_streetlight_35",
+        "prop_hollywood_streetlight_36",
+        "prop_hollywood_vegetation_72",
+        "prop_hollywood_vegetation_73",
+        "prop_hollywood_vegetation_74",
+        "prop_hollywood_vegetation_75"
+      ],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -195,14 +297,29 @@
       "zoneIds": []
     },
     {
-      "buildingIds": [],
+      "buildingIds": [
+        "building_hollywood_generated_19",
+        "building_hollywood_generated_20",
+        "building_hollywood_generated_21",
+        "building_hollywood_generated_22",
+        "building_hollywood_generated_23"
+      ],
       "endM": 1280,
       "index": 9,
       "pedestrianPathIds": [
         "path_hollywood_far",
         "path_hollywood_near"
       ],
-      "propIds": [],
+      "propIds": [
+        "prop_hollywood_streetlight_37",
+        "prop_hollywood_streetlight_38",
+        "prop_hollywood_streetlight_39",
+        "prop_hollywood_streetlight_40",
+        "prop_hollywood_vegetation_76",
+        "prop_hollywood_vegetation_77",
+        "prop_hollywood_vegetation_78",
+        "prop_hollywood_vegetation_79"
+      ],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -405,6 +522,236 @@
         "parallaxLayerId": "gameplay",
         "widthM": 28,
         "xM": 940
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 14.411054380238056,
+        "id": "building_hollywood_generated_1",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 23.874056928325444,
+        "xM": 3.3800705051980913
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 9.300524508580565,
+        "id": "building_hollywood_generated_2",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 16.89596965489909,
+        "xM": 268.677152428776
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 9.252429340500385,
+        "id": "building_hollywood_generated_3",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 21.805173540022224,
+        "xM": 330.527378925588
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 10.503098935820162,
+        "id": "building_hollywood_generated_4",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 31.798859836068004,
+        "xM": 396.1607864960097
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 21.369787371251732,
+        "id": "building_hollywood_generated_5",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 27.61946155084297,
+        "xM": 498.405996682588
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 11.73509468138218,
+        "id": "building_hollywood_generated_6",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 18.46842073323205,
+        "xM": 571.1365908421576
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 23.27447104686871,
+        "id": "building_hollywood_generated_7",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 22.6073636864312,
+        "xM": 649.1541614714079
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 13.947070227470249,
+        "id": "building_hollywood_generated_8",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 19.081079175230116,
+        "xM": 673.9170643193647
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 11.847134445328265,
+        "id": "building_hollywood_generated_9",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 32.96994125144556,
+        "xM": 732.3473107875325
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 9.789220996201038,
+        "id": "building_hollywood_generated_10",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 23.644715293310583,
+        "xM": 819.4506222149357
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 21.130940455012023,
+        "id": "building_hollywood_generated_11",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 17.370548150967807,
+        "xM": 898.1028065113351
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 23.50779718114063,
+        "id": "building_hollywood_generated_12",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 21.158952185418457,
+        "xM": 970.0432765800506
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 10.57714696135372,
+        "id": "building_hollywood_generated_13",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 14.36894188541919,
+        "xM": 996.7459562690929
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 21.104270258918405,
+        "id": "building_hollywood_generated_14",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 12.580976146738976,
+        "xM": 1014.7515007304028
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 20.866617068182677,
+        "id": "building_hollywood_generated_15",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 21.33578910678625,
+        "xM": 1030.3110394598916
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 17.322119153570384,
+        "id": "building_hollywood_generated_16",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 12.225145140197128,
+        "xM": 1054.599888122175
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 18.7239797138609,
+        "id": "building_hollywood_generated_17",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 32.9341543498449,
+        "xM": 1066.9319176739082
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 21.686246217228472,
+        "id": "building_hollywood_generated_18",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 31.19974315026775,
+        "xM": 1105.380852704402
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 15.174008172936738,
+        "id": "building_hollywood_generated_19",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 27.1317515312694,
+        "xM": 1138.0252822339535
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 7.683801000006497,
+        "id": "building_hollywood_generated_20",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 19.66925996961072,
+        "xM": 1166.888403055258
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 12.124482187442482,
+        "id": "building_hollywood_generated_21",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 12.864045950584114,
+        "xM": 1190.3929123920389
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 8.130095763131976,
+        "id": "building_hollywood_generated_22",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 25.08997314842418,
+        "xM": 1209.1963446405716
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 15.969333396293223,
+        "id": "building_hollywood_generated_23",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 28.205812084954232,
+        "xM": 1238.2806576816365
       }
     ],
     "nodes": [],
@@ -512,7 +859,640 @@
         "widthM": 8.5
       }
     ],
-    "props": [],
+    "props": [
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_1",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 16,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_2",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 48,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_3",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 80,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_4",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 112,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_5",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 144,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_6",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 176,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_7",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 208,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_8",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 240,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_9",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 272,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_10",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 304,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_11",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 336,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_12",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 368,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_13",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 400,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_14",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 432,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_15",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 464,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_16",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 496,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_17",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 528,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_18",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 560,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_19",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 592,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_20",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 624,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_21",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 656,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_22",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 688,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_23",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 720,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_24",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 752,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_25",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 784,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_26",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 816,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_27",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 848,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_28",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 880,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_29",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 912,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_30",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 944,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_31",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 976,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_32",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 1008,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_33",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 1040,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_34",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 1072,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_35",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 1104,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_36",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 1136,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_37",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 1168,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_38",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 1200,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_39",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 1232,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_hollywood_streetlight_40",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 1264,
+        "yM": -1.25
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_41",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 32,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_42",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 64,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_43",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 96,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_44",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 128,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_45",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 160,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_46",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 192,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_47",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 224,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_48",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 256,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_49",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 288,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_50",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 320,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_51",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 352,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_52",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 384,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_53",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 416,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_54",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 448,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_55",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 480,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_56",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 512,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_57",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 544,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_58",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 576,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_59",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 608,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_60",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 640,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_61",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 672,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_62",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 704,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_63",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 736,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_64",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 768,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_65",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 800,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_66",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 832,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_67",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 864,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_68",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 896,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_69",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 928,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_70",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 960,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_71",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 992,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_72",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 1024,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_73",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 1056,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_74",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 1088,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_75",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 1120,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_76",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 1152,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_77",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 1184,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_hollywood_vegetation_78",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 1216,
+        "yM": 5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_hollywood_vegetation_79",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 1248,
+        "yM": 5
+      }
+    ],
     "roads": [
       {
         "baselineY": 0,
@@ -661,8 +1641,11 @@
       "building_brick_ground_01",
       "building_office_ground_01",
       "building_stucco_ground_01",
+      "env_losangeles_palm_01",
+      "env_losangeles_palm_02",
       "env_losangeles_skyline_far_01",
-      "env_losangeles_skyline_mid_01"
+      "env_losangeles_skyline_mid_01",
+      "road_light_street_01"
     ],
     "chunkCount": 10,
     "interiorIds": [

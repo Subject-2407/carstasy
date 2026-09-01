@@ -22,6 +22,13 @@ const definition = hollywoodArea();
 const interiors = hollywoodInteriors();
 const baked = bakeArea(definition, interiors);
 
+/** The fixture with one field changed, for tests that break exactly one thing. */
+function broken(mutate: (definition: AreaDefinition) => void): AreaDefinition {
+  const copy = structuredClone(definition) as AreaDefinition;
+  mutate(copy);
+  return copy;
+}
+
 describe('the Hollywood corridor is valid data', () => {
   it('passes the area validator with no errors and no warnings', () => {
     const result = validateAreaDefinition(definition);
@@ -190,12 +197,6 @@ describe('baking an area', () => {
 });
 
 describe('a bad area does not bake', () => {
-  function broken(mutate: (definition: AreaDefinition) => void): AreaDefinition {
-    const copy = structuredClone(definition) as AreaDefinition;
-    mutate(copy);
-    return copy;
-  }
-
   it('refuses on an error and writes nothing', () => {
     // A half-written area package is worse than an out-of-date one: the second is
     // obvious and the first is not.
@@ -227,6 +228,60 @@ describe('a bad area does not bake', () => {
     );
     expect(result.ok).toBe(true);
     expect(result.issues.map((issue) => issue.code)).toContain('road.outside_area');
+  });
+});
+
+describe('generation is wired into the bake (P2A-T9/T10)', () => {
+  it('fills Hollywood with generated buildings and props beyond its authored skeleton', () => {
+    const filled = baked.area!.definition;
+    expect(filled.buildings.length).toBeGreaterThan(definition.buildings.length);
+    expect(filled.props.length).toBeGreaterThan(0);
+    // Every authored building is still there, untouched, by id.
+    for (const authored of definition.buildings) {
+      expect(filled.buildings.find((building) => building.id === authored.id)).toEqual(authored);
+    }
+  });
+
+  it('never generates a building with gameplay semantics', () => {
+    const generated = baked.area!.definition.buildings.filter(
+      (building) => !definition.buildings.some((authored) => authored.id === building.id),
+    );
+    expect(generated.length).toBeGreaterThan(0);
+    for (const building of generated) expect(building.kind).toBe('decorative');
+  });
+
+  it('bakes byte-identical output for the same seed, twice', () => {
+    // The determinism contract, exercised through the whole bake pipeline rather than
+    // through `generateFill` alone — this is what a change to the bake wiring, not just
+    // the generator, would break.
+    const first = serializeBaked(bakeArea(hollywoodArea(), hollywoodInteriors()).area);
+    const second = serializeBaked(bakeArea(hollywoodArea(), hollywoodInteriors()).area);
+    expect(first).toBe(second);
+  });
+
+  it('changing the seed changes only the generated fill, never the authored skeleton', () => {
+    const reseeded = broken((area) => {
+      (area.area as { generation: { seed: number } }).generation = {
+        ...area.area.generation,
+        seed: area.area.generation.seed + 1,
+      };
+    });
+    const rebaked = bakeArea(reseeded, interiors);
+    expect(rebaked.ok).toBe(true);
+
+    const originalGenerated = baked.area!.definition.buildings.filter(
+      (building) => !definition.buildings.some((authored) => authored.id === building.id),
+    );
+    const reseededGenerated = rebaked.area!.definition.buildings.filter(
+      (building) => !definition.buildings.some((authored) => authored.id === building.id),
+    );
+    expect(reseededGenerated).not.toEqual(originalGenerated);
+
+    // The skeleton — roads, authored buildings, spawns, zones — is exactly the same.
+    expect(rebaked.area!.definition.roads).toEqual(baked.area!.definition.roads);
+    for (const authored of definition.buildings) {
+      expect(rebaked.area!.definition.buildings.find((b) => b.id === authored.id)).toEqual(authored);
+    }
   });
 });
 
