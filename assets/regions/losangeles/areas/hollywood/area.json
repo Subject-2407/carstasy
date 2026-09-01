@@ -341,7 +341,20 @@
         "interior_hollywood_garage_001",
         "interior_hollywood_store_001"
       ],
-      "links": [],
+      "links": [
+        {
+          "arrivalM": 748,
+          "atM": 0,
+          "kind": "boulevard",
+          "toAreaId": "dtla"
+        },
+        {
+          "arrivalM": 20,
+          "atM": 1280,
+          "kind": "boulevard",
+          "toAreaId": "sunset_strip"
+        }
+      ],
       "regionId": "losangeles",
       "weatherModifiers": {
         "fogBias": 0,

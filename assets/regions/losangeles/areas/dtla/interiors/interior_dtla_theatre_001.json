@@ -1,0 +1,33 @@
+{
+  "acousticZone": "interior",
+  "ambientScale": 0.7,
+  "areaId": "dtla",
+  "assetId": "building_office_ground_01",
+  "buildingId": "building_dtla_theatre_001",
+  "depthM": 8,
+  "displayName": "Broadway Theatre",
+  "doors": [
+    {
+      "exitsToSpawnPointId": "spawn_dtla_theatre_exit",
+      "facing": -1,
+      "id": "door_dtla_theatre_street",
+      "standY": 0,
+      "xM": 3
+    }
+  ],
+  "endM": 26,
+  "fixtures": [
+    {
+      "id": "fixture_dtla_theatre_desk",
+      "promptRadiusM": 2,
+      "service": "event_signup",
+      "standY": 0,
+      "xM": 13
+    }
+  ],
+  "floorY": 0,
+  "heightM": 9,
+  "id": "interior_dtla_theatre_001",
+  "schemaVersion": 1,
+  "startM": 0
+}

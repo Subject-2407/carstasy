@@ -1,0 +1,33 @@
+{
+  "acousticZone": "interior",
+  "ambientScale": 0.85,
+  "areaId": "beverly_hills",
+  "assetId": "building_stucco_ground_01",
+  "buildingId": "building_beverly_hills_boutique_001",
+  "depthM": 6,
+  "displayName": "Rodeo Drive Boutique",
+  "doors": [
+    {
+      "exitsToSpawnPointId": "spawn_beverly_hills_boutique_exit",
+      "facing": -1,
+      "id": "door_beverly_hills_boutique_street",
+      "standY": 0,
+      "xM": 3
+    }
+  ],
+  "endM": 18,
+  "fixtures": [
+    {
+      "id": "fixture_beverly_hills_counter",
+      "promptRadiusM": 2,
+      "service": "shop_counter",
+      "standY": 0,
+      "xM": 9
+    }
+  ],
+  "floorY": 0,
+  "heightM": 6,
+  "id": "interior_beverly_hills_boutique_001",
+  "schemaVersion": 1,
+  "startM": 0
+}

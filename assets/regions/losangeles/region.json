@@ -1,7 +1,13 @@
 {
   "manifest": {
     "areaIds": [
-      "hollywood"
+      "dtla",
+      "hollywood",
+      "sunset_strip",
+      "beverly_hills",
+      "santa_monica",
+      "venice",
+      "i10"
     ],
     "assetIds": [
       "sfx_env_losangeles_ambience_afternoon",
@@ -16,7 +22,13 @@
   },
   "region": {
     "areaIds": [
-      "hollywood"
+      "dtla",
+      "hollywood",
+      "sunset_strip",
+      "beverly_hills",
+      "santa_monica",
+      "venice",
+      "i10"
     ],
     "audioProfile": {
       "ambienceByTimeState": {

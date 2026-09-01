@@ -1,0 +1,1474 @@
+{
+  "chunkWidthM": 128,
+  "chunks": [
+    {
+      "buildingIds": [
+        "building_dtla_generated_1",
+        "building_dtla_generated_2",
+        "building_dtla_generated_3",
+        "building_dtla_generated_4",
+        "building_dtla_generated_5",
+        "building_dtla_generated_6",
+        "building_dtla_generated_7",
+        "building_dtla_generated_8",
+        "building_dtla_generated_9"
+      ],
+      "endM": 128,
+      "index": 0,
+      "pedestrianPathIds": [
+        "path_dtla_far",
+        "path_dtla_near"
+      ],
+      "propIds": [
+        "prop_dtla_streetlight_1",
+        "prop_dtla_streetlight_2",
+        "prop_dtla_streetlight_3",
+        "prop_dtla_streetlight_4",
+        "prop_dtla_streetlight_5",
+        "prop_dtla_vegetation_28",
+        "prop_dtla_vegetation_29",
+        "prop_dtla_vegetation_30",
+        "prop_dtla_vegetation_31"
+      ],
+      "roadIds": [
+        "road_dtla_main"
+      ],
+      "spawnPointIds": [
+        "spawn_dtla_default",
+        "spawn_dtla_arrival",
+        "spawn_dtla_park_01"
+      ],
+      "startM": 0,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_dtla_generated_9",
+        "building_dtla_generated_10",
+        "building_dtla_generated_11",
+        "building_dtla_generated_12",
+        "building_dtla_generated_13",
+        "building_dtla_generated_14",
+        "building_dtla_generated_15",
+        "building_dtla_generated_16",
+        "building_dtla_generated_17",
+        "building_dtla_generated_18",
+        "building_dtla_generated_19"
+      ],
+      "endM": 256,
+      "index": 1,
+      "pedestrianPathIds": [
+        "path_dtla_far",
+        "path_dtla_near",
+        "path_dtla_crossing_1"
+      ],
+      "propIds": [
+        "prop_dtla_streetlight_6",
+        "prop_dtla_streetlight_7",
+        "prop_dtla_streetlight_8",
+        "prop_dtla_streetlight_9",
+        "prop_dtla_vegetation_32",
+        "prop_dtla_vegetation_33",
+        "prop_dtla_vegetation_34",
+        "prop_dtla_vegetation_35",
+        "prop_dtla_vegetation_36"
+      ],
+      "roadIds": [
+        "road_dtla_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 128,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_dtla_cityhall_001",
+        "building_dtla_theatre_001",
+        "building_dtla_generated_19",
+        "building_dtla_generated_20",
+        "building_dtla_generated_21",
+        "building_dtla_generated_22",
+        "building_dtla_generated_23",
+        "building_dtla_generated_24"
+      ],
+      "endM": 384,
+      "index": 2,
+      "pedestrianPathIds": [
+        "path_dtla_far",
+        "path_dtla_near"
+      ],
+      "propIds": [
+        "prop_dtla_streetlight_10",
+        "prop_dtla_streetlight_11",
+        "prop_dtla_streetlight_12",
+        "prop_dtla_streetlight_13",
+        "prop_dtla_streetlight_14",
+        "prop_dtla_vegetation_37",
+        "prop_dtla_vegetation_38",
+        "prop_dtla_vegetation_39",
+        "prop_dtla_vegetation_40"
+      ],
+      "roadIds": [
+        "road_dtla_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 256,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_dtla_theatre_001",
+        "building_dtla_generated_25",
+        "building_dtla_generated_26",
+        "building_dtla_generated_27",
+        "building_dtla_generated_28",
+        "building_dtla_generated_29",
+        "building_dtla_generated_30",
+        "building_dtla_generated_31",
+        "building_dtla_generated_32",
+        "building_dtla_generated_33"
+      ],
+      "endM": 512,
+      "index": 3,
+      "pedestrianPathIds": [
+        "path_dtla_far",
+        "path_dtla_near"
+      ],
+      "propIds": [
+        "prop_dtla_streetlight_15",
+        "prop_dtla_streetlight_16",
+        "prop_dtla_streetlight_17",
+        "prop_dtla_streetlight_18",
+        "prop_dtla_vegetation_41",
+        "prop_dtla_vegetation_42",
+        "prop_dtla_vegetation_43",
+        "prop_dtla_vegetation_44",
+        "prop_dtla_vegetation_45"
+      ],
+      "roadIds": [
+        "road_dtla_main"
+      ],
+      "spawnPointIds": [
+        "spawn_dtla_theatre_exit"
+      ],
+      "startM": 384,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_dtla_generated_33",
+        "building_dtla_generated_34",
+        "building_dtla_generated_35",
+        "building_dtla_generated_36",
+        "building_dtla_generated_37",
+        "building_dtla_generated_38",
+        "building_dtla_generated_39",
+        "building_dtla_generated_40",
+        "building_dtla_generated_41",
+        "building_dtla_generated_42"
+      ],
+      "endM": 640,
+      "index": 4,
+      "pedestrianPathIds": [
+        "path_dtla_far",
+        "path_dtla_near",
+        "path_dtla_crossing_2"
+      ],
+      "propIds": [
+        "prop_dtla_streetlight_19",
+        "prop_dtla_streetlight_20",
+        "prop_dtla_streetlight_21",
+        "prop_dtla_streetlight_22",
+        "prop_dtla_streetlight_23",
+        "prop_dtla_vegetation_46",
+        "prop_dtla_vegetation_47",
+        "prop_dtla_vegetation_48",
+        "prop_dtla_vegetation_49"
+      ],
+      "roadIds": [
+        "road_dtla_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 512,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_dtla_generated_42",
+        "building_dtla_generated_43",
+        "building_dtla_generated_44",
+        "building_dtla_generated_45",
+        "building_dtla_generated_46",
+        "building_dtla_generated_47",
+        "building_dtla_generated_48",
+        "building_dtla_generated_49"
+      ],
+      "endM": 768,
+      "index": 5,
+      "pedestrianPathIds": [
+        "path_dtla_far",
+        "path_dtla_near"
+      ],
+      "propIds": [
+        "prop_dtla_streetlight_24",
+        "prop_dtla_streetlight_25",
+        "prop_dtla_streetlight_26",
+        "prop_dtla_streetlight_27",
+        "prop_dtla_vegetation_50",
+        "prop_dtla_vegetation_51",
+        "prop_dtla_vegetation_52",
+        "prop_dtla_vegetation_53",
+        "prop_dtla_vegetation_54"
+      ],
+      "roadIds": [
+        "road_dtla_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 640,
+      "zoneIds": []
+    }
+  ],
+  "definition": {
+    "area": {
+      "defaultSpawnM": 60,
+      "displayName": "Downtown",
+      "generation": {
+        "profile": "losangeles_downtown",
+        "seed": 20260301
+      },
+      "id": "dtla",
+      "interiorIds": [
+        "interior_dtla_theatre_001"
+      ],
+      "links": [
+        {
+          "arrivalM": 236,
+          "atM": 0,
+          "kind": "freeway",
+          "toAreaId": "i10"
+        },
+        {
+          "arrivalM": 20,
+          "atM": 768,
+          "kind": "boulevard",
+          "toAreaId": "hollywood"
+        }
+      ],
+      "regionId": "losangeles",
+      "weatherModifiers": {
+        "fogBias": 0,
+        "windShelter": 0
+      },
+      "widthM": 768
+    },
+    "buildings": [
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 38,
+        "id": "building_dtla_cityhall_001",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 34,
+        "xM": 260
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "entrance": {
+          "interiorId": "interior_dtla_theatre_001",
+          "promptRadiusM": 2,
+          "standY": -1.625,
+          "xM": 391
+        },
+        "groundY": -2.375,
+        "heightM": 16,
+        "id": "building_dtla_theatre_001",
+        "kind": "special",
+        "parallaxLayerId": "gameplay",
+        "service": "event_venue",
+        "widthM": 22,
+        "xM": 380
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 34.69837076961994,
+        "id": "building_dtla_generated_1",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 9.89436262473464,
+        "xM": 2.0546782705932856
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 46.3541195821017,
+        "id": "building_dtla_generated_2",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 14.24481508275494,
+        "xM": 12.983929593348876
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 54.27494725212455,
+        "id": "building_dtla_generated_3",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 16.934036770369858,
+        "xM": 28.8597911556717
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 40.01673831604421,
+        "id": "building_dtla_generated_4",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 12.48096107924357,
+        "xM": 46.245351385558024
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 56.61227778531611,
+        "id": "building_dtla_generated_5",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 11.551128571853042,
+        "xM": 60.55400343169458
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 45.39291086606681,
+        "id": "building_dtla_generated_6",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 16.523350649047643,
+        "xM": 74.42166591435671
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 21.986461961641908,
+        "id": "building_dtla_generated_7",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 10.629765286110342,
+        "xM": 91.0872951829806
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 24.02034035883844,
+        "id": "building_dtla_generated_8",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 17.402094683609903,
+        "xM": 102.09516915353015
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 28.494240399450064,
+        "id": "building_dtla_generated_9",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 11.546316458377987,
+        "xM": 119.94908751058392
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 25.057413252070546,
+        "id": "building_dtla_generated_10",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 12.479122627526522,
+        "xM": 132.63712731236592
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 24.14702681824565,
+        "id": "building_dtla_generated_11",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 8.39680843707174,
+        "xM": 145.62771206907928
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 50.989142609760165,
+        "id": "building_dtla_generated_12",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 11.399480320513248,
+        "xM": 154.3211958189495
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 27.399301938712597,
+        "id": "building_dtla_generated_13",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 10.249420166481286,
+        "xM": 166.75623913365416
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 54.49490558356047,
+        "id": "building_dtla_generated_14",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 8.665431171655655,
+        "xM": 178.58094996050932
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 58.57612037099898,
+        "id": "building_dtla_generated_15",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 12.107717650476843,
+        "xM": 187.9929199977778
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 35.832976549863815,
+        "id": "building_dtla_generated_16",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 10.554090665653348,
+        "xM": 201.3525618694257
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 23.800134994089603,
+        "id": "building_dtla_generated_17",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 17.689103967975825,
+        "xM": 213.90848768386059
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 20.708000902086496,
+        "id": "building_dtla_generated_18",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 13.314668382052332,
+        "xM": 232.02755637234077
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 21.03339785709977,
+        "id": "building_dtla_generated_19",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 11.595239415299147,
+        "xM": 247.2795625475701
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 54.71609301865101,
+        "id": "building_dtla_generated_20",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 14.49818395730108,
+        "xM": 294.85376755404286
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 21.402205070480704,
+        "id": "building_dtla_generated_21",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 10.071661595255136,
+        "xM": 310.1120091092307
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 32.03603707253933,
+        "id": "building_dtla_generated_22",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 17.015944530256093,
+        "xM": 321.93044300586917
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 59.473705645650625,
+        "id": "building_dtla_generated_23",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 10.462081422563642,
+        "xM": 340.99128508544527
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 41.852900832891464,
+        "id": "building_dtla_generated_24",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 14.789291233289987,
+        "xM": 353.4362443308346
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 33.39240885339677,
+        "id": "building_dtla_generated_25",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 9.494556507095695,
+        "xM": 403.3547718746122
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 43.83598491549492,
+        "id": "building_dtla_generated_26",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 16.07404829422012,
+        "xM": 415.81485242722556
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 56.805515233427286,
+        "id": "building_dtla_generated_27",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 11.034657503012568,
+        "xM": 432.1222763136029
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 53.12250052578747,
+        "id": "building_dtla_generated_28",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 14.078988425433636,
+        "xM": 445.14261768129654
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 33.23833337984979,
+        "id": "building_dtla_generated_29",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 13.787822743877769,
+        "xM": 462.1016837300267
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 23.02377969957888,
+        "id": "building_dtla_generated_30",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 11.120085513219237,
+        "xM": 477.43206050712615
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 36.666824109852314,
+        "id": "building_dtla_generated_31",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 9.780893162358552,
+        "xM": 490.38832525676116
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 33.40292839333415,
+        "id": "building_dtla_generated_32",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 9.18742168880999,
+        "xM": 501.7799215761479
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 53.44330007210374,
+        "id": "building_dtla_generated_33",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 12.966642821673304,
+        "xM": 511.88625036738813
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 31.279073068872094,
+        "id": "building_dtla_generated_34",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 13.104000153951347,
+        "xM": 527.3698310195468
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 30.423798616975546,
+        "id": "building_dtla_generated_35",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 12.149983313400298,
+        "xM": 542.4045210857876
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 21.872137496247888,
+        "id": "building_dtla_generated_36",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 11.83956805570051,
+        "xM": 557.2066967794672
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 21.903674388304353,
+        "id": "building_dtla_generated_37",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 10.98354972153902,
+        "xM": 570.4751133904792
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 21.969179837033153,
+        "id": "building_dtla_generated_38",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 11.259339600335807,
+        "xM": 581.7482259538956
+      },
+      {
+        "assetId": "building_stucco_ground_01",
+        "groundY": -2.375,
+        "heightM": 20.229528322815895,
+        "id": "building_dtla_generated_39",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 12.091522637754679,
+        "xM": 595.1681141294539
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 31.95523384027183,
+        "id": "building_dtla_generated_40",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 16.122839224524796,
+        "xM": 608.2708164229989
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 53.183474875986576,
+        "id": "building_dtla_generated_41",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 8.923274375963956,
+        "xM": 625.4090123276692
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 37.50682611949742,
+        "id": "building_dtla_generated_42",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 14.462797808926553,
+        "xM": 636.2656584701035
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 27.512894235551357,
+        "id": "building_dtla_generated_43",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 10.353810977656394,
+        "xM": 650.8892872577999
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 29.25638080574572,
+        "id": "building_dtla_generated_44",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 15.700865210499614,
+        "xM": 664.1278575498145
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 41.27706888131797,
+        "id": "building_dtla_generated_45",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 12.973643748089671,
+        "xM": 681.6282014111057
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 57.3363396525383,
+        "id": "building_dtla_generated_46",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 13.20997885381803,
+        "xM": 695.7383022548165
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 35.98897003568709,
+        "id": "building_dtla_generated_47",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 16.512423599604517,
+        "xM": 710.0380778354593
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 54.3555698171258,
+        "id": "building_dtla_generated_48",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 10.989038715604693,
+        "xM": 728.9620775419753
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 38.693951619789004,
+        "id": "building_dtla_generated_49",
+        "kind": "decorative",
+        "parallaxLayerId": "buildings_main",
+        "widthM": 9.895866913255304,
+        "xM": 741.0271139151882
+      }
+    ],
+    "nodes": [],
+    "parallaxLayers": [
+      {
+        "depth": 0,
+        "factor": 0,
+        "id": "sky"
+      },
+      {
+        "assetId": "env_losangeles_skyline_far_01",
+        "depth": 1,
+        "factor": 0.1,
+        "id": "skyline_far",
+        "tile": true,
+        "yOffsetPx": 18
+      },
+      {
+        "assetId": "env_losangeles_skyline_mid_01",
+        "depth": 2,
+        "factor": 0.3,
+        "id": "buildings_mid",
+        "tile": true,
+        "yOffsetPx": 82
+      },
+      {
+        "depth": 3,
+        "factor": 0.7,
+        "id": "buildings_main"
+      },
+      {
+        "depth": 4,
+        "factor": 1,
+        "id": "gameplay"
+      },
+      {
+        "depth": 5,
+        "factor": 1.15,
+        "id": "foreground"
+      }
+    ],
+    "pedestrianPaths": [
+      {
+        "centreY": -1.625,
+        "connectsToPathIds": [
+          "path_dtla_crossing_1",
+          "path_dtla_crossing_2"
+        ],
+        "endM": 768,
+        "id": "path_dtla_far",
+        "kind": "sidewalk",
+        "servesBuildingIds": [
+          "building_dtla_theatre_001"
+        ],
+        "startM": 0,
+        "widthM": 1.5
+      },
+      {
+        "centreY": 7.875,
+        "connectsToPathIds": [
+          "path_dtla_crossing_1",
+          "path_dtla_crossing_2"
+        ],
+        "endM": 768,
+        "id": "path_dtla_near",
+        "kind": "sidewalk",
+        "startM": 0,
+        "widthM": 1.5
+      },
+      {
+        "centreY": 3.125,
+        "connectsToPathIds": [
+          "path_dtla_far",
+          "path_dtla_near"
+        ],
+        "crossesLaneIds": [
+          "road_dtla_main_0",
+          "road_dtla_main_1",
+          "road_dtla_main_2",
+          "road_dtla_main_3",
+          "road_dtla_main_4",
+          "road_dtla_main_5"
+        ],
+        "endM": 194,
+        "id": "path_dtla_crossing_1",
+        "kind": "crossing",
+        "startM": 190,
+        "widthM": 11
+      },
+      {
+        "centreY": 3.125,
+        "connectsToPathIds": [
+          "path_dtla_far",
+          "path_dtla_near"
+        ],
+        "crossesLaneIds": [
+          "road_dtla_main_0",
+          "road_dtla_main_1",
+          "road_dtla_main_2",
+          "road_dtla_main_3",
+          "road_dtla_main_4",
+          "road_dtla_main_5"
+        ],
+        "endM": 562,
+        "id": "path_dtla_crossing_2",
+        "kind": "crossing",
+        "startM": 558,
+        "widthM": 11
+      }
+    ],
+    "props": [
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_1",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 14,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_2",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 42,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_3",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 70,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_4",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 98,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_5",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 126,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_6",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 154,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_7",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 182,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_8",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 210,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_9",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 238,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_10",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 266,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_11",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 294,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_12",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 322,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_13",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 350,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_14",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 378,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_15",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 406,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_16",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 434,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_17",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 462,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_18",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 490,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_19",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 518,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_20",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 546,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_21",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 574,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_22",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 602,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_23",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 630,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_24",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 658,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_25",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 686,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_26",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 714,
+        "yM": -1.25
+      },
+      {
+        "assetId": "road_light_street_01",
+        "id": "prop_dtla_streetlight_27",
+        "kind": "streetlight",
+        "parallaxLayerId": "gameplay",
+        "xM": 742,
+        "yM": -1.25
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_dtla_vegetation_28",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 28,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_dtla_vegetation_29",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 56,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_dtla_vegetation_30",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 84,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_dtla_vegetation_31",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 112,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_dtla_vegetation_32",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 140,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_dtla_vegetation_33",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 168,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_dtla_vegetation_34",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 196,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_dtla_vegetation_35",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 224,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_dtla_vegetation_36",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 252,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_dtla_vegetation_37",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 280,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_dtla_vegetation_38",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 308,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_dtla_vegetation_39",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 336,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_dtla_vegetation_40",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 364,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_dtla_vegetation_41",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 392,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_dtla_vegetation_42",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 420,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_dtla_vegetation_43",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 448,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_dtla_vegetation_44",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 476,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_dtla_vegetation_45",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 504,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_dtla_vegetation_46",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 532,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_dtla_vegetation_47",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 560,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_dtla_vegetation_48",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 588,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_dtla_vegetation_49",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 616,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_dtla_vegetation_50",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 644,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_dtla_vegetation_51",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 672,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_dtla_vegetation_52",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 700,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_02",
+        "id": "prop_dtla_vegetation_53",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 728,
+        "yM": 7.5
+      },
+      {
+        "assetId": "env_losangeles_palm_01",
+        "id": "prop_dtla_vegetation_54",
+        "kind": "vegetation",
+        "parallaxLayerId": "gameplay",
+        "xM": 756,
+        "yM": 7.5
+      }
+    ],
+    "roads": [
+      {
+        "baselineY": 0,
+        "endM": 768,
+        "id": "road_dtla_main",
+        "kind": "boulevard",
+        "lanes": [
+          {
+            "direction": -1,
+            "id": "road_dtla_main_0",
+            "index": 0,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_dtla_main_1"
+              }
+            ]
+          },
+          {
+            "direction": -1,
+            "id": "road_dtla_main_1",
+            "index": 1,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_dtla_main_0"
+              },
+              {
+                "kind": "adjacent",
+                "to": "road_dtla_main_2"
+              }
+            ]
+          },
+          {
+            "direction": -1,
+            "id": "road_dtla_main_2",
+            "index": 2,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_dtla_main_1"
+              },
+              {
+                "kind": "adjacent",
+                "minHandling": 45,
+                "to": "road_dtla_main_3"
+              }
+            ]
+          },
+          {
+            "direction": 1,
+            "id": "road_dtla_main_3",
+            "index": 3,
+            "links": [
+              {
+                "kind": "adjacent",
+                "minHandling": 45,
+                "to": "road_dtla_main_2"
+              },
+              {
+                "kind": "adjacent",
+                "to": "road_dtla_main_4"
+              }
+            ]
+          },
+          {
+            "direction": 1,
+            "id": "road_dtla_main_4",
+            "index": 4,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_dtla_main_3"
+              },
+              {
+                "kind": "adjacent",
+                "to": "road_dtla_main_5"
+              }
+            ]
+          },
+          {
+            "direction": 1,
+            "id": "road_dtla_main_5",
+            "index": 5,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_dtla_main_4"
+              }
+            ]
+          }
+        ],
+        "name": "Sunset Boulevard",
+        "speedLimitKph": 60,
+        "startM": 0,
+        "surface": "asphalt"
+      }
+    ],
+    "schemaVersion": 1,
+    "spawnPoints": [
+      {
+        "facing": 1,
+        "id": "spawn_dtla_default",
+        "kind": "player_default",
+        "xM": 60,
+        "yM": -1.625
+      },
+      {
+        "facing": 1,
+        "id": "spawn_dtla_arrival",
+        "kind": "travel_arrival",
+        "xM": 66,
+        "yM": -1.625
+      },
+      {
+        "facing": 1,
+        "id": "spawn_dtla_park_01",
+        "kind": "vehicle_parking",
+        "laneId": "road_dtla_main_5",
+        "xM": 90
+      },
+      {
+        "facing": 1,
+        "fromInteriorId": "interior_dtla_theatre_001",
+        "id": "spawn_dtla_theatre_exit",
+        "kind": "interior_exit",
+        "xM": 391,
+        "yM": -1.625
+      }
+    ],
+    "zones": []
+  },
+  "manifest": {
+    "assetIds": [
+      "building_brick_ground_01",
+      "building_office_ground_01",
+      "building_stucco_ground_01",
+      "env_losangeles_palm_01",
+      "env_losangeles_palm_02",
+      "env_losangeles_skyline_far_01",
+      "env_losangeles_skyline_mid_01",
+      "road_light_street_01"
+    ],
+    "chunkCount": 6,
+    "interiorIds": [
+      "interior_dtla_theatre_001"
+    ]
+  },
+  "schemaVersion": 1
+}

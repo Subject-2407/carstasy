@@ -1,0 +1,33 @@
+{
+  "acousticZone": "interior",
+  "ambientScale": 0.8,
+  "areaId": "venice",
+  "assetId": "building_stucco_ground_01",
+  "buildingId": "building_venice_stall_001",
+  "depthM": 4,
+  "displayName": "Boardwalk Stall",
+  "doors": [
+    {
+      "exitsToSpawnPointId": "spawn_venice_stall_exit",
+      "facing": -1,
+      "id": "door_venice_stall_street",
+      "standY": 0,
+      "xM": 2
+    }
+  ],
+  "endM": 10,
+  "fixtures": [
+    {
+      "id": "fixture_venice_stall_counter",
+      "promptRadiusM": 2,
+      "service": "shop_counter",
+      "standY": 0,
+      "xM": 6
+    }
+  ],
+  "floorY": 0,
+  "heightM": 4,
+  "id": "interior_venice_stall_001",
+  "schemaVersion": 1,
+  "startM": 0
+}
