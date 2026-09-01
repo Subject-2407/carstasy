@@ -18,6 +18,7 @@ import { forgeSedanSprites } from './vehicles/sedan-001.js';
 import { forgeRoadSet } from './roads/road-set.js';
 import { forgeBuildingKit } from './buildings/building-kit.js';
 import { forgeAvatarSet } from './avatars/avatar-set.js';
+import { forgeHollywoodParallax } from './environment/hollywood-parallax.js';
 import { forgeLosAngelesParallax } from './environment/losangeles-parallax.js';
 import type { PixelCanvas } from './canvas.js';
 
@@ -36,6 +37,7 @@ const SHARED_GENERATORS: readonly [string, () => Map<string, PixelCanvas>][] = [
   ['buildings', forgeBuildingKit],
   ['avatars', forgeAvatarSet],
   ['environment', forgeLosAngelesParallax],
+  ['environment', forgeHollywoodParallax],
 ];
 
 interface WriteReport {

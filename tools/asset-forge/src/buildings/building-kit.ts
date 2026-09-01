@@ -1,11 +1,11 @@
 /**
- * The modular building kit (P2-T10).
+ * The modular building kit (P2-T10, extended for Hollywood — see
+ * `docs/regions/losangeles.md` §3.2 and the user's own "non-generic buildings" ask).
  *
  * A building is *composed*, not drawn: a roof cap, some number of upper floors, and a
  * ground floor that is either a shopfront or an entrance — each 2 m wide, repeated as
- * far along the street as the region says the building runs. Three styles cover Los
- * Angeles between them, and adding a fourth is a new set of five pieces rather than a
- * new set of buildings.
+ * far along the street as the region says the building runs. Adding a style is a new
+ * set of five pieces, not a new set of buildings.
  *
  * That is the whole reason for the kit. A region with sixty buildings in it must not be
  * sixty drawings, or every new street costs an artist a week and no building can ever
@@ -17,12 +17,28 @@
  * colour lights a window at dusk (CLAUDE.md invariant 7 and 10, SRS §20.1, §43.1). It
  * is worth being explicit that this is *why* every window in the kit is a flat block of
  * one ramp — a window shaded with concrete tones on its sill would light its sill too.
+ *
+ * **Landmark styles are authored-anchor-only.** `capitol_records`, `chinese_theatre`
+ * and `marquee` exist so a hand-placed building can look like the specific place it is
+ * (CLAUDE.md invariant 15 by construction, not by a runtime check): they must never
+ * appear in a `GenerationProfile.building.styleWeights` — the generator can pick among
+ * the four *generic* styles (`stucco`/`brick`/`office`/`moderne`) and nothing else. See
+ * `packages/game-data/src/generation-profiles.ts`.
+ *
+ * Every piece stays exactly `MODULE_PX` wide and `FLOOR_PX`/`ROOF_PX` tall regardless of
+ * style (asserted in `test/building-kit.test.ts`), because a wider building tiles the
+ * same piece across its modules — a landmark's shape has to read within that one
+ * repeating slice, which is why `capitol_records` and `chinese_theatre` are authored at
+ * a handful of modules wide in `tools/region-builder/src/regions/losangeles/areas/
+ * hollywood.ts` rather than a whole block: a cylinder or a pagoda tiled twenty times
+ * across a wide frontage would stop reading as either.
  */
 
 import { PIXELS_PER_METER, rampToneId } from '@carstasy/game-data';
 import { createRng } from '@carstasy/utilities';
 import type { Rng } from '@carstasy/utilities';
 import { PixelCanvas } from '../canvas.js';
+import { drawColonnade, drawDiscStackCap, drawMarqueeCanopy, drawPagodaCap, grain, window } from '../shapes.js';
 
 /** Module width in metres, matching the road tile so a facade lines up with a kerb. */
 export const MODULE_M = 2;
@@ -41,14 +57,34 @@ function streamFor(label: string): Rng {
   return createRng(BUILDING_SEED).fork(label);
 }
 
-/** The three styles the LA kit ships with. */
-export type BuildingStyle = 'stucco' | 'brick' | 'office';
+/**
+ * The kit's styles. The first four are generic — any area's generation profile may
+ * weight among them. The last three are landmarks and must never appear in a profile
+ * (see the file doc comment).
+ */
+export type BuildingStyle =
+  | 'stucco'
+  | 'brick'
+  | 'office'
+  | 'moderne'
+  | 'capitol_records'
+  | 'chinese_theatre'
+  | 'marquee';
+
+/** The four styles generation is allowed to pick among. */
+export const GENERIC_STYLES: readonly BuildingStyle[] = ['stucco', 'brick', 'office', 'moderne'];
+/** The three landmark styles — authored anchors only, never generated. */
+export const LANDMARK_STYLES: readonly BuildingStyle[] = ['capitol_records', 'chinese_theatre', 'marquee'];
 
 /** Wall ramp for a style. */
 const WALL_RAMP: Readonly<Record<BuildingStyle, string>> = {
   stucco: 'stucco',
   brick: 'brick',
   office: 'concrete',
+  moderne: 'sand',
+  capitol_records: 'concrete',
+  chinese_theatre: 'brick',
+  marquee: 'stucco',
 };
 
 /**
@@ -69,23 +105,16 @@ const TONES = Object.freeze({
 
 const tone = (ramp: string, level: keyof typeof TONES): string => rampToneId(ramp, TONES[level]);
 
-/** Speckle a wall so a flat fill does not read as plastic. */
-function grain(canvas: PixelCanvas, rng: Rng, ramp: string, density = 0.05): void {
-  for (let y = 0; y < canvas.height; y++) {
-    for (let x = 0; x < canvas.width; x++) {
-      if (!canvas.isOpaque(x, y)) continue;
-      if (!rng.chance(density)) continue;
-      canvas.plot(x, y, rng.chance(0.5) ? tone(ramp, 'shadow') : tone(ramp, 'light'));
-    }
-  }
-}
-
 /**
  * Fill a module with its wall material.
  *
  * Brick gets coursing on an 8 by 4 grid — a period that divides the 32 px module, so a
  * run of them keeps its bond across every seam. A course width that did not divide the
  * module is the usual reason a brick wall develops a vertical scar every few metres.
+ * Moderne gets fluted piers instead of coursing; the two landmark styles that reuse
+ * brick/concrete (`chinese_theatre`, `capitol_records`) get their own treatment further
+ * down rather than inheriting brick's coursing or office's pilasters, which would read
+ * as "brick building" and "office building" rather than as themselves.
  */
 function wall(canvas: PixelCanvas, style: BuildingStyle, rng: Rng): void {
   const ramp = WALL_RAMP[style];
@@ -101,32 +130,24 @@ function wall(canvas: PixelCanvas, style: BuildingStyle, rng: Rng): void {
     // A concrete frame: pilasters on the module edges and a band at each floor line.
     canvas.vLine(0, 0, canvas.height, tone(ramp, 'light'));
     canvas.vLine(canvas.width - 1, 0, canvas.height, tone(ramp, 'shadow'));
+  } else if (style === 'moderne') {
+    // Fluted piers: thin alternating light/shadow pinstripes, the Streamline Moderne
+    // signature — a wall of them reads as fluted stone even at this size.
+    for (let x = 0; x < canvas.width; x += 4) {
+      canvas.vLine(x, 0, canvas.height, tone(ramp, 'shadow'));
+      canvas.vLine(x + 1, 0, canvas.height, tone(ramp, 'light'));
+    }
+  } else if (style === 'capitol_records') {
+    // Cylinder shading: light down the centre, dark at both edges, so a flat rectangle
+    // reads as something round.
+    for (let x = 0; x < canvas.width; x++) {
+      const distanceFromCentre = Math.abs(x - canvas.width / 2) / (canvas.width / 2);
+      const t = 0.85 - distanceFromCentre * 0.6;
+      canvas.vLine(x, 0, canvas.height, rampToneId(ramp, Math.max(0.1, t)));
+    }
   }
 
-  grain(canvas, rng, ramp, style === 'office' ? 0.03 : 0.06);
-}
-
-/**
- * A window: a flat block of the `glass` ramp with a frame around it.
- *
- * Flat on purpose. The runtime lights a window by remapping `glass` onto `glass_lit`,
- * so any pixel drawn in another ramp stays dark — and a window shaded with wall tones
- * along its sill would light everything except its sill, which reads as a hole.
- */
-function window(
-  canvas: PixelCanvas,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  frameRamp: string,
-): void {
-  canvas.fillRect(x - 1, y - 1, width + 2, height + 2, tone(frameRamp, 'light'));
-  canvas.fillRect(x, y, width, height, 'glass_01');
-  // A single lighter row across the top of the pane reads as sky reflected in it.
-  canvas.hLine(x, y, width, 'glass_03');
-  // The sill catches the light.
-  canvas.hLine(x - 1, y + height, width + 2, tone(frameRamp, 'highlight'));
+  grain(canvas, rng, ramp, style === 'office' || style === 'capitol_records' ? 0.03 : 0.06);
 }
 
 // ---------------------------------------------------------------------------
@@ -144,6 +165,30 @@ function forgeFloor(style: BuildingStyle, variant: number): PixelCanvas {
     // A curtain wall: one big pane with a mullion down it.
     window(canvas, 3, 6, MODULE_PX - 6, FLOOR_PX - 14, ramp);
     canvas.vLine(Math.floor(MODULE_PX / 2), 6, FLOOR_PX - 14, tone(ramp, 'light'));
+  } else if (style === 'moderne') {
+    // Tall narrow ribbon windows either side of the centre flute, a chrome mullion
+    // between them.
+    window(canvas, 6, 6, 8, FLOOR_PX - 16, ramp);
+    window(canvas, MODULE_PX - 14, 6, 8, FLOOR_PX - 16, ramp);
+    canvas.vLine(Math.floor(MODULE_PX / 2), 6, FLOOR_PX - 16, 'chrome_01');
+  } else if (style === 'capitol_records') {
+    // Round portholes — the building's real windows are circular.
+    canvas.fillCircle(10, 16, 4, 'glass_01');
+    canvas.strokeCircle(10, 16, 4, tone(ramp, 'highlight'));
+    canvas.fillCircle(22, 16, 4, 'glass_01');
+    canvas.strokeCircle(22, 16, 4, tone(ramp, 'highlight'));
+  } else if (style === 'chinese_theatre') {
+    // A lattice window: a 2x2 grid of small panes behind a gold grid.
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < 2; col++) {
+        window(canvas, 6 + col * 12, 8 + row * 16, 8, 12, ramp);
+      }
+    }
+    canvas.vLine(MODULE_PX / 2, 6, FLOOR_PX - 12, 'light_amber_02');
+    canvas.hLine(4, FLOOR_PX / 2, MODULE_PX - 8, 'light_amber_02');
+  } else if (style === 'marquee') {
+    // A plain upper storey — the marquee's whole identity is at street level.
+    window(canvas, 6, 10, MODULE_PX - 12, 16, ramp);
   } else if (variant === 1) {
     // Two square sash windows, the ordinary case.
     window(canvas, 5, 10, 8, 14, ramp);
@@ -170,9 +215,37 @@ function forgeGround(style: BuildingStyle): PixelCanvas {
   canvas.fillRect(0, FLOOR_PX - 5, MODULE_PX, 5, tone(ramp, 'shadow'));
   canvas.hLine(0, FLOOR_PX - 5, MODULE_PX, tone(ramp, 'light'));
 
+  if (style === 'capitol_records') {
+    canvas.fillCircle(10, 16, 4, 'glass_01');
+    canvas.strokeCircle(10, 16, 4, tone(ramp, 'highlight'));
+    canvas.fillCircle(22, 16, 4, 'glass_01');
+    canvas.strokeCircle(22, 16, 4, tone(ramp, 'highlight'));
+    return canvas;
+  }
+
+  if (style === 'chinese_theatre') {
+    window(canvas, 12, 12, 8, 12, ramp);
+    drawColonnade(canvas, MODULE_PX, FLOOR_PX - 5, 18);
+    // A hanging lantern either side of the window.
+    canvas.fillCircle(5, 10, 2, 'light_amber_01');
+    canvas.fillCircle(27, 10, 2, 'light_amber_01');
+    return canvas;
+  }
+
+  if (style === 'marquee') {
+    window(canvas, 5, 20, MODULE_PX - 10, FLOOR_PX - 30, ramp);
+    drawMarqueeCanopy(canvas, MODULE_PX, 12);
+    return canvas;
+  }
+
   window(canvas, 4, 14, MODULE_PX - 8, FLOOR_PX - 24, ramp);
 
-  if (style !== 'office') {
+  if (style === 'moderne') {
+    // Streamline speed-lines across the base, the other Moderne signature.
+    canvas.hLine(2, FLOOR_PX - 8, MODULE_PX - 4, 'chrome_00');
+    canvas.hLine(2, FLOOR_PX - 10, MODULE_PX - 4, 'chrome_01');
+    canvas.hLine(2, FLOOR_PX - 12, MODULE_PX - 4, 'chrome_02');
+  } else if (style !== 'office') {
     /*
      * A fabric awning. It is the single strongest cue that a ground floor is a shop
      * rather than a wall with a big window, and at this size it costs four rows.
@@ -198,6 +271,21 @@ function forgeDoor(style: BuildingStyle): PixelCanvas {
   canvas.fillRect(0, FLOOR_PX - 5, MODULE_PX, 5, tone(ramp, 'shadow'));
   canvas.hLine(0, FLOOR_PX - 5, MODULE_PX, tone(ramp, 'light'));
 
+  if (style === 'chinese_theatre') {
+    // A round moon-gate opening rather than a rectangular door, with a small lattice
+    // transom above it so this piece still has a window to light at dusk like every
+    // other one in the kit.
+    const centreX = Math.floor(MODULE_PX / 2);
+    const centreY = FLOOR_PX - 12;
+    window(canvas, centreX - 5, 2, 10, 8, ramp);
+    canvas.vLine(centreX, 2, 8, 'light_amber_02');
+    canvas.fillCircle(centreX, centreY, 11, tone(ramp, 'darkest'));
+    canvas.fillCircle(centreX, centreY, 9, 'wood_02');
+    canvas.strokeCircle(centreX, centreY, 11, 'light_amber_02');
+    canvas.fillRect(centreX - 3, FLOOR_PX - 3, 6, 3, tone(ramp, 'light'));
+    return canvas;
+  }
+
   const doorWidth = 12;
   const doorX = Math.floor((MODULE_PX - doorWidth) / 2);
   const doorTop = 18;
@@ -212,7 +300,13 @@ function forgeDoor(style: BuildingStyle): PixelCanvas {
   canvas.fillRect(doorX + 1, doorTop + 2, doorWidth - 2, 5, 'glass_01');
   canvas.hLine(doorX + 1, doorTop + 2, doorWidth - 2, 'glass_03');
 
-  // The handle, and a step up off the pavement.
+  // The handle, and a step up off the pavement. Moderne and the marquee get a chrome
+  // surround instead of a plain one, matching their glossier street level.
+  if (style === 'moderne' || style === 'marquee') {
+    canvas.hLine(doorX - 2, doorTop - 2, doorWidth + 4, 'chrome_02');
+    canvas.vLine(doorX - 2, doorTop - 2, FLOOR_PX - doorTop, 'chrome_01');
+    canvas.vLine(doorX + doorWidth + 1, doorTop - 2, FLOOR_PX - doorTop, 'chrome_01');
+  }
   canvas.fillRect(doorX + doorWidth - 4, doorTop + 14, 2, 2, 'chrome_02');
   canvas.fillRect(doorX - 3, FLOOR_PX - 3, doorWidth + 6, 3, tone(ramp, 'light'));
 
@@ -225,12 +319,27 @@ function forgeRoof(style: BuildingStyle): PixelCanvas {
   const rng = streamFor(`${style}_roof`);
   const ramp = WALL_RAMP[style];
 
+  if (style === 'capitol_records') {
+    drawDiscStackCap(canvas, MODULE_PX, ramp);
+    return canvas;
+  }
+  if (style === 'chinese_theatre') {
+    drawPagodaCap(canvas, MODULE_PX);
+    return canvas;
+  }
+
   if (style === 'brick') {
     // A stepped cornice. Older commercial frontages are read by their cornice line.
     canvas.fillRect(0, 6, MODULE_PX, ROOF_PX - 6, tone(ramp, 'base'));
     canvas.fillRect(0, 4, MODULE_PX, 2, tone(ramp, 'light'));
     canvas.fillRect(1, 2, MODULE_PX - 2, 2, tone(ramp, 'light'));
     canvas.hLine(0, 6, MODULE_PX, tone(ramp, 'darkest'));
+  } else if (style === 'moderne') {
+    // A three-step ziggurat crown, the Art Deco skyscraper silhouette in miniature.
+    canvas.fillRect(0, 10, MODULE_PX, 6, tone(ramp, 'base'));
+    canvas.fillRect(3, 6, MODULE_PX - 6, 4, tone(ramp, 'light'));
+    canvas.fillRect(7, 2, MODULE_PX - 14, 4, tone(ramp, 'highlight'));
+    canvas.hLine(7, 2, MODULE_PX - 14, 'chrome_02');
   } else {
     // A flat parapet with a lighter coping along the top.
     canvas.fillRect(0, 4, MODULE_PX, ROOF_PX - 4, tone(ramp, 'base'));
@@ -252,7 +361,7 @@ function forgeRoof(style: BuildingStyle): PixelCanvas {
 
 // ---------------------------------------------------------------------------
 
-const STYLES: readonly BuildingStyle[] = ['stucco', 'brick', 'office'];
+const STYLES: readonly BuildingStyle[] = [...GENERIC_STYLES, ...LANDMARK_STYLES];
 
 /** Everything this generator produces, keyed by path under `assets/buildings/`. */
 export function forgeBuildingKit(): Map<string, PixelCanvas> {
