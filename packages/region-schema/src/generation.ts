@@ -130,13 +130,15 @@ function kerbLines(area: AreaDefinition): { farY: number; nearY: number } | null
 /**
  * Streetlights along the far kerb and vegetation along the near kerb, each at the
  * profile's spacing, vegetation phase-shifted by half a spacing so the two rhythms
- * interleave rather than lining up every time.
+ * interleave rather than lining up every time. Plus a ground-level decal along the
+ * pavement itself, for areas whose profile declares one (the Walk of Fame's terrazzo
+ * stars, `docs/regions/losangeles.md` §3.2 — "a sidewalk decal the generator scatters").
  */
 function generateProps(area: AreaDefinition, profile: GenerationProfile): readonly Prop[] {
   const kerbs = kerbLines(area);
   if (kerbs === null) return [];
 
-  const { streetlightSpacingM, vegetation } = profile.props;
+  const { streetlightSpacingM, vegetation, decal } = profile.props;
   const props: Prop[] = [];
 
   for (let xM = streetlightSpacingM / 2; xM < area.area.widthM; xM += streetlightSpacingM) {
@@ -166,6 +168,24 @@ function generateProps(area: AreaDefinition, profile: GenerationProfile): readon
       yM: kerbs.nearY,
       parallaxLayerId: 'gameplay',
     });
+  }
+
+  if (decal !== undefined) {
+    // On the pavement, not the kerb — the far sidewalk, the one buildings' doors
+    // actually open onto, matching where a real Walk of Fame star is walked over.
+    const pavement = area.pedestrianPaths.find((path) => path.kind === 'sidewalk');
+    if (pavement !== undefined) {
+      for (let xM = decal.spacingM / 2; xM < area.area.widthM; xM += decal.spacingM) {
+        props.push({
+          id: `prop_${area.area.id}_decal_${props.length + 1}`,
+          kind: 'decal',
+          assetId: decal.assetId,
+          xM,
+          yM: pavement.centreY,
+          parallaxLayerId: 'gameplay',
+        });
+      }
+    }
   }
 
   return props;

@@ -114,4 +114,29 @@ describe('generateFill', () => {
     const vegetation = props.find((prop) => prop.kind === 'vegetation');
     expect(vegetation?.assetId).toMatch(/^env_testville_palm_0[12]$/);
   });
+
+  it('scatters no decal when the profile declares none', () => {
+    const { props } = generateFill(validArea(), PROFILE, 1);
+    expect(props.some((prop) => prop.kind === 'decal')).toBe(false);
+  });
+
+  it('scatters a decal along the pavement when the profile declares one', () => {
+    const withDecal = {
+      ...PROFILE,
+      props: { ...PROFILE.props, decal: { assetId: 'env_testville_star_01', spacingM: 20 } },
+    };
+    const { props } = generateFill(validArea(), withDecal, 1);
+    const decals = props.filter((prop) => prop.kind === 'decal');
+    expect(decals.length).toBeGreaterThan(0);
+    for (const decal of decals) {
+      expect(decal.assetId).toBe('env_testville_star_01');
+      // Flat on the ground, not standing at a kerb line like a streetlight or a palm.
+      expect(decal.yM).toBe(-3);
+    }
+    // Spaced by the profile, not coinciding with the streetlight rhythm.
+    const sorted = decals.map((decal) => decal.xM).sort((a, b) => a - b);
+    for (let i = 1; i < sorted.length; i++) {
+      expect((sorted[i] as number) - (sorted[i - 1] as number)).toBeCloseTo(20, 6);
+    }
+  });
 });
