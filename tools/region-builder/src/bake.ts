@@ -84,6 +84,7 @@ function collectAreaAssetIds(
     if (layer.assetId !== undefined) ids.add(layer.assetId);
   }
   for (const building of definition.buildings) ids.add(building.assetId);
+  for (const prop of definition.props) ids.add(prop.assetId);
   for (const interior of interiors) ids.add(interior.assetId);
   return [...ids].sort();
 }
@@ -112,6 +113,7 @@ function bakeChunks(area: AreaDefinition): readonly BakedChunk[] {
       buildingIds: contents.buildings.map((building) => building.id),
       zoneIds: contents.zones.map((zone) => zone.id),
       spawnPointIds: contents.spawnPoints.map((spawn) => spawn.id),
+      propIds: contents.props.map((prop) => prop.id),
     });
   }
 

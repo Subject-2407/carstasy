@@ -392,6 +392,12 @@ export function hollywoodArea(): AreaDefinition {
         bottomY: FAR_WALK_Y + 1,
       },
     ],
+
+    // No authored props — the whole point of generation (P2A-T9) is that Hollywood's
+    // streetlights and palms are filled in at bake time from `AREA.generation`, not
+    // hand-placed here. An author who likes a generated one pins it by copying its
+    // literal values into this array.
+    props: [],
   };
 }
 

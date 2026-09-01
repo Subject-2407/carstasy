@@ -38,6 +38,8 @@ export type SpawnPointId = string;
 export type ZoneId = string;
 /** One parallax depth layer of a region. */
 export type ParallaxLayerId = string;
+/** A generated or authored piece of visual dressing — a streetlight, a palm, a decal. */
+export type PropId = string;
 export type EventId = string;
 export type EventInstanceId = string;
 export type LicenseId = string;

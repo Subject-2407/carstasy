@@ -16,3 +16,4 @@ export * from './time-state.js';
 export * from './ratings.js';
 export * from './brands.js';
 export * from './vehicles/index.js';
+export * from './generation-profiles.js';

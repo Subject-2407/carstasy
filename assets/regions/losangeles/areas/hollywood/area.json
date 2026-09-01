@@ -14,6 +14,7 @@
         "path_hollywood_near",
         "path_hollywood_crossing_1"
       ],
+      "propIds": [],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -40,6 +41,7 @@
         "path_hollywood_near",
         "path_hollywood_crossing_1"
       ],
+      "propIds": [],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -61,6 +63,7 @@
         "path_hollywood_far",
         "path_hollywood_near"
       ],
+      "propIds": [],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -83,6 +86,7 @@
         "path_hollywood_near",
         "path_hollywood_crossing_2"
       ],
+      "propIds": [],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -104,6 +108,7 @@
         "path_hollywood_near",
         "path_hollywood_crossing_2"
       ],
+      "propIds": [],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -124,6 +129,7 @@
         "path_hollywood_far",
         "path_hollywood_near"
       ],
+      "propIds": [],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -144,6 +150,7 @@
         "path_hollywood_far",
         "path_hollywood_near"
       ],
+      "propIds": [],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -161,6 +168,7 @@
         "path_hollywood_far",
         "path_hollywood_near"
       ],
+      "propIds": [],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -178,6 +186,7 @@
         "path_hollywood_far",
         "path_hollywood_near"
       ],
+      "propIds": [],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -193,6 +202,7 @@
         "path_hollywood_far",
         "path_hollywood_near"
       ],
+      "propIds": [],
       "roadIds": [
         "road_hollywood_main"
       ],
@@ -502,6 +512,7 @@
         "widthM": 8.5
       }
     ],
+    "props": [],
     "roads": [
       {
         "baselineY": 0,

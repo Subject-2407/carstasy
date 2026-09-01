@@ -32,6 +32,7 @@ export interface BakedChunk {
   buildingIds: readonly string[];
   zoneIds: readonly string[];
   spawnPointIds: readonly string[];
+  propIds: readonly string[];
 }
 
 export interface AreaManifest {
