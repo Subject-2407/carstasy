@@ -19,10 +19,12 @@
 
 export * from './road.js';
 export * from './surfaces.js';
+export * from './props.js';
 export * from './occupancy.js';
 export * from './pedestrian.js';
 export * from './parallax.js';
 export * from './definition.js';
+export * from './generation.js';
 export * from './chunks.js';
 export * from './baked.js';
 export * from './interior.js';

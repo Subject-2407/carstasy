@@ -364,6 +364,44 @@ describe('zones', () => {
   });
 });
 
+describe('props (SRS §8A.3)', () => {
+  it('rejects a duplicate prop id', () => {
+    const result = codes(
+      broken((definition) => {
+        definition.props = [...definition.props, { ...definition.props[0]!, xM: 200 }];
+      }),
+    );
+    expect(result).toContain('prop.duplicate_id');
+  });
+
+  it('rejects a prop with no asset', () => {
+    const result = codes(
+      broken((definition) => {
+        definition.props[0]!.assetId = '';
+      }),
+    );
+    expect(result).toContain('prop.missing_asset');
+  });
+
+  it('rejects a prop outside the area', () => {
+    const result = codes(
+      broken((definition) => {
+        definition.props[0]!.xM = 9000;
+      }),
+    );
+    expect(result).toContain('prop.outside_area');
+  });
+
+  it('rejects a prop drawn on a layer the area does not have', () => {
+    const result = codes(
+      broken((definition) => {
+        definition.props[0]!.parallaxLayerId = 'layer_imaginary';
+      }),
+    );
+    expect(result).toContain('prop.unknown_layer');
+  });
+});
+
 describe('the area itself', () => {
   it('rejects a default spawn outside the area extent', () => {
     const result = codes(

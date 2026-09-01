@@ -584,6 +584,27 @@ function checkSpawns(area: AreaDefinition, report: Report, laneIndex: Map<string
   });
 }
 
+function checkProps(area: AreaDefinition, report: Report): void {
+  const layerIds = new Set(area.parallaxLayers.map((layer) => layer.id));
+
+  for (const duplicate of duplicates(area.props.map((prop) => prop.id))) {
+    report.error('prop.duplicate_id', 'props', `duplicate prop id "${duplicate}"`);
+  }
+
+  area.props.forEach((prop, index) => {
+    const at = `props[${index}]`;
+    if (prop.assetId.length === 0) {
+      report.error('prop.missing_asset', at, `prop "${prop.id}" declares no assetId`);
+    }
+    if (prop.xM < 0 || prop.xM > area.area.widthM) {
+      report.error('prop.outside_area', at, `prop "${prop.id}" at ${prop.xM} m is outside the area`);
+    }
+    if (!layerIds.has(prop.parallaxLayerId)) {
+      report.error('prop.unknown_layer', at, `prop "${prop.id}" draws on unknown layer "${prop.parallaxLayerId}"`);
+    }
+  });
+}
+
 function checkZones(area: AreaDefinition, report: Report): void {
   for (const duplicate of duplicates(area.zones.map((zone) => zone.id))) {
     report.error('zone.duplicate_id', 'zones', `duplicate zone id "${duplicate}"`);
@@ -645,6 +666,7 @@ export function validateAreaDefinition(area: AreaDefinition): RegionValidationRe
   checkBuildings(area, report);
   checkSpawns(area, report, laneIndex);
   checkZones(area, report);
+  checkProps(area, report);
 
   const errors = report.issues.filter((issue) => issue.severity === 'error');
   const warnings = report.issues.filter((issue) => issue.severity === 'warning');

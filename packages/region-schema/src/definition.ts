@@ -21,6 +21,7 @@ import type { Area, Region } from '@carstasy/shared-types';
 import type { Road, RoadNode } from './road.js';
 import type { Building, PedestrianPath, SpawnPoint, Zone } from './surfaces.js';
 import type { ParallaxLayer } from './parallax.js';
+import type { Prop } from './props.js';
 
 /** The playable map: one area's roads, paths, buildings, spawns, zones and depth structure. */
 export interface AreaDefinition {
@@ -37,6 +38,8 @@ export interface AreaDefinition {
   buildings: readonly Building[];
   spawnPoints: readonly SpawnPoint[];
   zones: readonly Zone[];
+  /** Generated (or, once pinned, authored) visual dressing (SRS §8A.3). */
+  props: readonly Prop[];
 }
 
 /** The whole authored region: identity plus the areas inside it (SRS §7.1). */
