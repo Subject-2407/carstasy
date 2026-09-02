@@ -37,6 +37,23 @@ export const STREET_TEXTURES = Object.freeze({
   billboard: 'env_losangeles_billboard_01',
 });
 
+/** The five asset pieces every building style ships: ground, door, two floors, a roof. */
+export const BUILDING_PIECES = ['ground_01', 'door_01', 'floor_01', 'floor_02', 'roof_01'] as const;
+
+/**
+ * Recover a building's style token from one of its own asset ids
+ * (`building_<style>_<piece>`, e.g. `building_capitol_records_ground_01`).
+ *
+ * The piece suffix is always exactly two underscore-joined segments (`BUILDING_PIECES`),
+ * so slicing those off the end — rather than reading a fixed second segment — is what
+ * lets a style contain underscores of its own (`capitol_records`, `chinese_theatre`)
+ * without being cut short at the first one.
+ */
+export function buildingStyleFromAssetId(assetId: string): string {
+  const parts = assetId.split('_');
+  return parts.slice(1, -2).join('_') || 'stucco';
+}
+
 /** Everything one chunk borrowed, so unloading can give all of it back. */
 export interface ChunkContent {
   index: number;
@@ -333,7 +350,7 @@ export class StreetView {
    * player will walk up to it.
    */
   private drawBuilding(content: ChunkContent, building: Building): void {
-    const style = building.assetId.split('_')[1] ?? 'stucco';
+    const style = buildingStyleFromAssetId(building.assetId);
     const ground = `building_${style}_ground_01`;
     const floor = `building_${style}_floor_01`;
     const roof = `building_${style}_roof_01`;

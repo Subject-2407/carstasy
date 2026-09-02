@@ -18,4 +18,17 @@ describe('spritePathFor', () => {
     // unique), so the path cannot be resolved from the string alone.
     expect(() => spritePathFor('vehicle_sedan_001_body_right')).toThrow(/requires a brand id/);
   });
+
+  it('resolves a building sprite by its style, single-word or not', () => {
+    expect(spritePathFor('building_office_ground_01')).toBe('/buildings/office/ground_01.png');
+    // A landmark style's own name can contain underscores (`capitol_records`,
+    // `chinese_theatre`) -- the generic single-segment-group branch would otherwise
+    // split this into `capitol/records_ground_01.png`, a path nothing writes to.
+    expect(spritePathFor('building_capitol_records_ground_01')).toBe(
+      '/buildings/capitol_records/ground_01.png',
+    );
+    expect(spritePathFor('building_chinese_theatre_door_01')).toBe(
+      '/buildings/chinese_theatre/door_01.png',
+    );
+  });
 });

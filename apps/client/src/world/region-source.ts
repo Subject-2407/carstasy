@@ -83,6 +83,24 @@ export function spritePathFor(assetId: string, vehicleBrandId?: string): string 
     return `${ASSET_BASE}/${root}/${slot as string}/${leaf.join('_')}.png`;
   }
 
+  if (token === 'building') {
+    /*
+     * `building_<style>_<piece>` -> `buildings/<style>/<piece>.png`. Needs its own
+     * branch rather than the generic one below because a building's grouping
+     * directory is its *style*, and a style can contain underscores of its own
+     * (`capitol_records`, `chinese_theatre`) — the generic branch's "first segment is
+     * the group" assumption would split those into `capitol/records_ground_01.png`.
+     * The piece suffix is always exactly two segments (ground_01/door_01/floor_01/
+     * floor_02/roof_01, see `BUILDING_PIECES` in `street-view.ts`), so peeling those
+     * off the end — rather than reading a fixed second segment — is what recovers a
+     * multi-word style correctly.
+     */
+    if (rest.length < 3) return null;
+    const style = rest.slice(0, -2).join('_');
+    const piece = rest.slice(-2).join('_');
+    return `${ASSET_BASE}/${root}/${style}/${piece}.png`;
+  }
+
   // Everything else is one grouping directory and a file: `roads/asphalt/lane_01.png`.
   const [group, ...leaf] = rest;
   if (leaf.length === 0) return `${ASSET_BASE}/${root}/${group as string}.png`;
