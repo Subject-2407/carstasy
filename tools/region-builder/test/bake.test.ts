@@ -181,7 +181,7 @@ describe('baking an area', () => {
     const { assetIds } = baked.area!.manifest;
     expect(assetIds).toEqual([...assetIds].sort());
     expect(new Set(assetIds).size).toBe(assetIds.length);
-    expect(assetIds).toContain('env_losangeles_skyline_far_01');
+    expect(assetIds).toContain('env_hollywood_skyline_far_01');
     expect(assetIds).toContain('building_brick_ground_01');
     // Ids rather than paths: the atlas builder decides where an asset ends up, and a
     // manifest of paths would be stale the moment anything was repacked.
@@ -190,6 +190,7 @@ describe('baking an area', () => {
 
   it('lists the interiors separately, because they load separately', () => {
     expect(baked.area!.manifest.interiorIds).toEqual([
+      'interior_hollywood_chinese_theatre_001',
       'interior_hollywood_garage_001',
       'interior_hollywood_store_001',
     ]);
