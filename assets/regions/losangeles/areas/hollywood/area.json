@@ -22,7 +22,23 @@
         "prop_hollywood_streetlight_4",
         "prop_hollywood_vegetation_41",
         "prop_hollywood_vegetation_42",
-        "prop_hollywood_vegetation_43"
+        "prop_hollywood_vegetation_43",
+        "prop_hollywood_decal_80",
+        "prop_hollywood_decal_81",
+        "prop_hollywood_decal_82",
+        "prop_hollywood_decal_83",
+        "prop_hollywood_decal_84",
+        "prop_hollywood_decal_85",
+        "prop_hollywood_decal_86",
+        "prop_hollywood_decal_87",
+        "prop_hollywood_decal_88",
+        "prop_hollywood_decal_89",
+        "prop_hollywood_decal_90",
+        "prop_hollywood_decal_91",
+        "prop_hollywood_decal_92",
+        "prop_hollywood_decal_93",
+        "prop_hollywood_decal_94",
+        "prop_hollywood_decal_95"
       ],
       "roadIds": [
         "road_hollywood_main"
@@ -40,8 +56,9 @@
       "buildingIds": [
         "building_hollywood_block_001",
         "building_hollywood_store_001",
-        "building_hollywood_tower_001",
-        "building_hollywood_block_002"
+        "building_hollywood_capitol_records_001",
+        "building_hollywood_chinese_theatre_001",
+        "building_hollywood_marquee_001"
       ],
       "endM": 256,
       "index": 1,
@@ -58,21 +75,38 @@
         "prop_hollywood_vegetation_44",
         "prop_hollywood_vegetation_45",
         "prop_hollywood_vegetation_46",
-        "prop_hollywood_vegetation_47"
+        "prop_hollywood_vegetation_47",
+        "prop_hollywood_decal_96",
+        "prop_hollywood_decal_97",
+        "prop_hollywood_decal_98",
+        "prop_hollywood_decal_99",
+        "prop_hollywood_decal_100",
+        "prop_hollywood_decal_101",
+        "prop_hollywood_decal_102",
+        "prop_hollywood_decal_103",
+        "prop_hollywood_decal_104",
+        "prop_hollywood_decal_105",
+        "prop_hollywood_decal_106",
+        "prop_hollywood_decal_107",
+        "prop_hollywood_decal_108",
+        "prop_hollywood_decal_109",
+        "prop_hollywood_decal_110",
+        "prop_hollywood_decal_111"
       ],
       "roadIds": [
         "road_hollywood_main"
       ],
       "spawnPointIds": [
-        "spawn_hollywood_store_exit"
+        "spawn_hollywood_store_exit",
+        "spawn_hollywood_chinese_theatre_exit"
       ],
       "startM": 128,
       "zoneIds": []
     },
     {
       "buildingIds": [
-        "building_hollywood_block_002",
-        "building_hollywood_block_003",
+        "building_hollywood_marquee_001",
+        "building_hollywood_marquee_002",
         "building_hollywood_tower_002",
         "building_hollywood_generated_2",
         "building_hollywood_generated_3"
@@ -91,7 +125,23 @@
         "prop_hollywood_vegetation_48",
         "prop_hollywood_vegetation_49",
         "prop_hollywood_vegetation_50",
-        "prop_hollywood_vegetation_51"
+        "prop_hollywood_vegetation_51",
+        "prop_hollywood_decal_112",
+        "prop_hollywood_decal_113",
+        "prop_hollywood_decal_114",
+        "prop_hollywood_decal_115",
+        "prop_hollywood_decal_116",
+        "prop_hollywood_decal_117",
+        "prop_hollywood_decal_118",
+        "prop_hollywood_decal_119",
+        "prop_hollywood_decal_120",
+        "prop_hollywood_decal_121",
+        "prop_hollywood_decal_122",
+        "prop_hollywood_decal_123",
+        "prop_hollywood_decal_124",
+        "prop_hollywood_decal_125",
+        "prop_hollywood_decal_126",
+        "prop_hollywood_decal_127"
       ],
       "roadIds": [
         "road_hollywood_main"
@@ -125,7 +175,23 @@
         "prop_hollywood_vegetation_52",
         "prop_hollywood_vegetation_53",
         "prop_hollywood_vegetation_54",
-        "prop_hollywood_vegetation_55"
+        "prop_hollywood_vegetation_55",
+        "prop_hollywood_decal_128",
+        "prop_hollywood_decal_129",
+        "prop_hollywood_decal_130",
+        "prop_hollywood_decal_131",
+        "prop_hollywood_decal_132",
+        "prop_hollywood_decal_133",
+        "prop_hollywood_decal_134",
+        "prop_hollywood_decal_135",
+        "prop_hollywood_decal_136",
+        "prop_hollywood_decal_137",
+        "prop_hollywood_decal_138",
+        "prop_hollywood_decal_139",
+        "prop_hollywood_decal_140",
+        "prop_hollywood_decal_141",
+        "prop_hollywood_decal_142",
+        "prop_hollywood_decal_143"
       ],
       "roadIds": [
         "road_hollywood_main"
@@ -141,7 +207,8 @@
         "building_hollywood_tower_003",
         "building_hollywood_block_006",
         "building_hollywood_generated_5",
-        "building_hollywood_generated_6"
+        "building_hollywood_generated_6",
+        "building_hollywood_generated_7"
       ],
       "endM": 640,
       "index": 4,
@@ -158,7 +225,23 @@
         "prop_hollywood_vegetation_56",
         "prop_hollywood_vegetation_57",
         "prop_hollywood_vegetation_58",
-        "prop_hollywood_vegetation_59"
+        "prop_hollywood_vegetation_59",
+        "prop_hollywood_decal_144",
+        "prop_hollywood_decal_145",
+        "prop_hollywood_decal_146",
+        "prop_hollywood_decal_147",
+        "prop_hollywood_decal_148",
+        "prop_hollywood_decal_149",
+        "prop_hollywood_decal_150",
+        "prop_hollywood_decal_151",
+        "prop_hollywood_decal_152",
+        "prop_hollywood_decal_153",
+        "prop_hollywood_decal_154",
+        "prop_hollywood_decal_155",
+        "prop_hollywood_decal_156",
+        "prop_hollywood_decal_157",
+        "prop_hollywood_decal_158",
+        "prop_hollywood_decal_159"
       ],
       "roadIds": [
         "road_hollywood_main"
@@ -173,9 +256,9 @@
       "buildingIds": [
         "building_hollywood_block_006",
         "building_hollywood_block_007",
-        "building_hollywood_generated_7",
         "building_hollywood_generated_8",
-        "building_hollywood_generated_9"
+        "building_hollywood_generated_9",
+        "building_hollywood_generated_10"
       ],
       "endM": 768,
       "index": 5,
@@ -191,7 +274,23 @@
         "prop_hollywood_vegetation_60",
         "prop_hollywood_vegetation_61",
         "prop_hollywood_vegetation_62",
-        "prop_hollywood_vegetation_63"
+        "prop_hollywood_vegetation_63",
+        "prop_hollywood_decal_160",
+        "prop_hollywood_decal_161",
+        "prop_hollywood_decal_162",
+        "prop_hollywood_decal_163",
+        "prop_hollywood_decal_164",
+        "prop_hollywood_decal_165",
+        "prop_hollywood_decal_166",
+        "prop_hollywood_decal_167",
+        "prop_hollywood_decal_168",
+        "prop_hollywood_decal_169",
+        "prop_hollywood_decal_170",
+        "prop_hollywood_decal_171",
+        "prop_hollywood_decal_172",
+        "prop_hollywood_decal_173",
+        "prop_hollywood_decal_174",
+        "prop_hollywood_decal_175"
       ],
       "roadIds": [
         "road_hollywood_main"
@@ -206,7 +305,8 @@
       "buildingIds": [
         "building_hollywood_block_008",
         "building_hollywood_tower_004",
-        "building_hollywood_generated_10"
+        "building_hollywood_generated_11",
+        "building_hollywood_generated_12"
       ],
       "endM": 896,
       "index": 6,
@@ -222,7 +322,23 @@
         "prop_hollywood_vegetation_64",
         "prop_hollywood_vegetation_65",
         "prop_hollywood_vegetation_66",
-        "prop_hollywood_vegetation_67"
+        "prop_hollywood_vegetation_67",
+        "prop_hollywood_decal_176",
+        "prop_hollywood_decal_177",
+        "prop_hollywood_decal_178",
+        "prop_hollywood_decal_179",
+        "prop_hollywood_decal_180",
+        "prop_hollywood_decal_181",
+        "prop_hollywood_decal_182",
+        "prop_hollywood_decal_183",
+        "prop_hollywood_decal_184",
+        "prop_hollywood_decal_185",
+        "prop_hollywood_decal_186",
+        "prop_hollywood_decal_187",
+        "prop_hollywood_decal_188",
+        "prop_hollywood_decal_189",
+        "prop_hollywood_decal_190",
+        "prop_hollywood_decal_191"
       ],
       "roadIds": [
         "road_hollywood_main"
@@ -234,10 +350,10 @@
     {
       "buildingIds": [
         "building_hollywood_block_009",
-        "building_hollywood_generated_11",
-        "building_hollywood_generated_12",
         "building_hollywood_generated_13",
-        "building_hollywood_generated_14"
+        "building_hollywood_generated_14",
+        "building_hollywood_generated_15",
+        "building_hollywood_generated_16"
       ],
       "endM": 1024,
       "index": 7,
@@ -253,7 +369,23 @@
         "prop_hollywood_vegetation_68",
         "prop_hollywood_vegetation_69",
         "prop_hollywood_vegetation_70",
-        "prop_hollywood_vegetation_71"
+        "prop_hollywood_vegetation_71",
+        "prop_hollywood_decal_192",
+        "prop_hollywood_decal_193",
+        "prop_hollywood_decal_194",
+        "prop_hollywood_decal_195",
+        "prop_hollywood_decal_196",
+        "prop_hollywood_decal_197",
+        "prop_hollywood_decal_198",
+        "prop_hollywood_decal_199",
+        "prop_hollywood_decal_200",
+        "prop_hollywood_decal_201",
+        "prop_hollywood_decal_202",
+        "prop_hollywood_decal_203",
+        "prop_hollywood_decal_204",
+        "prop_hollywood_decal_205",
+        "prop_hollywood_decal_206",
+        "prop_hollywood_decal_207"
       ],
       "roadIds": [
         "road_hollywood_main"
@@ -266,12 +398,11 @@
     },
     {
       "buildingIds": [
-        "building_hollywood_generated_14",
-        "building_hollywood_generated_15",
-        "building_hollywood_generated_16",
         "building_hollywood_generated_17",
         "building_hollywood_generated_18",
-        "building_hollywood_generated_19"
+        "building_hollywood_generated_19",
+        "building_hollywood_generated_20",
+        "building_hollywood_generated_21"
       ],
       "endM": 1152,
       "index": 8,
@@ -287,7 +418,23 @@
         "prop_hollywood_vegetation_72",
         "prop_hollywood_vegetation_73",
         "prop_hollywood_vegetation_74",
-        "prop_hollywood_vegetation_75"
+        "prop_hollywood_vegetation_75",
+        "prop_hollywood_decal_208",
+        "prop_hollywood_decal_209",
+        "prop_hollywood_decal_210",
+        "prop_hollywood_decal_211",
+        "prop_hollywood_decal_212",
+        "prop_hollywood_decal_213",
+        "prop_hollywood_decal_214",
+        "prop_hollywood_decal_215",
+        "prop_hollywood_decal_216",
+        "prop_hollywood_decal_217",
+        "prop_hollywood_decal_218",
+        "prop_hollywood_decal_219",
+        "prop_hollywood_decal_220",
+        "prop_hollywood_decal_221",
+        "prop_hollywood_decal_222",
+        "prop_hollywood_decal_223"
       ],
       "roadIds": [
         "road_hollywood_main"
@@ -298,11 +445,12 @@
     },
     {
       "buildingIds": [
-        "building_hollywood_generated_19",
-        "building_hollywood_generated_20",
-        "building_hollywood_generated_21",
         "building_hollywood_generated_22",
-        "building_hollywood_generated_23"
+        "building_hollywood_generated_23",
+        "building_hollywood_generated_24",
+        "building_hollywood_generated_25",
+        "building_hollywood_generated_26",
+        "building_hollywood_generated_27"
       ],
       "endM": 1280,
       "index": 9,
@@ -318,7 +466,23 @@
         "prop_hollywood_vegetation_76",
         "prop_hollywood_vegetation_77",
         "prop_hollywood_vegetation_78",
-        "prop_hollywood_vegetation_79"
+        "prop_hollywood_vegetation_79",
+        "prop_hollywood_decal_224",
+        "prop_hollywood_decal_225",
+        "prop_hollywood_decal_226",
+        "prop_hollywood_decal_227",
+        "prop_hollywood_decal_228",
+        "prop_hollywood_decal_229",
+        "prop_hollywood_decal_230",
+        "prop_hollywood_decal_231",
+        "prop_hollywood_decal_232",
+        "prop_hollywood_decal_233",
+        "prop_hollywood_decal_234",
+        "prop_hollywood_decal_235",
+        "prop_hollywood_decal_236",
+        "prop_hollywood_decal_237",
+        "prop_hollywood_decal_238",
+        "prop_hollywood_decal_239"
       ],
       "roadIds": [
         "road_hollywood_main"
@@ -339,7 +503,8 @@
       "id": "hollywood",
       "interiorIds": [
         "interior_hollywood_garage_001",
-        "interior_hollywood_store_001"
+        "interior_hollywood_store_001",
+        "interior_hollywood_chinese_theatre_001"
       ],
       "links": [
         {
@@ -417,30 +582,46 @@
         "xM": 140
       },
       {
-        "assetId": "building_office_ground_01",
+        "assetId": "building_capitol_records_ground_01",
         "groundY": -2.375,
-        "heightM": 26,
-        "id": "building_hollywood_tower_001",
+        "heightM": 30,
+        "id": "building_hollywood_capitol_records_001",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 32,
+        "widthM": 8,
         "xM": 190
       },
       {
-        "assetId": "building_stucco_ground_01",
+        "assetId": "building_chinese_theatre_ground_01",
+        "entrance": {
+          "interiorId": "interior_hollywood_chinese_theatre_001",
+          "promptRadiusM": 2,
+          "standY": -1.625,
+          "xM": 215
+        },
+        "groundY": -2.375,
+        "heightM": 9,
+        "id": "building_hollywood_chinese_theatre_001",
+        "kind": "enterable",
+        "parallaxLayerId": "gameplay",
+        "widthM": 20,
+        "xM": 205
+      },
+      {
+        "assetId": "building_marquee_ground_01",
         "groundY": -2.375,
         "heightM": 7,
-        "id": "building_hollywood_block_002",
+        "id": "building_hollywood_marquee_001",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
         "widthM": 24,
         "xM": 240
       },
       {
-        "assetId": "building_brick_ground_01",
+        "assetId": "building_marquee_ground_01",
         "groundY": -2.375,
         "heightM": 13,
-        "id": "building_hollywood_block_003",
+        "id": "building_hollywood_marquee_002",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
         "widthM": 28,
@@ -547,114 +728,114 @@
         "xM": 3.3800705051980913
       },
       {
-        "assetId": "building_stucco_ground_01",
+        "assetId": "building_office_ground_01",
         "groundY": -2.375,
-        "heightM": 9.300524508580565,
+        "heightM": 15.258678309619427,
         "id": "building_hollywood_generated_2",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 16.89596965489909,
-        "xM": 268.677152428776
+        "widthM": 15.300524508580565,
+        "xM": 264.2139734127559
       },
       {
-        "assetId": "building_brick_ground_01",
+        "assetId": "building_moderne_ground_01",
         "groundY": -2.375,
-        "heightM": 9.252429340500385,
+        "heightM": 13.227589042391628,
         "id": "building_hollywood_generated_3",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 21.805173540022224,
-        "xM": 330.527378925588
+        "widthM": 15.252429340500385,
+        "xM": 331.9608736494556
       },
       {
-        "assetId": "building_brick_ground_01",
+        "assetId": "building_moderne_ground_01",
         "groundY": -2.375,
-        "heightM": 10.503098935820162,
+        "heightM": 9.908221141900867,
         "id": "building_hollywood_generated_4",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 31.798859836068004,
-        "xM": 396.1607864960097
+        "widthM": 16.503098935820162,
+        "xM": 400.18065528944135
       },
       {
         "assetId": "building_stucco_ground_01",
         "groundY": -2.375,
-        "heightM": 21.369787371251732,
+        "heightM": 10.167499754577875,
         "id": "building_hollywood_generated_5",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 27.61946155084297,
-        "xM": 498.405996682588
+        "widthM": 32.20267458586022,
+        "xM": 500.19176019215956
       },
       {
-        "assetId": "building_stucco_ground_01",
+        "assetId": "building_moderne_ground_01",
         "groundY": -2.375,
-        "heightM": 11.73509468138218,
+        "heightM": 24.898592061828822,
         "id": "building_hollywood_generated_6",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 18.46842073323205,
-        "xM": 571.1365908421576
-      },
-      {
-        "assetId": "building_stucco_ground_01",
-        "groundY": -2.375,
-        "heightM": 23.27447104686871,
-        "id": "building_hollywood_generated_7",
-        "kind": "decorative",
-        "parallaxLayerId": "gameplay",
-        "widthM": 22.6073636864312,
-        "xM": 649.1541614714079
-      },
-      {
-        "assetId": "building_brick_ground_01",
-        "groundY": -2.375,
-        "heightM": 13.947070227470249,
-        "id": "building_hollywood_generated_8",
-        "kind": "decorative",
-        "parallaxLayerId": "gameplay",
-        "widthM": 19.081079175230116,
-        "xM": 673.9170643193647
+        "widthM": 23.587019118946046,
+        "xM": 571.564116731286
       },
       {
         "assetId": "building_office_ground_01",
         "groundY": -2.375,
-        "heightM": 11.847134445328265,
+        "heightM": 13.903643592260778,
+        "id": "building_hollywood_generated_7",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 19.64337078202516,
+        "xM": 598.0440532192588
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 14.606806220952421,
+        "id": "building_hollywood_generated_8",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 29.099344678223133,
+        "xM": 646.1673827893101
+      },
+      {
+        "assetId": "building_moderne_ground_01",
+        "groundY": -2.375,
+        "heightM": 18.652281454764307,
         "id": "building_hollywood_generated_9",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 32.96994125144556,
-        "xM": 732.3473107875325
+        "widthM": 14.006947056856006,
+        "xM": 731.5946730305441
       },
       {
         "assetId": "building_stucco_ground_01",
         "groundY": -2.375,
-        "heightM": 9.789220996201038,
+        "heightM": 15.671605764422566,
         "id": "building_hollywood_generated_10",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 23.644715293310583,
-        "xM": 819.4506222149357
+        "widthM": 17.844787444919348,
+        "xM": 748.7774515310302
       },
       {
-        "assetId": "building_stucco_ground_01",
+        "assetId": "building_office_ground_01",
         "groundY": -2.375,
-        "heightM": 21.130940455012023,
+        "heightM": 15.918935207650065,
         "id": "building_hollywood_generated_11",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 17.370548150967807,
-        "xM": 898.1028065113351
+        "widthM": 14.104823384433985,
+        "xM": 817.464694950264
       },
       {
-        "assetId": "building_stucco_ground_01",
+        "assetId": "building_brick_ground_01",
         "groundY": -2.375,
-        "heightM": 23.50779718114063,
+        "heightM": 11.934444596990943,
         "id": "building_hollywood_generated_12",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 21.158952185418457,
-        "xM": 970.0432765800506
+        "widthM": 19.492014126852155,
+        "xM": 836.0495725385845
       },
       {
         "assetId": "building_stucco_ground_01",
@@ -664,107 +845,147 @@
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
         "widthM": 14.36894188541919,
-        "xM": 996.7459562690929
+        "xM": 899.5437275036238
       },
       {
-        "assetId": "building_brick_ground_01",
+        "assetId": "building_office_ground_01",
         "groundY": -2.375,
         "heightM": 21.104270258918405,
         "id": "building_hollywood_generated_14",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
         "widthM": 12.580976146738976,
-        "xM": 1014.7515007304028
+        "xM": 917.5492719649337
       },
       {
-        "assetId": "building_stucco_ground_01",
+        "assetId": "building_brick_ground_01",
         "groundY": -2.375,
-        "heightM": 20.866617068182677,
+        "heightM": 6.225145140197128,
         "id": "building_hollywood_generated_15",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 21.33578910678625,
-        "xM": 1030.3110394598916
+        "widthM": 26.866617068182677,
+        "xM": 968.43301298609
       },
       {
-        "assetId": "building_office_ground_01",
+        "assetId": "building_stucco_ground_01",
         "groundY": -2.375,
-        "heightM": 17.322119153570384,
+        "heightM": 26.934154349844903,
         "id": "building_hollywood_generated_16",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 12.225145140197128,
-        "xM": 1054.599888122175
+        "widthM": 23.322119153570384,
+        "xM": 1000.4903692319058
       },
       {
-        "assetId": "building_office_ground_01",
+        "assetId": "building_moderne_ground_01",
         "groundY": -2.375,
-        "heightM": 18.7239797138609,
+        "heightM": 25.19974315026775,
         "id": "building_hollywood_generated_17",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 32.9341543498449,
-        "xM": 1066.9319176739082
+        "widthM": 24.7239797138609,
+        "xM": 1029.3273779652081
       },
       {
         "assetId": "building_stucco_ground_01",
         "groundY": -2.375,
-        "heightM": 21.686246217228472,
+        "heightM": 21.1317515312694,
         "id": "building_hollywood_generated_18",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 31.19974315026775,
-        "xM": 1105.380852704402
+        "widthM": 27.686246217228472,
+        "xM": 1056.2722152504139
       },
       {
-        "assetId": "building_office_ground_01",
+        "assetId": "building_stucco_ground_01",
         "groundY": -2.375,
-        "heightM": 15.174008172936738,
+        "heightM": 13.66925996961072,
         "id": "building_hollywood_generated_19",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 27.1317515312694,
-        "xM": 1138.0252822339535
-      },
-      {
-        "assetId": "building_stucco_ground_01",
-        "groundY": -2.375,
-        "heightM": 7.683801000006497,
-        "id": "building_hollywood_generated_20",
-        "kind": "decorative",
-        "parallaxLayerId": "gameplay",
-        "widthM": 19.66925996961072,
-        "xM": 1166.888403055258
+        "widthM": 21.174008172936738,
+        "xM": 1089.301565637812
       },
       {
         "assetId": "building_office_ground_01",
         "groundY": -2.375,
-        "heightM": 12.124482187442482,
+        "heightM": 6.864045950584114,
+        "id": "building_hollywood_generated_20",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 13.683801000006497,
+        "xM": 1113.4158470160328
+      },
+      {
+        "assetId": "building_moderne_ground_01",
+        "groundY": -2.375,
+        "heightM": 19.08997314842418,
         "id": "building_hollywood_generated_21",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 12.864045950584114,
-        "xM": 1190.3929123920389
+        "widthM": 18.12448218744248,
+        "xM": 1132.6164102246985
       },
       {
-        "assetId": "building_stucco_ground_01",
+        "assetId": "building_office_ground_01",
         "groundY": -2.375,
-        "heightM": 8.130095763131976,
+        "heightM": 22.205812084954232,
         "id": "building_hollywood_generated_22",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 25.08997314842418,
-        "xM": 1209.1963446405716
+        "widthM": 14.130095763131976,
+        "xM": 1153.6908092820086
       },
       {
-        "assetId": "building_stucco_ground_01",
+        "assetId": "building_office_ground_01",
         "groundY": -2.375,
-        "heightM": 15.969333396293223,
+        "heightM": 19.196105419192463,
         "id": "building_hollywood_generated_23",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 28.205812084954232,
-        "xM": 1238.2806576816365
+        "widthM": 21.969333396293223,
+        "xM": 1168.723103331402
+      },
+      {
+        "assetId": "building_brick_ground_01",
+        "groundY": -2.375,
+        "heightM": 17.136113653425127,
+        "id": "building_hollywood_generated_24",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 16.63654734706506,
+        "xM": 1192.4836407713592
+      },
+      {
+        "assetId": "building_moderne_ground_01",
+        "groundY": -2.375,
+        "heightM": 23.54143221024424,
+        "id": "building_hollywood_generated_25",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 12.308720949105918,
+        "xM": 1213.0602749777026
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 27.719996855594218,
+        "id": "building_hollywood_generated_26",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 16.84356791432947,
+        "xM": 1228.5157589917071
+      },
+      {
+        "assetId": "building_office_ground_01",
+        "groundY": -2.375,
+        "heightM": 22.022126242518425,
+        "id": "building_hollywood_generated_27",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 28.401043220888823,
+        "xM": 1247.6615894078277
       }
     ],
     "nodes": [],
@@ -775,7 +996,7 @@
         "id": "sky"
       },
       {
-        "assetId": "env_losangeles_skyline_far_01",
+        "assetId": "env_hollywood_skyline_far_01",
         "depth": 1,
         "factor": 0.1,
         "id": "skyline_far",
@@ -783,7 +1004,7 @@
         "yOffsetPx": 18
       },
       {
-        "assetId": "env_losangeles_skyline_mid_01",
+        "assetId": "env_hollywood_skyline_mid_01",
         "depth": 2,
         "factor": 0.3,
         "id": "buildings_mid",
@@ -818,7 +1039,8 @@
         "kind": "sidewalk",
         "servesBuildingIds": [
           "building_hollywood_garage_001",
-          "building_hollywood_store_001"
+          "building_hollywood_store_001",
+          "building_hollywood_chinese_theatre_001"
         ],
         "startM": 0,
         "widthM": 1.5
@@ -1504,6 +1726,1286 @@
         "parallaxLayerId": "gameplay",
         "xM": 1248,
         "yM": 5
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_80",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 4,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_81",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 12,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_82",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 20,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_83",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 28,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_84",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 36,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_85",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 44,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_86",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 52,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_87",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 60,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_88",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 68,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_89",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 76,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_90",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 84,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_91",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 92,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_92",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 100,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_93",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 108,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_94",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 116,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_95",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 124,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_96",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 132,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_97",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 140,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_98",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 148,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_99",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 156,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_100",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 164,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_101",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 172,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_102",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 180,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_103",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 188,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_104",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 196,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_105",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 204,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_106",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 212,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_107",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 220,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_108",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 228,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_109",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 236,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_110",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 244,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_111",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 252,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_112",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 260,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_113",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 268,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_114",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 276,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_115",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 284,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_116",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 292,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_117",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 300,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_118",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 308,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_119",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 316,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_120",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 324,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_121",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 332,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_122",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 340,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_123",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 348,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_124",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 356,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_125",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 364,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_126",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 372,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_127",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 380,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_128",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 388,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_129",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 396,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_130",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 404,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_131",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 412,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_132",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 420,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_133",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 428,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_134",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 436,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_135",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 444,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_136",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 452,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_137",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 460,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_138",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 468,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_139",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 476,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_140",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 484,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_141",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 492,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_142",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 500,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_143",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 508,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_144",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 516,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_145",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 524,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_146",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 532,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_147",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 540,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_148",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 548,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_149",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 556,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_150",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 564,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_151",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 572,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_152",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 580,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_153",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 588,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_154",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 596,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_155",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 604,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_156",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 612,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_157",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 620,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_158",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 628,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_159",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 636,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_160",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 644,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_161",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 652,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_162",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 660,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_163",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 668,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_164",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 676,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_165",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 684,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_166",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 692,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_167",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 700,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_168",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 708,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_169",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 716,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_170",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 724,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_171",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 732,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_172",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 740,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_173",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 748,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_174",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 756,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_175",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 764,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_176",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 772,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_177",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 780,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_178",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 788,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_179",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 796,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_180",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 804,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_181",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 812,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_182",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 820,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_183",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 828,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_184",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 836,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_185",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 844,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_186",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 852,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_187",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 860,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_188",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 868,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_189",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 876,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_190",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 884,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_191",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 892,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_192",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 900,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_193",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 908,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_194",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 916,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_195",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 924,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_196",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 932,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_197",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 940,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_198",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 948,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_199",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 956,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_200",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 964,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_201",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 972,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_202",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 980,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_203",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 988,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_204",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 996,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_205",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1004,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_206",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1012,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_207",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1020,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_208",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1028,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_209",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1036,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_210",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1044,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_211",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1052,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_212",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1060,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_213",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1068,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_214",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1076,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_215",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1084,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_216",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1092,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_217",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1100,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_218",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1108,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_219",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1116,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_220",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1124,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_221",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1132,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_222",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1140,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_223",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1148,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_224",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1156,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_225",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1164,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_226",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1172,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_227",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1180,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_228",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1188,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_229",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1196,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_230",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1204,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_231",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1212,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_232",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1220,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_233",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1228,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_234",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1236,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_235",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1244,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_236",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1252,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_237",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1260,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_238",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1268,
+        "yM": -1.625
+      },
+      {
+        "assetId": "env_hollywood_terrazzo_star_01",
+        "id": "prop_hollywood_decal_239",
+        "kind": "decal",
+        "parallaxLayerId": "gameplay",
+        "xM": 1276,
+        "yM": -1.625
       }
     ],
     "roads": [
@@ -1619,6 +3121,14 @@
         "kind": "interior_exit",
         "xM": 149,
         "yM": -1.625
+      },
+      {
+        "facing": 1,
+        "fromInteriorId": "interior_hollywood_chinese_theatre_001",
+        "id": "spawn_hollywood_chinese_theatre_exit",
+        "kind": "interior_exit",
+        "xM": 215,
+        "yM": -1.625
       }
     ],
     "zones": [
@@ -1652,16 +3162,22 @@
   "manifest": {
     "assetIds": [
       "building_brick_ground_01",
+      "building_capitol_records_ground_01",
+      "building_chinese_theatre_ground_01",
+      "building_marquee_ground_01",
+      "building_moderne_ground_01",
       "building_office_ground_01",
       "building_stucco_ground_01",
+      "env_hollywood_skyline_far_01",
+      "env_hollywood_skyline_mid_01",
+      "env_hollywood_terrazzo_star_01",
       "env_losangeles_palm_01",
       "env_losangeles_palm_02",
-      "env_losangeles_skyline_far_01",
-      "env_losangeles_skyline_mid_01",
       "road_light_street_01"
     ],
     "chunkCount": 10,
     "interiorIds": [
+      "interior_hollywood_chinese_theatre_001",
       "interior_hollywood_garage_001",
       "interior_hollywood_store_001"
     ]

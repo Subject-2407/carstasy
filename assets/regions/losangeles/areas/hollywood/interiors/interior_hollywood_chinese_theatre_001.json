@@ -1,0 +1,33 @@
+{
+  "acousticZone": "interior",
+  "ambientScale": 0.75,
+  "areaId": "hollywood",
+  "assetId": "building_chinese_theatre_ground_01",
+  "buildingId": "building_hollywood_chinese_theatre_001",
+  "depthM": 6,
+  "displayName": "Chinese Theatre Forecourt",
+  "doors": [
+    {
+      "exitsToSpawnPointId": "spawn_hollywood_chinese_theatre_exit",
+      "facing": -1,
+      "id": "door_chinese_theatre_street",
+      "standY": 0,
+      "xM": 3
+    }
+  ],
+  "endM": 20,
+  "fixtures": [
+    {
+      "id": "fixture_chinese_theatre_counter",
+      "promptRadiusM": 2,
+      "service": "shop_counter",
+      "standY": 0,
+      "xM": 14
+    }
+  ],
+  "floorY": 0,
+  "heightM": 6,
+  "id": "interior_hollywood_chinese_theatre_001",
+  "schemaVersion": 1,
+  "startM": 0
+}

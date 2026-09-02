@@ -1,5 +1,6 @@
 /**
- * `hollywood` — the migrated Phase 2 prototype corridor (P2A-T12).
+ * `hollywood` — migrated from the Phase 2 prototype corridor (P2A-T12), then given its
+ * own identity in the P2A content pass.
  *
  * A kilometre of boulevard with pavements, crossings, a terrace of buildings, a garage
  * and a shop you can walk into, somewhere to park and somewhere to arrive. Enough to
@@ -8,16 +9,18 @@
  * properly. This is here so the pipeline has something true to bake and the engine has
  * a street to prove itself on.
  *
- * This is the same corridor Phase 2 built, unchanged in feel — P2A-T12 exists to prove
- * the region/area split without inventing anything, so nothing about the geometry,
- * layout or feel moved. What moved is the *identity* it authors under: every structural
- * id (roads, buildings, spawns, zones, interiors) is now `..._hollywood_...` rather than
- * `..._losangeles_...`, because this content belongs to the Hollywood *area*, not to the
- * Los Angeles *region* that contains it. Sprite
- * and audio asset ids are untouched — those are real files on disk
- * (`assets/environment/losangeles/skyline_far_01.png`) and renaming them is real
- * content-track work, out of scope for a migration that has to leave the game playing
- * exactly as it did before.
+ * P2A-T12 kept the corridor's geometry unchanged and moved only the *identity* it
+ * authors under: every structural id (roads, buildings, spawns, zones, interiors) is
+ * `..._hollywood_...` rather than `..._losangeles_...`, because this content belongs to
+ * the Hollywood *area*, not to the Los Angeles *region* that contains it (the design specification,
+ * The architecture invariant ). The content pass that followed (the Los Angeles layout
+ * §3.2 — "much beautiful background, lively environments, non generic buildings") did
+ * touch the geometry: a Capitol Records tower and a Chinese Theatre forecourt replace
+ * two of the generic frontages, two blocks became marquee-fronted theatres, and the
+ * skyline layers point at Hollywood's own hillside/sign art (`env_hollywood_skyline_*`)
+ * rather than the shared DTLA towers. The landmark styles themselves live in
+ * `tools/asset-forge/src/buildings/building-kit.ts` and are authored-anchor-only —
+ * never in a `GenerationProfile`'s `styleWeights`.
  *
  * Source lives in the builder rather than in `@carstasy/game-data` for a concrete
  * reason: `region-schema` depends on `game-data` for the canonical constants, so an
@@ -88,7 +91,11 @@ const AREA: Area = {
   displayName: 'Hollywood',
   widthM: WIDTH_M,
   defaultSpawnM: 96,
-  interiorIds: ['interior_hollywood_garage_001', 'interior_hollywood_store_001'],
+  interiorIds: [
+    'interior_hollywood_garage_001',
+    'interior_hollywood_store_001',
+    'interior_hollywood_chinese_theatre_001',
+  ],
   // The Sunset Boulevard chain: DTLA behind, Sunset Strip ahead (P2A-T14).
   links: [
     { toAreaId: 'dtla', kind: 'boulevard', atM: 0, arrivalM: 748 },
@@ -104,7 +111,7 @@ const AREA: Area = {
 /** Terrace along the far pavement: style, x, width, height and what it is. */
 interface Frontage {
   id: string;
-  style: 'stucco' | 'brick' | 'office';
+  style: 'stucco' | 'brick' | 'office' | 'capitol_records' | 'chinese_theatre' | 'marquee';
   xM: number;
   widthM: number;
   heightM: number;
@@ -142,9 +149,21 @@ const FRONTAGES: readonly Frontage[] = [
     heightM: 9,
     interiorId: 'interior_hollywood_store_001',
   },
-  { id: 'building_hollywood_tower_001', style: 'office', xM: 190, widthM: 32, heightM: 26 },
-  { id: 'building_hollywood_block_002', style: 'stucco', xM: 240, widthM: 24, heightM: 7 },
-  { id: 'building_hollywood_block_003', style: 'brick', xM: 300, widthM: 28, heightM: 13 },
+  // Capitol Records: narrow on purpose. `wall()`'s cylinder shading reads as a single
+  // round tower only within one tiled module's width — a wide frontage in this style
+  // would repeat the shading into vertical flutes instead (see building-kit.ts's file
+  // doc comment on landmark styles).
+  { id: 'building_hollywood_capitol_records_001', style: 'capitol_records', xM: 190, widthM: 8, heightM: 30 },
+  {
+    id: 'building_hollywood_chinese_theatre_001',
+    style: 'chinese_theatre',
+    xM: 205,
+    widthM: 20,
+    heightM: 9,
+    interiorId: 'interior_hollywood_chinese_theatre_001',
+  },
+  { id: 'building_hollywood_marquee_001', style: 'marquee', xM: 240, widthM: 24, heightM: 7 },
+  { id: 'building_hollywood_marquee_002', style: 'marquee', xM: 300, widthM: 28, heightM: 13 },
   { id: 'building_hollywood_tower_002', style: 'office', xM: 360, widthM: 36, heightM: 32 },
   { id: 'building_hollywood_block_004', style: 'stucco', xM: 430, widthM: 22, heightM: 7 },
   { id: 'building_hollywood_block_005', style: 'brick', xM: 470, widthM: 26, heightM: 10 },
@@ -227,7 +246,7 @@ export function hollywoodArea(): AreaDefinition {
         id: 'skyline_far',
         depth: 1,
         factor: 0.1,
-        assetId: 'env_losangeles_skyline_far_01',
+        assetId: 'env_hollywood_skyline_far_01',
         tile: true,
         yOffsetPx: FACADE_SCREEN_Y - 160,
       },
@@ -235,7 +254,7 @@ export function hollywoodArea(): AreaDefinition {
         id: 'buildings_mid',
         depth: 2,
         factor: 0.3,
-        assetId: 'env_losangeles_skyline_mid_01',
+        assetId: 'env_hollywood_skyline_mid_01',
         tile: true,
         yOffsetPx: FACADE_SCREEN_Y - 96,
       },
@@ -365,6 +384,14 @@ export function hollywoodArea(): AreaDefinition {
         facing: 1,
         fromInteriorId: 'interior_hollywood_store_001',
       },
+      {
+        id: 'spawn_hollywood_chinese_theatre_exit',
+        kind: 'interior_exit',
+        xM: 215,
+        yM: FAR_WALK_Y,
+        facing: 1,
+        fromInteriorId: 'interior_hollywood_chinese_theatre_001',
+      },
     ],
 
     zones: [
@@ -404,7 +431,7 @@ export function hollywoodArea(): AreaDefinition {
   };
 }
 
-/** The two rooms the corridor's doors open onto. */
+/** The rooms the corridor's doors open onto. */
 export function hollywoodInteriors(): readonly InteriorDefinition[] {
   return [
     {
@@ -461,6 +488,39 @@ export function hollywoodInteriors(): readonly InteriorDefinition[] {
       ],
       fixtures: [
         { id: 'fixture_store_counter', service: 'shop_counter', xM: 11, standY: 0, promptRadiusM: 2 },
+      ],
+    },
+    {
+      schemaVersion: 1,
+      id: 'interior_hollywood_chinese_theatre_001',
+      areaId: 'hollywood',
+      buildingId: 'building_hollywood_chinese_theatre_001',
+      displayName: 'Chinese Theatre Forecourt',
+      startM: 0,
+      endM: 20,
+      floorY: 0,
+      depthM: 6,
+      heightM: 6,
+      assetId: 'building_chinese_theatre_ground_01',
+      acousticZone: 'interior',
+      ambientScale: 0.75,
+      doors: [
+        {
+          id: 'door_chinese_theatre_street',
+          xM: 3,
+          standY: 0,
+          facing: -1,
+          exitsToSpawnPointId: 'spawn_hollywood_chinese_theatre_exit',
+        },
+      ],
+      fixtures: [
+        {
+          id: 'fixture_chinese_theatre_counter',
+          service: 'shop_counter',
+          xM: 14,
+          standY: 0,
+          promptRadiusM: 2,
+        },
       ],
     },
   ];
