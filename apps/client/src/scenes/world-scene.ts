@@ -103,7 +103,7 @@ import {
 } from '../ui/vehicle-hud-section.js';
 import { AvatarView, avatarTextureKeys } from '../world/avatar-view.js';
 import { InteriorView } from '../world/interior-view.js';
-import { STREET_TEXTURES, StreetView } from '../world/street-view.js';
+import { BUILDING_PIECES, STREET_TEXTURES, StreetView, buildingStyleFromAssetId } from '../world/street-view.js';
 import type { ChunkContent } from '../world/street-view.js';
 import { loadBakedArea, loadInterior, spritePathFor } from '../world/region-source.js';
 import { WheelView, wheelTextureKeys } from '../world/wheel-view.js';
@@ -121,10 +121,6 @@ export const WORLD_SCENE_KEY = 'world';
 
 /** Layers whose contents are positioned in world coordinates. */
 const WORLD_SPACE_LAYERS = new Set(['buildings_main', 'gameplay', 'foreground']);
-
-/** Building styles the kit ships, so the scene can preload all of them. */
-const BUILDING_STYLES = ['stucco', 'brick', 'office'] as const;
-const BUILDING_PIECES = ['ground_01', 'door_01', 'floor_01', 'floor_02', 'roof_01'] as const;
 
 /** Keys the prompts name. These match the default bindings. */
 const USE_KEY = 'F';
@@ -250,7 +246,16 @@ export class WorldScene extends Phaser.Scene {
       else queue(value);
     }
 
-    for (const style of BUILDING_STYLES) {
+    /*
+     * Which styles to preload is read off the area's own buildings (authored and
+     * generated fill alike — both already live in `this.definition.buildings` by bake
+     * time) rather than a hardcoded style list, so a new landmark or generic style in
+     * the kit needs no matching update here (CLAUDE.md invariant 10).
+     */
+    const buildingStyles = new Set(
+      this.definition.buildings.map((building) => buildingStyleFromAssetId(building.assetId)),
+    );
+    for (const style of buildingStyles) {
       for (const piece of BUILDING_PIECES) queue(`building_${style}_${piece}`);
     }
 
