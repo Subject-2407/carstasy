@@ -125,6 +125,22 @@ export function laneCentreY(road: Road, lane: Lane): number {
   return road.baselineY + lane.index * LANE_SPACING_M;
 }
 
+/**
+ * The lane whose centreline falls closest to a given world y.
+ *
+ * Unlike `laneAtPosition` (which answers "is this point *in* a lane", exactly, and can
+ * say no), this always returns one of the road's own lanes — for callers that need a
+ * best-effort placement rather than an exact-band test, such as remapping a vehicle's
+ * lateral position onto a road with a different lane count when it crosses into
+ * another area (SRS §6.1.2, P2A-T4/T14).
+ */
+export function nearestLane(road: Road, lateralM: number): Lane {
+  return [...road.lanes].sort(
+    (a, b) =>
+      Math.abs(laneCentreY(road, a) - lateralM) - Math.abs(laneCentreY(road, b) - lateralM),
+  )[0] as Lane;
+}
+
 /** Vertical extent of a lane's occupancy band, metres. */
 export function laneWidth(lane: Lane): number {
   return lane.widthM ?? DEFAULT_LANE_WIDTH_M;

@@ -63,18 +63,22 @@ import {
   clampToInterior,
   doorInReach,
   laneAtPosition,
+  laneBand,
   laneCentreY,
+  nearestLane,
   resolveLaneChange,
   nearestEntrance,
   pathAt,
   pathBand,
   pathsAt,
+  roadContainsX,
 } from '@carstasy/region-schema';
 import type {
   AreaDefinition,
   BakedArea,
   InteriorDefinition,
   Lane,
+  PedestrianPath,
   Road,
 } from '@carstasy/region-schema';
 import { Facing, NEUTRAL_INPUT_FRAME, PlayerState, SeatRole } from '@carstasy/shared-types';
@@ -190,7 +194,17 @@ export class WorldScene extends Phaser.Scene {
   /** Guards against triggering the same crossing twice while its area is loading. */
   private pendingAreaTransition = false;
 
-  private controls!: InputManager;
+  /*
+   * Built once in the constructor, not in `create()`. `create()` re-runs on every
+   * `scene.restart()` — crossing an `AreaLink` (P2A-T4/T14) — and a fresh
+   * `InputManager` there would start with empty `heldKeys`: a key already held when
+   * the new instance attaches its listeners produces no keydown event at all (the
+   * browser's repeat events are deliberately filtered, see `InputManager.onKeyDown`),
+   * so a player holding throttle through a crossing would have to release and
+   * re-press it. The instance persisting across restarts is what carries a held key
+   * (and its ramped axis position) straight through instead.
+   */
+  private readonly controls = new InputManager();
   private detachInput: (() => void) | null = null;
   private disposeDebug: (() => void) | null = null;
 
@@ -276,7 +290,6 @@ export class WorldScene extends Phaser.Scene {
   create(): void {
     this.cameras.main.setBackgroundColor(getPaletteColour('sky_day_02').hex);
 
-    this.controls = new InputManager();
     this.detachInput = this.controls.attach();
 
     this.parallax = new ParallaxRenderer(this, this.definition.parallaxLayers, {
@@ -972,6 +985,25 @@ export class WorldScene extends Phaser.Scene {
    */
   private static readonly LINK_TRIGGER_MARGIN_M = 4;
 
+  /**
+   * The id a carried vehicle takes on arrival, always — never the parking-spot id it
+   * actually had (P2A bugfix).
+   *
+   * A parked `VehicleInstance`'s id is its spawn point's id (`buildVehicleAt`), which
+   * is only unique *within* one area's own list. Carrying that id across a link is
+   * fine the first time, but the moment a player loops back to an area they already
+   * drove away from, `buildVehicles()` rebuilds that same area's own parked cars —
+   * including a fresh one at the very spot the player originally boarded — and the
+   * carried vehicle collides with it: two `VehicleInstance`s share one id, and
+   * `riddenVehicle()`'s `.find()` returns whichever was pushed first (the freshly
+   * parked one, since `buildVehicles` pushes the carried vehicle last), not the one
+   * actually being driven. `tick()` then syncs the avatar to *that* car's position —
+   * "teleported to another car" is exactly what a stale spot id colliding with a live
+   * one looks like. A fixed, reserved id no parking spot ever uses removes the
+   * collision entirely rather than papering over one instance of it.
+   */
+  private static readonly CARRIED_VEHICLE_ID: VehicleId = 'player_vehicle';
+
   /** Whether the avatar has reached the edge one of this area's links is anchored to. */
   private checkAreaLinks(): void {
     if (this.pendingAreaTransition) return;
@@ -1015,17 +1047,96 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
 
+    const lateralM =
+      ridden === null
+        ? this.remapWalkingLateralM(baked.definition)
+        : this.remapDrivingLateralM(ridden.state.lateralM, baked.definition, link.arrivalM);
+
     const arrival: AreaArrival = {
       positionM: link.arrivalM,
-      lateralM: ridden?.state.lateralM ?? 0,
+      lateralM,
       facing: this.avatar.facing,
       ...(ridden === null
         ? {}
-        : { vehicle: { id: ridden.id, state: { ...ridden.state, positionM: link.arrivalM } } }),
+        : {
+            vehicle: {
+              id: WorldScene.CARRIED_VEHICLE_ID,
+              state: { ...ridden.state, positionM: link.arrivalM, lateralM, targetLateralM: lateralM },
+            },
+          }),
     };
 
     const data: WorldSceneData = { regionId: this.regionId, baked, arrival };
     this.scene.restart(data);
+  }
+
+  /**
+   * Where a carried vehicle should land laterally in the destination area (P2A
+   * bugfix).
+   *
+   * A raw `lateralM` carried straight across assumes the destination has at least as
+   * many lanes on that side as the departure did — true whenever two areas share a
+   * lane count, false the moment they do not (Hollywood's 4 lanes into Venice's 2), at
+   * which point the number no longer names a real lane there. `vehicleEnvironment`
+   * then finds no lane under the car at all, and the reported "lateral position
+   * glitches/overflows crossing into fewer lanes" is what that degraded environment
+   * looks like from the driver's seat.
+   *
+   * Every area's road is built to one convention — `Lane.index` counting outward from
+   * the baseline, `0..laneCount-1`, direction flipping at the halfway point
+   * (`symmetricCarriageway` for the generated areas; Hollywood by hand, to the
+   * identical rule, since it predates that helper) — so the departure lane's position
+   * as a *fraction* of its own road's lane count is what carries across cleanly, not
+   * the absolute metres.
+   */
+  private remapDrivingLateralM(
+    fromLateralM: number,
+    toDefinition: AreaDefinition,
+    arrivalM: number,
+  ): number {
+    const fromRoad = this.definition.roads[0];
+    const toRoad =
+      toDefinition.roads.find((road) => roadContainsX(road, arrivalM)) ?? toDefinition.roads[0];
+    if (fromRoad === undefined || toRoad === undefined || toRoad.lanes.length === 0) {
+      return fromLateralM;
+    }
+
+    const fromLane = nearestLane(fromRoad, fromLateralM);
+    const fraction = fromRoad.lanes.length <= 1 ? 0 : fromLane.index / (fromRoad.lanes.length - 1);
+
+    const toLanes = [...toRoad.lanes].sort((a, b) => a.index - b.index);
+    const position = Math.round(fraction * (toLanes.length - 1));
+    const toLane = toLanes[Math.min(Math.max(position, 0), toLanes.length - 1)] as Lane;
+    return laneCentreY(toRoad, toLane);
+  }
+
+  /**
+   * Where a walker should land laterally in the destination area (P2A bugfix).
+   *
+   * Previously always `0` — the road's own centreline, i.e. mid-traffic — regardless
+   * of which pavement the player actually crossed on, because the expression this
+   * replaced (`ridden?.state.lateralM ?? 0`) was written for the driving case and
+   * never handled `ridden === null` beyond that fallback. This instead keeps the same
+   * *side*: whichever of the departure area's sidewalks the avatar was on maps to the
+   * same relative sidewalk (far stays far, near stays near) in the destination, so a
+   * walker arrives on a pavement rather than in the street.
+   */
+  private remapWalkingLateralM(toDefinition: AreaDefinition): number {
+    const sidewalksOf = (definition: AreaDefinition): readonly PedestrianPath[] =>
+      [...definition.pedestrianPaths]
+        .filter((path) => path.kind === 'sidewalk')
+        .sort((a, b) => a.centreY - b.centreY);
+
+    const fromSidewalks = sidewalksOf(this.definition);
+    const currentPath = pathAt(this.definition, this.avatar.positionM, this.avatar.lateralM);
+    const fromIndex =
+      currentPath === null ? -1 : fromSidewalks.findIndex((path) => path.id === currentPath.id);
+
+    const toSidewalks = sidewalksOf(toDefinition);
+    if (fromIndex === -1 || toSidewalks.length === 0) return this.avatar.lateralM;
+
+    const clampedIndex = Math.min(fromIndex, toSidewalks.length - 1);
+    return (toSidewalks[clampedIndex] as PedestrianPath).centreY;
   }
 
   /**
@@ -1317,6 +1428,21 @@ export class WorldScene extends Phaser.Scene {
       if (path.kind === 'crossing') continue;
       const band = pathBand(path, DEFAULT_PEDESTRIAN_PATH_WIDTH_M);
       deepestY = Math.max(deepestY, band.bottomY);
+    }
+    /*
+     * A pedestrian-free area (the i10 freeway corridor: SRS §9.4 — a shoulder is not a
+     * pedestrian surface, so it authors none) would otherwise leave `deepestY` at its
+     * initial `0`: the world's own origin row, nowhere near where a six-lane
+     * carriageway actually ends. That put the HUD's top edge in the middle of the
+     * drawn road instead of below it — the "bottom HUD breaks on some areas" report.
+     * Folding in the roads' own outermost lane fixes that case and is a no-op for
+     * every area *with* pavements, whose sidewalks already sit beyond the kerb and so
+     * already report a deeper edge than any lane does.
+     */
+    for (const road of this.definition.roads) {
+      for (const lane of road.lanes) {
+        deepestY = Math.max(deepestY, laneBand(road, lane).bottomY);
+      }
     }
     return GROUND_SCREEN_Y + localY({ lateralM: deepestY });
   }
