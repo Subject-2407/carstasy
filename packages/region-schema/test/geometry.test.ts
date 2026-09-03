@@ -13,6 +13,7 @@ import {
   laneCentreY,
   laneSpeedLimitKph,
   laneSurface,
+  nearestLane,
   parallaxOffsetPx,
   roadLength,
   zoneContains,
@@ -75,6 +76,16 @@ describe('lane geometry', () => {
     const found = findLane(definition, 'road_side_0');
     expect(found?.road.id).toBe('road_side');
     expect(findLane(definition, 'road_nowhere_0')).toBeNull();
+  });
+
+  it('finds the nearest lane to a point that is not exactly on one', () => {
+    // Dead centre of the two lanes (0 and 1.25): ties go to whichever sorts first,
+    // which is fine -- the point is a best-effort placement, not an exact match.
+    const [inner, outer] = mainRoad.lanes as readonly [Lane, Lane];
+    expect(nearestLane(mainRoad, -50)).toBe(inner);
+    expect(nearestLane(mainRoad, laneCentreY(mainRoad, inner) + 0.1)).toBe(inner);
+    expect(nearestLane(mainRoad, laneCentreY(mainRoad, outer) - 0.1)).toBe(outer);
+    expect(nearestLane(mainRoad, 500)).toBe(outer);
   });
 });
 

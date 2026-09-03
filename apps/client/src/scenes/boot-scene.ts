@@ -50,8 +50,18 @@ export class BootScene extends Phaser.Scene {
       return;
     }
 
+    /*
+     * `?area=venice` boots straight into a specific area instead of the region's own
+     * default — the same kind of shortcut as `?scene=driving` above, for reaching a
+     * specific area's own bugs (a lane count, a link) without redriving the ring to
+     * get there.
+     */
+    const requestedArea = new URLSearchParams(globalThis.location?.search ?? '').get('area');
+
     void loadBakedRegion(DEFAULT_REGION_ID)
-      .then(async (region) => loadBakedArea(DEFAULT_REGION_ID, region.region.defaultAreaId))
+      .then(async (region) =>
+        loadBakedArea(DEFAULT_REGION_ID, requestedArea ?? region.region.defaultAreaId),
+      )
       .then((baked) => {
         status.destroy();
         this.scene.start(WORLD_SCENE_KEY, { regionId: DEFAULT_REGION_ID, baked });
