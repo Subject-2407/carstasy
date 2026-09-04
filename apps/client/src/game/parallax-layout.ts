@@ -67,11 +67,26 @@ export function verticalFactor(layer: ParallaxLayer): number {
   return layer.verticalFactor ?? 0;
 }
 
-/** Where one layer sits for a given camera position. */
+/**
+ * How far a drifting layer's texture has slid by a given elapsed time, whole pixels.
+ *
+ * Snapped, not accumulated: computed from the total elapsed time on every call rather
+ * than added to a running float. A per-frame `offset += rate * delta` on a rate of a
+ * few pixels a second drifts out of step with real time as frame deltas vary, and
+ * rounding a running total re-rounds an already-rounded value — this way the drift is
+ * an exact function of elapsed seconds and lands on the same pixel however the frames
+ * happened to fall.
+ */
+export function layerDriftPx(layer: ParallaxLayer, elapsedSeconds: number): number {
+  return normalizeZero(snapToPixel((layer.driftPxPerSecond ?? 0) * elapsedSeconds));
+}
+
+/** Where one layer sits for a given camera position and elapsed time. */
 export function placeLayer(
   layer: ParallaxLayer,
   cameraXPx: number,
   cameraYPx: number,
+  elapsedSeconds = 0,
 ): ParallaxPlacement {
   /*
    * `normalizeZero` is not fussiness. Negating a product with a zero factor gives
@@ -86,7 +101,12 @@ export function placeLayer(
     depth: layerDepth(layer),
     offsetX,
     offsetY,
-    tileOffsetX: normalizeZero(-offsetX),
+    /*
+     * Drift is added to the tile offset only, never to `offsetX`. A drifting layer's
+     * *artwork* slides; its placed objects do not, or a cloud layer that also held a
+     * building would walk the building down the street.
+     */
+    tileOffsetX: normalizeZero(-offsetX + layerDriftPx(layer, elapsedSeconds)),
     tileOffsetY: normalizeZero(-offsetY),
     foreground: isForeground(layer),
   };
@@ -97,8 +117,11 @@ export function layoutParallax(
   layers: readonly ParallaxLayer[],
   cameraXPx: number,
   cameraYPx: number,
+  elapsedSeconds = 0,
 ): readonly ParallaxPlacement[] {
-  return sortedLayers(layers).map((layer) => placeLayer(layer, cameraXPx, cameraYPx));
+  return sortedLayers(layers).map((layer) =>
+    placeLayer(layer, cameraXPx, cameraYPx, elapsedSeconds),
+  );
 }
 
 /**

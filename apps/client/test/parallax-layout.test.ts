@@ -7,6 +7,7 @@ import {
   isVisibleOnLayer,
   layerCoverageRangePx,
   layerDepth,
+  layerDriftPx,
   layoutParallax,
   placeLayer,
   sortedLayers,
@@ -152,5 +153,68 @@ describe('coverage and culling', () => {
     expect(tileCountFor(NATIVE_WIDTH)).toBe(2);
     expect(tileCountFor(128)).toBe(6);
     expect(tileCountFor(0)).toBe(0);
+  });
+});
+
+describe('layer drift', () => {
+  const clouds: ParallaxLayer = {
+    id: 'clouds',
+    depth: 1,
+    factor: 0.04,
+    assetId: 'env_hollywood_cloud_01',
+    tile: true,
+    driftPxPerSecond: -3,
+  };
+
+  it('is zero for a layer that declares none', () => {
+    // Drift is opt-in. Every layer that existed before the cloud bank must be unmoved.
+    expect(layerDriftPx({ id: 'gameplay', depth: 4, factor: 1 }, 12.5)).toBe(0);
+  });
+
+  it('lands on whole pixels only', () => {
+    // Sub-pixel drift smears the art, which is the one thing the nearest-neighbour
+    // contract exists to prevent. A fractional *rate* is fine
+    // and simply steps less often; a fractional offset is not.
+    for (const seconds of [0.1, 0.37, 1.02, 9.99, 61.5]) {
+      expect(Number.isInteger(layerDriftPx(clouds, seconds))).toBe(true);
+      expect(Number.isInteger(layerDriftPx({ ...clouds, driftPxPerSecond: -0.7 }, seconds))).toBe(true);
+    }
+  });
+
+  it('is an exact function of elapsed time, not an accumulator', () => {
+    /*
+     * Computed from total elapsed time on every call. A per-frame `offset += rate *
+     * delta` drifts out of step with real time as frame deltas vary, and rounding a
+     * running total re-rounds an already-rounded value — this way the offset lands on
+     * the same pixel however the frames happened to fall.
+     */
+    expect(layerDriftPx(clouds, 10)).toBe(-30);
+    expect(layerDriftPx(clouds, 10)).toBe(layerDriftPx(clouds, 10));
+    // Reached in one jump or in a hundred, the answer is the same.
+    let stepped = 0;
+    for (let frame = 1; frame <= 100; frame++) stepped = layerDriftPx(clouds, frame * 0.1);
+    expect(stepped).toBe(layerDriftPx(clouds, 10));
+  });
+
+  it('drifts the texture and never the layer’s placed objects', () => {
+    /*
+     * A drifting layer's *artwork* slides; anything placed on it does not, or a cloud
+     * layer that also held a building would walk the building down the street. So drift
+     * reaches `tileOffsetX` and nothing else.
+     */
+    const still = placeLayer(clouds, 640, 0, 0);
+    const drifted = placeLayer(clouds, 640, 0, 10);
+    expect(drifted.offsetX).toBe(still.offsetX);
+    expect(drifted.offsetY).toBe(still.offsetY);
+    expect(drifted.tileOffsetX).toBe(still.tileOffsetX - 30);
+  });
+
+  it('defaults to no drift when a caller passes no clock', () => {
+    // Every existing call site passes two arguments; none of them may start moving.
+    expect(placeLayer(clouds, 640, 0).tileOffsetX).toBe(placeLayer(clouds, 640, 0, 0).tileOffsetX);
+  });
+
+  it('normalises a zero offset, so -0 never reaches a display object', () => {
+    expect(Object.is(layerDriftPx(clouds, 0), 0)).toBe(true);
   });
 });

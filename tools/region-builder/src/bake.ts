@@ -27,12 +27,20 @@
  * the same source produce identical bytes.
  */
 
-import { CHUNK_WIDTH_M, getGenerationProfile } from '@carstasy/game-data';
+import {
+  CHUNK_WIDTH_M,
+  buildingPieceIds,
+  buildingStyleFromAssetId,
+  getGenerationProfile,
+  profileAssetIds,
+  profileBuildingStyles,
+} from '@carstasy/game-data';
 import {
   chunkContents,
+  chunkCountOf,
   chunkRange,
   formatRegionIssues,
-  generateFill,
+  generateChunkFill,
   validateAreaDefinition,
   validateAreaInteriors,
   validateInterior,
@@ -75,7 +83,21 @@ export interface RegionBakeResult {
   ok: boolean;
 }
 
-/** Collect every asset id one area references. */
+/**
+ * Collect every asset id one area can reference.
+ *
+ * *Can*, not *does*, and that distinction is the whole point of the manifest now that
+ * fill is generated per chunk (`generateChunkFill`). The authored skeleton no longer
+ * lists the generated facades and props, so walking `definition.buildings` and
+ * `definition.props` would produce a manifest that omits almost everything the street
+ * actually draws — and a client preloading from it would discover a missing sprite
+ * mid-boulevard.
+ *
+ * Instead the area's own *profile* is asked what it could ever emit: every prop and
+ * surface asset id its districts name, and the full five-piece kit for every building
+ * style they can weight. That set is small (a few dozen ids) and fixed however wide the
+ * area is, which is exactly the property a preload list wants.
+ */
 function collectAreaAssetIds(
   definition: AreaDefinition,
   interiors: readonly InteriorDefinition[],
@@ -87,6 +109,25 @@ function collectAreaAssetIds(
   for (const building of definition.buildings) ids.add(building.assetId);
   for (const prop of definition.props) ids.add(prop.assetId);
   for (const interior of interiors) ids.add(interior.assetId);
+
+  const profile = getGenerationProfile(definition.area.generation.profile);
+  for (const id of profileAssetIds(profile)) ids.add(id);
+  for (const style of profileBuildingStyles(profile)) {
+    for (const id of buildingPieceIds(style)) ids.add(id);
+  }
+
+  /*
+   * Authored buildings name only their ground-floor piece, and `StreetView` composes
+   * the other four from the same style. Expanding them here means the manifest covers a
+   * landmark's roof cap and door too, which the old `definition.buildings` walk missed
+   * and the client papered over with its own style-to-piece loop.
+   */
+  for (const building of definition.buildings) {
+    const style = buildingStyleFromAssetId(building.assetId);
+    if (style === null) continue;
+    for (const id of buildingPieceIds(style)) ids.add(id);
+  }
+
   return [...ids].sort();
 }
 
@@ -99,23 +140,68 @@ function collectRegionAssetIds(region: Region): readonly string[] {
 }
 
 /**
- * Merge an area's generated fill into its authored content (P2A-T9).
+ * How many chunks of generated fill the bake actually runs, as a check.
  *
- * Runs before validation and chunking, never after: the baked package — and
- * everything downstream that checks it, chunks it or ships it — sees one area, not an
- * authored skeleton plus a generated afterthought. Every area declares a
- * `generation` config, so this always runs; an area with nothing left to
- * fill just gets an empty `GeneratedFill` back.
+ * The bake no longer merges fill into the package — the client and server generate it
+ * per chunk — but it must still fail loudly on a profile that cannot generate. A
+ * profile naming a style that does not exist, or a scatter with a zero spacing, used to
+ * blow up at bake time and would now blow up in a player's browser four hundred chunks
+ * into a boulevard. So a spread of chunks is generated here and thrown away, purely to
+ * make the failure happen in CI.
+ *
+ * A spread rather than all of them: 64 km is five hundred chunks, and the point is to
+ * exercise every *district*, which a sample across the width does.
  */
-function withGeneratedFill(definition: AreaDefinition): AreaDefinition {
-  const { generation } = definition.area;
-  const profile = getGenerationProfile(generation.profile);
-  const fill = generateFill(definition, profile, generation.seed);
-  return {
-    ...definition,
-    buildings: [...definition.buildings, ...fill.buildings],
-    props: [...definition.props, ...fill.props],
-  };
+const FILL_PROBE_CHUNKS = 24;
+
+/** Generate a spread of chunks and report anything the generator produced that is unusable. */
+function probeGeneratedFill(definition: AreaDefinition): readonly RegionIssue[] {
+  const issues: RegionIssue[] = [];
+  let profile;
+  try {
+    profile = getGenerationProfile(definition.area.generation.profile);
+  } catch (cause) {
+    return [
+      {
+        severity: 'error',
+        code: 'generation.unknown_profile',
+        path: 'area.generation.profile',
+        message: cause instanceof Error ? cause.message : String(cause),
+      },
+    ];
+  }
+
+  const chunkCount = chunkCountOf(definition);
+  const step = Math.max(1, Math.floor(chunkCount / FILL_PROBE_CHUNKS));
+  const seen = new Set<string>();
+
+  for (let index = 0; index < chunkCount; index += step) {
+    const fill = generateChunkFill(definition, profile, index);
+    for (const building of fill.buildings) {
+      if (building.widthM > 0 && building.heightM > 0) continue;
+      issues.push({
+        severity: 'error',
+        code: 'generation.degenerate_building',
+        path: `generated.chunk[${index}].${building.id}`,
+        message: `generated building "${building.id}" is ${building.widthM}m x ${building.heightM}m`,
+      });
+    }
+    for (const prop of fill.props) {
+      if (!seen.has(prop.id)) {
+        seen.add(prop.id);
+        continue;
+      }
+      issues.push({
+        severity: 'error',
+        code: 'generation.duplicate_prop_id',
+        path: `generated.chunk[${index}]`,
+        message: `two generated props share the id "${prop.id}"`,
+        hint: 'Prop ids are derived from district, scatter index and slot; a collision means two scatters in one district are indistinguishable.',
+      });
+    }
+  }
+
+  return issues;
 }
 
 /** Precompute what is in each chunk. */
@@ -183,13 +269,12 @@ export function bakeArea(
   definition: AreaDefinition,
   interiors: readonly InteriorDefinition[] = [],
 ): AreaBakeResult {
-  const filled = withGeneratedFill(definition);
-  const issues = areaOwnIssues(filled, interiors);
+  const issues = [...areaOwnIssues(definition, interiors), ...probeGeneratedFill(definition)];
   const errors = issues.filter((issue) => issue.severity === 'error');
   if (errors.length > 0) {
     return { area: null, interiors, issues, ok: false };
   }
-  return { area: packageArea(filled, interiors), interiors, issues, ok: true };
+  return { area: packageArea(definition, interiors), interiors, issues, ok: true };
 }
 
 /**
@@ -201,13 +286,12 @@ export function bakeArea(
  * and do not stop the build.
  */
 export function bakeRegion(source: RegionSource): RegionBakeResult {
-  // Filled once, up front, so validation, chunking and the manifest all agree on
-  // exactly the same area — generated fill included — rather than validating an
-  // authored skeleton and shipping something else.
-  const filledAreas = source.areas.map((area) => ({
-    ...area,
-    definition: withGeneratedFill(area.definition),
-  }));
+  /*
+   * The areas as authored. Nothing is merged in: generated fill is produced per chunk at
+   * runtime from the seed and profile the area carries, so what gets validated, chunked,
+   * manifested and shipped is one and the same thing — the skeleton.
+   */
+  const filledAreas = source.areas;
 
   const definition: RegionDefinition = {
     schemaVersion: 1,
@@ -241,7 +325,11 @@ export function bakeRegion(source: RegionSource): RegionBakeResult {
     // them too, for the region-wide report) and reuses the interior issues computed
     // above, so each area's own AreaBakeResult is self-contained and matches what
     // bakeArea would report for this area in isolation.
-    const own = [...validateAreaDefinition(area.definition).issues, ...(areaInteriorIssues.get(area.definition.area.id) ?? [])];
+    const own = [
+      ...validateAreaDefinition(area.definition).issues,
+      ...(areaInteriorIssues.get(area.definition.area.id) ?? []),
+      ...probeGeneratedFill(area.definition),
+    ];
     const areaOk = own.every((issue) => issue.severity !== 'error');
     areas.set(area.definition.area.id, {
       area: areaOk ? packageArea(area.definition, area.interiors) : null,

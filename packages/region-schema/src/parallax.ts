@@ -44,8 +44,36 @@ export interface ParallaxLayer {
   assetId?: string;
   /** Whether `assetId` repeats horizontally to fill the region. */
   tile?: boolean;
+  /**
+   * Texture drift for a tiled layer, native pixels per second, independent of the
+   * camera.
+   *
+   * What makes a cloud bank move while the car is parked. Positive drifts the artwork
+   * left, the way wind reads in a side view. The renderer snaps the accumulated offset
+   * to whole pixels before it reaches the screen, so a fractional rate is legitimate
+   * and simply steps less often — sub-pixel drift would smear the art and is what
+   * invariant 8 forbids.
+   *
+   * Only meaningful with `tile`: a layer of placed objects has no texture to slide.
+   */
+  driftPxPerSecond?: number;
   /** Vertical placement of the artwork in native pixels, from the top of the view. */
   yOffsetPx?: number;
+  /**
+   * For a layer a renderer paints as a *gradient* rather than from an asset — the sky
+   * — the row its brightest step lands on.
+   *
+   * This is the area's visual horizon, and it is emphatically **not** its ground row.
+   * The sky ends where the most distant silhouette begins, which in Hollywood is the
+   * crest of the hills about a quarter of the way down the frame; running the gradient
+   * all the way to the facade line instead puts five of the ramp's six steps behind
+   * the hillside and leaves the visible sky as one flat dark band — which was the exact
+   * symptom the gradient was introduced to fix.
+   *
+   * Absent means "a quarter of the viewport", which is a reasonable horizon for an area
+   * that has not been tuned.
+   */
+  gradientHorizonPx?: number;
   /**
    * Whether this layer draws in front of gameplay entities.
    * Derived from `factor` by default; declared when a layer needs to occlude despite

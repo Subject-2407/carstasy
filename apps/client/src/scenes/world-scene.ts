@@ -31,10 +31,13 @@ import {
   AVATAR_INTERACT_SECONDS,
   CHUNK_WIDTH_M,
   FIXED_TIMESTEP_HZ,
+  NATIVE_HEIGHT,
   FIXED_TIMESTEP_SECONDS,
   LANE_SPACING_M,
   NATIVE_WIDTH,
   VEHICLE_SEDAN_001,
+  buildRegionTimeState,
+  getGenerationProfile,
   getPaletteColour,
 } from '@carstasy/game-data';
 import {
@@ -60,6 +63,7 @@ import type {
 import {
   arrivalAt,
   clampToInterior,
+  generateChunkFill,
   doorInReach,
   floorBand,
   laneAtPosition,
@@ -75,12 +79,13 @@ import {
 import type {
   AreaDefinition,
   BakedArea,
+  ChunkFill,
   InteriorDefinition,
   Lane,
   PedestrianPath,
   Road,
 } from '@carstasy/region-schema';
-import { Facing, NEUTRAL_INPUT_FRAME, PlayerState, SeatRole } from '@carstasy/shared-types';
+import { Facing, NEUTRAL_INPUT_FRAME, PlayerState, SeatRole, TimeState } from '@carstasy/shared-types';
 import type { AreaLink, InputFrame, RegionId, VehicleId } from '@carstasy/shared-types';
 import { createFixedStep } from '@carstasy/utilities';
 
@@ -92,6 +97,7 @@ import { InteriorLoader } from '../game/interior-loader.js';
 import { ObjectPool } from '../game/object-pool.js';
 import { ParallaxRenderer } from '../game/parallax.js';
 import { InputManager } from '../input/input-manager.js';
+import { SKY_TEXTURE_KEY, buildSkyTexture, skyRampFor } from '../rendering/sky-gradient.js';
 import {
   InteractionPrompt,
   boardingPrompt,
@@ -106,7 +112,7 @@ import {
 } from '../ui/vehicle-hud-section.js';
 import { AvatarView, avatarTextureKeys } from '../world/avatar-view.js';
 import { InteriorView } from '../world/interior-view.js';
-import { BUILDING_PIECES, STREET_TEXTURES, StreetView, buildingStyleFromAssetId } from '../world/street-view.js';
+import { STREET_TEXTURES, StreetView } from '../world/street-view.js';
 import type { ChunkContent } from '../world/street-view.js';
 import { loadBakedArea, loadInterior, spritePathFor } from '../world/region-source.js';
 import { WheelView, wheelTextureKeys } from '../world/wheel-view.js';
@@ -183,6 +189,22 @@ export interface WorldSceneData {
   regionId: RegionId;
   baked: BakedArea;
   arrival?: AreaArrival;
+  /**
+   * The region this area belongs to, when the boot scene has it in hand.
+   *
+   * Only its clock is used, and only to pick which of `palette.json`'s sky ramps the
+   * gradient is drawn from — the region's own timezone and latitude, never the
+   * player's. Optional because an area is still
+   * fully playable without it; the sky then falls back to the daytime ramp.
+   */
+  region?: RegionClock;
+}
+
+/** The part of a `Region` the sky needs. Structural, so a `BakedRegion` satisfies it. */
+export interface RegionClock {
+  timezone: string;
+  latitude: number;
+  longitude: number;
 }
 
 export class WorldScene extends Phaser.Scene {
@@ -190,6 +212,9 @@ export class WorldScene extends Phaser.Scene {
   private baked!: BakedArea;
   private definition!: AreaDefinition;
   private arrival: AreaArrival | null = null;
+  private regionClock: RegionClock | null = null;
+  /** The area's own visual horizon: the row the sky's brightest step lands on. */
+  private skyHorizonPx = Math.round(NATIVE_HEIGHT * 0.25);
   /**
    * Screen row this area's ground plane sits on, fitted to the area's own depth so its
    * nearest surface meets the top of the fixed HUD (`groundScreenYFor`).
@@ -213,6 +238,18 @@ export class WorldScene extends Phaser.Scene {
   private disposeDebug: (() => void) | null = null;
 
   private readonly clock = createFixedStep(FIXED_TIMESTEP_HZ);
+  /**
+   * Seconds since this area was entered, for the things that move on their own.
+   *
+   * Accumulated from the render delta rather than read from `Date.now()`, so it is a
+   * scene clock rather than a wall clock and a paused scene stays put. It drives the
+   * cloud drift and the prop sway and glow — all three of which are pure functions of
+   * it, snapped to whole pixels or discrete steps at the point of use.
+   *
+   * Explicitly *not* the physics clock: `createFixedStep` above is the simulation's, it
+   * must stay deterministic, and decoration must never be able to influence it.
+   */
+  private elapsedSeconds = 0;
   private avatar!: AvatarSimState;
   /** The avatar's pose as of the tick before this one, for render-time interpolation. */
   private previousAvatarPose!: InterpolatablePose;
@@ -242,6 +279,7 @@ export class WorldScene extends Phaser.Scene {
     this.baked = data.baked;
     this.definition = data.baked.definition;
     this.arrival = data.arrival ?? null;
+    this.regionClock = data.region ?? null;
     this.groundY = groundScreenYFor(nearestSurfaceY(this.definition));
     this.pendingAreaTransition = false;
   }
@@ -266,25 +304,28 @@ export class WorldScene extends Phaser.Scene {
     }
 
     /*
-     * Which styles to preload is read off the area's own buildings (authored and
-     * generated fill alike — both already live in `this.definition.buildings` by bake
-     * time) rather than a hardcoded style list, so a new landmark or generic style in
-     * the kit needs no matching update here.
+     * Everything else comes from the baked manifest, which is the one place that knows
+     * what an area can draw.
+     *
+     * This used to walk `definition.buildings` and `definition.props` and expand a
+     * style list by hand. That worked while the bake merged generated fill into the
+     * package, and it stopped working the moment fill became per-chunk
+     * (`generateChunkFill`): the skeleton lists a dozen authored frontages and no
+     * furniture at all, so the walk would preload almost nothing and the street would
+     * assemble itself out of missing textures. The manifest is built from the area's
+     * *profile* instead — every style it can weight and every asset its districts can
+     * scatter — which is a small fixed set however wide the area is (see
+     * `collectAreaAssetIds` in `tools/region-builder/src/bake.ts`).
      */
-    const buildingStyles = new Set(
-      this.definition.buildings.map((building) => buildingStyleFromAssetId(building.assetId)),
-    );
-    for (const style of buildingStyles) {
-      for (const piece of BUILDING_PIECES) queue(`building_${style}_${piece}`);
-    }
-
-    for (const layer of this.definition.parallaxLayers) {
-      if (layer.assetId !== undefined) queue(layer.assetId);
-    }
-
-    // Generated street furniture (P2A-T7/T9) — each prop names its own asset, so there
-    // is nothing to enumerate by style the way buildings are above.
-    for (const prop of this.definition.props) queue(prop.assetId);
+    /*
+     * Sway frames and emissive overlays are in there too, because the scatter that
+     * places a prop declares whether its art has them (`PropScatter.sways`/`glows`) and
+     * the bake expands the names. Deriving them here instead was the first attempt: it
+     * meant speculatively queueing three extra keys for every one of the manifest's
+     * eighty-odd ids and taking a 404 on almost all of them, which is a browser console
+     * full of failed requests on every boot.
+     */
+    for (const assetId of this.baked.manifest.assetIds) queue(assetId);
 
     queue(`${VEHICLE_SEDAN_001.id}_body_right`, VEHICLE_SEDAN_001.manufacturer);
     for (const key of wheelTextureKeys(VEHICLE_SEDAN_001)) {
@@ -293,9 +334,27 @@ export class WorldScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(getPaletteColour('sky_day_02').hex);
-
     this.detachInput = this.controls.attach();
+
+    /*
+     * The sky.
+     *
+     * It was a single flat swatch — `setBackgroundColor(getPaletteColour('sky_day_02'))`
+     * — across the largest area of the screen, while `palette.json` carried two unused
+     * six-stop sky ramps, one of them taken off the Los Angeles skyline reference. It is
+     * now a dithered vertical gradient over one of those ramps, built as a four-pixel
+     * wide texture and tiled across the viewport (`rendering/sky-gradient.ts`).
+     *
+     * Generated at runtime rather than forged to a file, and that is the invariant
+     * rather than an optimisation: a baked sky means a dawn copy, a noon copy and a dusk
+     * copy of one asset. The ramp comes from the *region's* own
+     * local time, and the horizon from the area's own sky layer.
+     */
+    const sky = this.definition.parallaxLayers.find((layer) => layer.factor === 0);
+    this.skyHorizonPx = sky?.gradientHorizonPx ?? Math.round(NATIVE_HEIGHT * 0.25);
+    buildSkyTexture(this, { ramp: this.skyRamp(), horizonPx: this.skyHorizonPx });
+    // Behind the gradient, for the rows the tile does not cover on an odd viewport.
+    this.cameras.main.setBackgroundColor(getPaletteColour('ink_01').hex);
 
     /*
      * How far this area's own ground row sits from the one its baked screen offsets were
@@ -308,6 +367,16 @@ export class WorldScene extends Phaser.Scene {
     const bakedOffsetShift = this.groundY - GROUND_SCREEN_Y;
 
     this.parallax = new ParallaxRenderer(this, this.definition.parallaxLayers, {
+      /*
+       * The sky layer's artwork is the runtime gradient, which has no asset id and no
+       * file. Naming its texture here rather than in the layer data is what keeps the
+       * area definition honest: an `assetId` for the sky would be an id no bake could
+       * resolve and no validator could check.
+       */
+      textureFor: (layer) =>
+        layer.factor === 0 && this.textures.exists(SKY_TEXTURE_KEY)
+          ? SKY_TEXTURE_KEY
+          : (layer.assetId ?? null),
       /*
        * Every world-space layer puts the ground plane on the same screen row. Without
        * this a building stands beside its own pavement rather than on it: the two are
@@ -325,10 +394,18 @@ export class WorldScene extends Phaser.Scene {
     const gameplay = this.parallax.view('gameplay');
     if (gameplay === null) throw new Error('region declares no gameplay layer');
 
+    /*
+     * The area's generation profile, resolved once. `generateChunkFill` is pure and the
+     * streamer calls it as chunks load, so this is the only place the profile is looked
+     * up and the only state involved is the memo inside the generator.
+     */
+    const profile = getGenerationProfile(this.definition.area.generation.profile);
+
     this.street = new StreetView({
       scene: this,
       definition: this.definition,
       container: gameplay.container,
+      fill: (index) => this.chunkFill(profile, index),
       pools: {
         tiles: new ObjectPool({
           create: () => this.add.tileSprite(0, 0, 1, 1, '__MISSING'),
@@ -341,10 +418,23 @@ export class WorldScene extends Phaser.Scene {
         }),
         images: new ObjectPool({
           create: () => this.add.image(0, 0, '__MISSING'),
-          reset: (image) => image.setVisible(false).setAlpha(1).setFlipX(false),
+          /*
+           * Blend mode is reset along with the rest: a glow overlay borrows an image
+           * and sets it additive, and the next borrower would otherwise inherit that
+           * and draw a building as a light source.
+           */
+          reset: (image) =>
+            image.setVisible(false).setAlpha(1).setFlipX(false).setBlendMode(Phaser.BlendModes.NORMAL),
           dispose: (image) => image.destroy(),
-          prewarm: 32,
-          maxIdle: 192,
+          /*
+           * Sized for the densest district rather than for the old prototype corridor.
+           * A chunk of the canyon or the freeway underpass carries around eighty props
+           * — fence sections, scrub, decals — where the 1,280 m corridor had a
+           * streetlight every 32 m and little else, so 32 prewarmed images meant the
+           * first second of play in those districts was also a second of allocation.
+           */
+          prewarm: 96,
+          maxIdle: 512,
         }),
       },
     });
@@ -1103,7 +1193,14 @@ export class WorldScene extends Phaser.Scene {
           }),
     };
 
-    const data: WorldSceneData = { regionId: this.regionId, baked, arrival };
+    const data: WorldSceneData = {
+      regionId: this.regionId,
+      baked,
+      arrival,
+      // Carried across the crossing: one region owns the clock every area inside it
+      // runs on, so arriving in Sunset Strip must not reset the sky to a default.
+      ...(this.regionClock === null ? {} : { region: this.regionClock }),
+    };
     this.scene.restart(data);
   }
 
@@ -1274,6 +1371,34 @@ export class WorldScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * The generated fill for one chunk.
+   *
+   * A thin wrapper so `StreetView` needs no opinion about profiles, and so the chunk
+   * index it asks for is the only thing that varies. `generateChunkFill` is pure and
+   * memoises its own district marches, so a chunk that streams in twice costs the
+   * second time roughly nothing.
+   */
+  private chunkFill(profile: Parameters<typeof generateChunkFill>[1], index: number): ChunkFill {
+    return generateChunkFill(this.definition, profile, index);
+  }
+
+  /**
+   * Which sky ramp this area draws under, from the *region's* own local time.
+   *
+   * Region state is region-specific: the timezone, latitude and
+   * longitude are the region's, never the player's machine's locale or location. The
+   * wall clock is read once here, at area entry, which is the honest amount of
+   * day/night handling available before P4-T1 puts a real region clock in `RegionState`
+   * and P4-T4 takes lighting over entirely.
+   */
+  private skyRamp(): string {
+    const clock = this.regionClock;
+    if (clock === null) return skyRampFor(TimeState.Afternoon);
+    const time = buildRegionTimeState(Date.now(), clock.timezone, clock.latitude, clock.longitude);
+    return skyRampFor(time.state);
+  }
+
   private render(deltaSeconds: number): void {
     const inside = this.activeInterior !== null;
     const view = this.camera.update(this.cameraTarget(), deltaSeconds);
@@ -1286,7 +1411,12 @@ export class WorldScene extends Phaser.Scene {
      * step at the end.
      */
     this.cameras.main.setScroll(0, 0);
-    this.parallax.update(scrollX, 0);
+    this.elapsedSeconds += deltaSeconds;
+    this.parallax.update(scrollX, 0, this.elapsedSeconds);
+    // Street furniture that moves: palm crowns swapping sway frames, marquee and lamp
+    // glows stepping down their alpha ladder. Only the resident chunks, and only the
+    // props inside them that actually have the artwork for it.
+    this.street.animate(this.streamer.residentContents, this.elapsedSeconds);
 
     /*
      * What a *moving* entity places itself against, as opposed to the static world.

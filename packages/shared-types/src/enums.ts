@@ -129,6 +129,66 @@ export type LaneLinkKind = (typeof LaneLinkKind)[keyof typeof LaneLinkKind];
 export const LANE_LINK_KINDS = values(LaneLinkKind);
 
 // ---------------------------------------------------------------------------
+// Props
+// ---------------------------------------------------------------------------
+
+/**
+ * What a piece of street furniture is.
+ *
+ * A label for grouping and for how a renderer treats it — a decal lies flat in the
+ * pavement, everything else stands on it — and nothing more. A prop carries a position
+ * and a picture and **no gameplay meaning**: no lane, no zone, no interaction, no
+ * entrance, because nothing that carries meaning may come out of a generator
+ *. Anything needing one of those is a `Road`, a `Zone` or a
+ * `Building`, all of which stay authored.
+ *
+ * Lives here rather than in `region-schema` because two packages need it: the schema
+ * defines the `Prop`, and `game-data`'s generation profiles declare which kinds a
+ * district scatters. `region-schema` depends on `game-data`, so a copy in each would be
+ * two representations of one concept.
+ */
+export const PropKind = {
+  Streetlight: 'streetlight',
+  Sign: 'sign',
+  Bench: 'bench',
+  Bin: 'bin',
+  Hydrant: 'hydrant',
+  Pole: 'pole',
+  Vegetation: 'vegetation',
+  /** Lies flat in the ground plane: a terrazzo star, an oil stain, a manhole cover. */
+  Decal: 'decal',
+  /** Shelters, kiosks, phone boxes — furniture with a footprint rather than a post. */
+  Structure: 'structure',
+  /** Fences, walls, railings: furniture that runs along a line rather than standing at
+   *  a point. Still positional — it is drawn as repeated sections, not as collision. */
+  Barrier: 'barrier',
+} as const;
+export type PropKind = (typeof PropKind)[keyof typeof PropKind];
+export const PROP_KINDS = values(PropKind);
+
+/**
+ * Which line along the street a scatter of props stands on.
+ *
+ * Named lines rather than a lateral offset in metres, because the lines themselves are
+ * derived from the area's own road and path data at generation time. A profile saying
+ * "streetlights on the far kerb" keeps working when the street's cross-section changes;
+ * one saying "streetlights at y = -0.9" does not, and is the sort of number that ends
+ * up two metres out after somebody widens a pavement.
+ */
+export const PropLine = {
+  /** The pavement buildings' doors open onto. */
+  FarWalk: 'far_walk',
+  /** The kerb between that pavement and the carriageway. */
+  FarKerb: 'far_kerb',
+  NearKerb: 'near_kerb',
+  NearWalk: 'near_walk',
+  /** The road surface itself. Decals only — anything standing here would be hit. */
+  Carriageway: 'carriageway',
+} as const;
+export type PropLine = (typeof PropLine)[keyof typeof PropLine];
+export const PROP_LINES = values(PropLine);
+
+// ---------------------------------------------------------------------------
 // Buildings, spawns and zones
 // ---------------------------------------------------------------------------
 

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { CHUNK_WIDTH_M, LANE_SPACING_M } from '@carstasy/game-data';
+import { CHUNK_WIDTH_M, LANE_SPACING_M, getGenerationProfile } from '@carstasy/game-data';
 import {
+  chunkCountOf,
+  clearGenerationCache,
+  generateChunkFill,
   laneAtPosition,
   laneCentreY,
   nearestEntrance,
@@ -131,17 +134,48 @@ describe('the Hollywood corridor is valid data', () => {
     }
   });
 
-  it('declares the six-layer parallax structure with one gameplay layer', () => {
-    expect(definition.parallaxLayers.length).toBe(6);
+  it('declares the eight-layer parallax structure with one gameplay layer', () => {
+    // Six before the environment pass. `clouds` and `skyline_canyon` were added: the
+    // first is the only thing in the renderer that moves without the camera, the second
+    // is a third hillside distance between the sign's ridge and the boulevard's roofs.
+    expect(definition.parallaxLayers.length).toBe(8);
     expect(definition.parallaxLayers.filter((layer) => layer.factor === 1).length).toBe(1);
     expect(definition.parallaxLayers.map((layer) => layer.id)).toEqual([
       'sky',
+      'clouds',
       'skyline_far',
+      'skyline_canyon',
       'buildings_mid',
       'buildings_main',
       'gameplay',
       'foreground',
     ]);
+  });
+
+  it('gives the sky a horizon to brighten to, well above the ground row', () => {
+    /*
+     * The sky gradient's brightest step lands on the crest of the hills, not on the
+     * facade line. Running the ramp all the way down to the street buries five of its
+     * six stops behind the hillside and leaves the visible sky as one flat band — which
+     * is the bug the gradient replaced, reintroduced.
+     */
+    const sky = definition.parallaxLayers.find((layer) => layer.id === 'sky');
+    expect(sky?.gradientHorizonPx).toBeDefined();
+    expect(sky!.gradientHorizonPx!).toBeGreaterThan(0);
+    expect(sky!.gradientHorizonPx!).toBeLessThan(HOLLYWOOD_LAYOUT.facadeScreenY);
+  });
+
+  it('drifts the cloud layer by whole pixels, and drifts nothing else', () => {
+    for (const layer of definition.parallaxLayers) {
+      if (layer.id === 'clouds') {
+        expect(layer.driftPxPerSecond).toBeDefined();
+        expect(Number.isInteger(layer.driftPxPerSecond)).toBe(true);
+        expect(layer.tile).toBe(true);
+      } else {
+        // Drift on a layer of placed objects would walk a building down the street.
+        expect(layer.driftPxPerSecond, layer.id).toBeUndefined();
+      }
+    }
   });
 
   it('gives the sky no artwork, because it is painted from the region state', () => {
@@ -232,32 +266,128 @@ describe('a bad area does not bake', () => {
   });
 });
 
-describe('generation is wired into the bake (P2A-T9/T10)', () => {
-  it('fills Hollywood with generated buildings and props beyond its authored skeleton', () => {
-    const filled = baked.area!.definition;
-    expect(filled.buildings.length).toBeGreaterThan(definition.buildings.length);
-    expect(filled.props.length).toBeGreaterThan(0);
-    // Every authored building is still there, untouched, by id.
-    for (const authored of definition.buildings) {
-      expect(filled.buildings.find((building) => building.id === authored.id)).toEqual(authored);
+describe('generation is per chunk, not baked into the package (P2A-T9/T10)', () => {
+  const profile = getGenerationProfile(definition.area.generation.profile);
+  /** A spread of chunks across the whole 64 km, so every district is represented. */
+  const sampleChunks = (): number[] => {
+    const count = chunkCountOf(definition);
+    const step = Math.max(1, Math.floor(count / 40));
+    const indices: number[] = [];
+    for (let index = 0; index < count; index += step) indices.push(index);
+    return indices;
+  };
+
+  it('ships the authored skeleton only, so the package stays small at any width', () => {
+    /*
+     * The change that made 64 km affordable. Fill used to be merged in here, and at this
+     * width that would be roughly 1,200 generated buildings and 20,000 props — about a
+     * megabyte and a half of committed JSON, rewritten whole on every seed change and
+     * downloaded in full before the player could move.
+     */
+    const packaged = baked.area!.definition;
+    expect(packaged.buildings).toEqual(definition.buildings);
+    expect(packaged.props).toEqual(definition.props);
+    expect(packaged.props).toEqual([]);
+  });
+
+  it('generates the fill the package no longer carries', () => {
+    let buildings = 0;
+    let props = 0;
+    for (const index of sampleChunks()) {
+      const fill = generateChunkFill(definition, profile, index);
+      buildings += fill.buildings.length;
+      props += fill.props.length;
     }
+    expect(buildings).toBeGreaterThan(0);
+    expect(props).toBeGreaterThan(0);
   });
 
   it('never generates a building with gameplay semantics', () => {
-    const generated = baked.area!.definition.buildings.filter(
-      (building) => !definition.buildings.some((authored) => authored.id === building.id),
-    );
-    expect(generated.length).toBeGreaterThan(0);
-    for (const building of generated) expect(building.kind).toBe('decorative');
+    let seen = 0;
+    for (const index of sampleChunks()) {
+      for (const building of generateChunkFill(definition, profile, index).buildings) {
+        seen++;
+        expect(building.kind).toBe('decorative');
+        expect(building.entrance).toBeUndefined();
+        expect(building.service).toBeUndefined();
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+
+  it('manifests every asset the profile can emit, not just the ones the skeleton names', () => {
+    /*
+     * The manifest is what the client preloads from. With fill generated per chunk the
+     * skeleton names a dozen frontages and no furniture at all, so a manifest built by
+     * walking it would preload almost nothing and the street would assemble itself out
+     * of missing textures four hundred chunks in.
+     */
+    const assetIds = new Set(baked.area!.manifest.assetIds);
+    expect(assetIds.has('env_hollywood_streetlight_01')).toBe(true);
+    expect(assetIds.has('env_hollywood_palm_01')).toBe(true);
+    expect(assetIds.has('env_hollywood_terrazzo_star_01')).toBe(true);
+    expect(assetIds.has('road_sidewalk_terrazzo_01')).toBe(true);
+    expect(assetIds.has('road_chipseal_lane_01')).toBe(true);
+    // And the full five-piece kit for a style only the generator can pick.
+    for (const piece of ['ground_01', 'door_01', 'floor_01', 'floor_02', 'roof_01']) {
+      expect(assetIds.has(`building_moderne_${piece}`), piece).toBe(true);
+    }
+  });
+
+  it('keeps the baked package small even at 64 km', () => {
+    // Almost all of what is left is the 512-entry chunk index. If this ever balloons,
+    // something has started merging generated content back in.
+    const bytes = serializeBaked(baked.area).length;
+    expect(bytes).toBeLessThan(400_000);
   });
 
   it('bakes byte-identical output for the same seed, twice', () => {
     // The determinism contract, exercised through the whole bake pipeline rather than
-    // through `generateFill` alone — this is what a change to the bake wiring, not just
+    // through the generator alone — this is what a change to the bake wiring, not just
     // the generator, would break.
     const first = serializeBaked(bakeArea(hollywoodArea(), hollywoodInteriors()).area);
     const second = serializeBaked(bakeArea(hollywoodArea(), hollywoodInteriors()).area);
     expect(first).toBe(second);
+  });
+
+  it('generates a chunk identically from cold as from having driven there', () => {
+    /*
+     * The determinism contract that replaced "the bake was deterministic", and a
+     * stronger one: it holds per chunk rather than per build, which is what lets the
+     * client and the server agree about a street neither of them downloaded.
+     */
+    clearGenerationCache();
+    const cold = generateChunkFill(definition, profile, 300);
+    clearGenerationCache();
+    for (let index = 290; index < 300; index++) generateChunkFill(definition, profile, index);
+    expect(generateChunkFill(definition, profile, 300)).toEqual(cold);
+  });
+
+  it('changes character along the boulevard rather than repeating one district', () => {
+    /*
+     * The reason districts exist. A seed only ever varies *within* a character, so one
+     * profile stretched over 64 km would be the same three blocks re-rolled five hundred
+     * times — the street-level version of a background that loops every seven seconds.
+     */
+    const stylesAt = (chunkIndex: number): Set<string> =>
+      new Set(
+        generateChunkFill(definition, profile, chunkIndex).buildings.map(
+          (building) => building.assetId,
+        ),
+      );
+    const theatre = stylesAt(4);
+    const canyon = stylesAt(360);
+    expect(theatre.size).toBeGreaterThan(0);
+    expect(canyon.size).toBeGreaterThan(0);
+    expect([...theatre].sort()).not.toEqual([...canyon].sort());
+
+    // And the surface material underfoot changes with it.
+    expect(generateChunkFill(definition, profile, 4).surfaces.pavingAssetId).toBe(
+      'road_sidewalk_terrazzo_01',
+    );
+    expect(generateChunkFill(definition, profile, 360).surfaces.pavingAssetId).toBe(
+      'road_sidewalk_dirt_01',
+    );
   });
 
   it('changing the seed changes only the generated fill, never the authored skeleton', () => {
@@ -270,19 +400,31 @@ describe('generation is wired into the bake (P2A-T9/T10)', () => {
     const rebaked = bakeArea(reseeded, interiors);
     expect(rebaked.ok).toBe(true);
 
-    const originalGenerated = baked.area!.definition.buildings.filter(
-      (building) => !definition.buildings.some((authored) => authored.id === building.id),
-    );
-    const reseededGenerated = rebaked.area!.definition.buildings.filter(
-      (building) => !definition.buildings.some((authored) => authored.id === building.id),
-    );
-    expect(reseededGenerated).not.toEqual(originalGenerated);
+    clearGenerationCache();
+    const original = generateChunkFill(definition, profile, 6).buildings;
+    const changed = generateChunkFill(reseeded, profile, 6).buildings;
+    expect(changed).not.toEqual(original);
 
     // The skeleton — roads, authored buildings, spawns, zones — is exactly the same.
     expect(rebaked.area!.definition.roads).toEqual(baked.area!.definition.roads);
-    for (const authored of definition.buildings) {
-      expect(rebaked.area!.definition.buildings.find((b) => b.id === authored.id)).toEqual(authored);
-    }
+    expect(rebaked.area!.definition.buildings).toEqual(definition.buildings);
+  });
+
+  it('fails the bake loudly on a profile that cannot generate', () => {
+    /*
+     * The failure the bake still has to catch now that it no longer ships the fill: a
+     * broken profile used to blow up here and would otherwise blow up in a player's
+     * browser four hundred chunks into a boulevard instead.
+     */
+    const bogus = broken((area) => {
+      (area.area as { generation: { profile: string } }).generation = {
+        ...area.area.generation,
+        profile: 'no_such_profile',
+      };
+    });
+    const result = bakeArea(bogus, interiors);
+    expect(result.ok).toBe(false);
+    expect(result.issues.map((issue) => issue.code)).toContain('generation.unknown_profile');
   });
 });
 

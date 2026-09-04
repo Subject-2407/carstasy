@@ -1,0 +1,234 @@
+#!/usr/bin/env tsx
+/**
+ * Compose one 640x360 frame of an area's background and write it as a PNG.
+ *
+ * A reviewing instrument, not part of the build. The distance layers are the hardest
+ * thing in the asset pipeline to judge from the individual panels — a tier reads
+ * completely differently once the tier in front of it is occluding its foot and the sky
+ * gradient is behind it — and the only other way to see the composite is to boot the
+ * client, which cannot be done in CI or in a terminal.
+ *
+ * It deliberately reuses the *same* inputs the client uses: the forged panels off the
+ * generators next door, and `skyGradientTile` from `@carstasy/game-data`, which is
+ * literally the function `apps/client/src/rendering/sky-gradient.ts` turns into a
+ * texture. A preview drawn from its own copy of any of that would be a preview of
+ * something else.
+ *
+ *     pnpm --filter @carstasy/asset-forge exec tsx src/preview-frame.ts out.png [cameraM]
+ */
+
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { decodePng } from '@carstasy/asset-validator';
+import {
+  NATIVE_HEIGHT,
+  NATIVE_WIDTH,
+  PIXELS_PER_METER,
+  SKY_DITHER_PX,
+  findPaletteColourByHex,
+  getPaletteColour,
+  rgbToHex,
+  skyGradientTile,
+} from '@carstasy/game-data';
+import { PixelCanvas } from './canvas.js';
+import { encodePng } from './png.js';
+import { forgeHollywoodParallax } from './environment/hollywood-parallax.js';
+import { forgeHollywoodProps } from './environment/hollywood-props.js';
+
+/**
+ * The facade row Hollywood's own panels are bottomed out on.
+ *
+ * Mirrors `FACADE_SCREEN_Y` in the area source. Duplicated here rather than imported
+ * because `tools/region-builder` is not a dependency of the forge and must not become
+ * one — a preview script is not worth a new edge in the dependency graph.
+ */
+const here = dirname(fileURLToPath(import.meta.url));
+
+const FACADE_SCREEN_Y = 178;
+
+/**
+ * The row the sky gradient's brightest step lands on — the area's visual horizon, which
+ * is the hills' crest line and not the ground. Mirrors the `gradientHorizonPx` the area
+ * declares on its sky layer.
+ */
+const SKY_HORIZON_Y = 60;
+
+interface PreviewLayer {
+  panel: string;
+  factor: number;
+  yOffsetPx: number;
+  driftPx?: number;
+}
+
+/** Hollywood's background layers, in draw order, matching its area definition. */
+const LAYERS: readonly PreviewLayer[] = [
+  { panel: 'hollywood/cloud_01.png', factor: 0.04, yOffsetPx: 4, driftPx: -40 },
+  { panel: 'hollywood/skyline_far_01.png', factor: 0.1, yOffsetPx: FACADE_SCREEN_Y - 128 },
+  { panel: 'hollywood/skyline_canyon_01.png', factor: 0.18, yOffsetPx: FACADE_SCREEN_Y - 96 },
+  { panel: 'hollywood/skyline_mid_01.png', factor: 0.3, yOffsetPx: FACADE_SCREEN_Y - 88 },
+];
+
+/** Paint the runtime sky gradient across the frame. */
+function drawSky(frame: PixelCanvas, ramp: string): void {
+  const tile = skyGradientTile({ ramp, heightPx: NATIVE_HEIGHT, horizonPx: SKY_HORIZON_Y });
+  for (let y = 0; y < NATIVE_HEIGHT; y++) {
+    const row = tile[y] as readonly string[];
+    for (let x = 0; x < NATIVE_WIDTH; x++) {
+      frame.plot(x, y, row[x % SKY_DITHER_PX] as string);
+    }
+  }
+}
+
+/** Blit a tiled panel at its parallax offset, skipping its transparent pixels. */
+function drawPanel(frame: PixelCanvas, panel: PixelCanvas, layer: PreviewLayer, cameraPx: number): void {
+  const offset = Math.round(-cameraPx * layer.factor) + (layer.driftPx ?? 0);
+  for (let y = 0; y < panel.height; y++) {
+    const row = layer.yOffsetPx + y;
+    if (row < 0 || row >= NATIVE_HEIGHT) continue;
+    for (let x = 0; x < NATIVE_WIDTH; x++) {
+      const source = (((x - offset) % panel.width) + panel.width) % panel.width;
+      const pixel = panel.get(source, y);
+      if (pixel === null) continue;
+      const colour = findPaletteColourByHex(rgbToHex(pixel));
+      if (colour !== undefined) frame.set(x, row, colour);
+    }
+  }
+}
+
+/** Stamp a prop sprite with its origin at the ground contact centre. */
+function drawProp(frame: PixelCanvas, sprite: PixelCanvas, x: number, groundRow: number): void {
+  const left = x - Math.floor(sprite.width / 2);
+  const top = groundRow - sprite.height;
+  for (let sy = 0; sy < sprite.height; sy++) {
+    for (let sx = 0; sx < sprite.width; sx++) {
+      const pixel = sprite.get(sx, sy);
+      if (pixel === null) continue;
+      const colour = findPaletteColourByHex(rgbToHex(pixel));
+      if (colour !== undefined) frame.set(left + sx, top + sy, colour);
+    }
+  }
+}
+
+/**
+ * Load a PNG off disk into a canvas.
+ *
+ * Only used by `--before`, to compose the *previous* version of this background out of
+ * the panels as they were committed. Reconstructing it from memory or from a
+ * description would make the comparison worthless, which is the whole reason a before
+ * mode exists at all.
+ */
+async function loadPanel(path: string): Promise<PixelCanvas> {
+  const decoded = decodePng(new Uint8Array(await readFile(path)));
+  const canvas = new PixelCanvas(decoded.width, decoded.height);
+  for (let y = 0; y < decoded.height; y++) {
+    for (let x = 0; x < decoded.width; x++) {
+      const offset = (y * decoded.width + x) * 4;
+      if ((decoded.pixels[offset + 3] as number) === 0) continue;
+      const colour = findPaletteColourByHex(
+        rgbToHex({
+          r: decoded.pixels[offset] as number,
+          g: decoded.pixels[offset + 1] as number,
+          b: decoded.pixels[offset + 2] as number,
+        }),
+      );
+      if (colour !== undefined) canvas.set(x, y, colour);
+    }
+  }
+  return canvas;
+}
+
+/** The layer stack as it was before the environment pass: two panels, no clouds. */
+const BEFORE_LAYERS: readonly PreviewLayer[] = [
+  { panel: 'skyline_far_01.png', factor: 0.1, yOffsetPx: FACADE_SCREEN_Y - 160 },
+  { panel: 'skyline_mid_01.png', factor: 0.3, yOffsetPx: FACADE_SCREEN_Y - 96 },
+];
+
+async function main(): Promise<number> {
+  const out = resolve(process.argv[2] ?? 'preview.png');
+  const cameraM = Number(process.argv[3] ?? 40);
+  const ramp = process.argv[4] ?? 'sky_warm';
+  /*
+   * `--before <dir>` composes the previous background instead: the flat single-colour
+   * sky (`sky_day_02`, which is what `world-scene.ts` painted the whole camera with)
+   * and the two panels as they were, read from `<dir>`.
+   */
+  const beforeDir = process.argv[5] === '--before' ? process.argv[6] : undefined;
+  const cameraPx = cameraM * PIXELS_PER_METER;
+
+  const panels = forgeHollywoodParallax();
+  const props = forgeHollywoodProps();
+
+  const frame = new PixelCanvas(NATIVE_WIDTH, NATIVE_HEIGHT);
+
+  if (beforeDir === undefined) {
+    drawSky(frame, ramp);
+    for (const layer of LAYERS) {
+      const panel = panels.get(layer.panel);
+      if (panel === undefined) throw new Error(`preview: no panel "${layer.panel}"`);
+      drawPanel(frame, panel, layer, cameraPx);
+    }
+  } else {
+    frame.fillRect(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT, 'sky_day_02');
+    for (const layer of BEFORE_LAYERS) {
+      drawPanel(frame, await loadPanel(resolve(beforeDir, layer.panel)), layer, cameraPx);
+    }
+  }
+
+  /*
+   * A stand-in street so the background is judged against something at world scale
+   * rather than against nothing. Not the real `StreetView` — that needs Phaser — just
+   * a pavement band, a carriageway and a row of the area's own furniture, at the rows
+   * the client would put them on.
+   */
+  const groundRow = FACADE_SCREEN_Y + 4;
+  frame.fillRect(0, FACADE_SCREEN_Y, NATIVE_WIDTH, 6, 'sand_02');
+  frame.hLine(0, FACADE_SCREEN_Y, NATIVE_WIDTH, 'sand_03');
+  frame.fillRect(0, groundRow + 2, NATIVE_WIDTH, 4, 'concrete_02');
+  frame.fillRect(0, groundRow + 6, NATIVE_WIDTH, NATIVE_HEIGHT - groundRow - 6, 'asphalt_02');
+  for (let x = 0; x < NATIVE_WIDTH; x += 32) {
+    frame.fillRect(x, groundRow + 40, 16, 2, 'white_01');
+  }
+
+  /*
+   * The furniture. `--before` stands the *generic* streetlight here instead — the plain
+   * cobra-head from the road set, which is what lined this street before Hollywood had
+   * its own — and nothing else, because nothing else existed.
+   */
+  const furniture: readonly [string, number][] =
+    beforeDir === undefined
+      ? [
+          ['hollywood/streetlight_01.png', 90],
+          ['hollywood/palm_01.png', 250],
+          ['hollywood/marquee_sign_01.png', 420],
+          ['hollywood/bus_shelter_01.png', 560],
+        ]
+      : [];
+  for (const [key, x] of furniture) {
+    const sprite = props.get(key);
+    if (sprite !== undefined) drawProp(frame, sprite, x, groundRow + 4);
+  }
+
+  if (beforeDir !== undefined) {
+    for (const [name, x] of [
+      ['light/street_01.png', 90],
+      ['losangeles/palm_01.png', 250],
+      ['losangeles/pole_01.png', 420],
+      ['light/street_01.png', 560],
+    ] as const) {
+      const root = name.startsWith('light/') ? 'roads' : 'environment';
+      const sprite = await loadPanel(
+        resolve(here, '..', '..', '..', 'assets', root, name),
+      ).catch(() => null);
+      if (sprite !== null) drawProp(frame, sprite, x, groundRow + 4);
+    }
+  }
+  void getPaletteColour;
+
+  await mkdir(dirname(out), { recursive: true });
+  await writeFile(out, encodePng(frame.width, frame.height, frame.toRgba()));
+  process.stdout.write(`preview: wrote ${out} (camera ${cameraM} m, ramp ${ramp})\n`);
+  return 0;
+}
+
+process.exitCode = await main();
