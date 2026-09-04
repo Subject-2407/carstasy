@@ -347,6 +347,8 @@ export function hollywoodArea(): AreaDefinition {
         depth: 2,
         factor: 0.1,
         assetId: 'env_hollywood_skyline_far_01',
+        // The sign, floodlit, and the warning lamp on the mast above it.
+        emissiveAssetId: 'env_hollywood_skyline_far_glow_01',
         tile: true,
         yOffsetPx: FACADE_SCREEN_Y - 128,
       },
@@ -355,6 +357,8 @@ export function hollywoodArea(): AreaDefinition {
         depth: 3,
         factor: 0.18,
         assetId: 'env_hollywood_skyline_canyon_01',
+        // Windows in the hillside houses, scattered up a dark canyon.
+        emissiveAssetId: 'env_hollywood_skyline_canyon_glow_01',
         tile: true,
         yOffsetPx: FACADE_SCREEN_Y - 96,
       },
@@ -363,6 +367,8 @@ export function hollywoodArea(): AreaDefinition {
         depth: 4,
         factor: 0.3,
         assetId: 'env_hollywood_skyline_mid_01',
+        // Lit windows along the boulevard, and the lamps on its rooftop signage.
+        emissiveAssetId: 'env_hollywood_skyline_mid_glow_01',
         tile: true,
         yOffsetPx: FACADE_SCREEN_Y - 88,
       },

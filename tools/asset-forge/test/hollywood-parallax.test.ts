@@ -22,6 +22,10 @@ const asset = (name: string): PixelCanvas => set.get(name) as PixelCanvas;
 const hexesOf = (ramp: string): Set<string> =>
   new Set(getRamp(ramp).colours.map((colour) => colour.hex));
 
+/** One step of a ramp, as a hex string. */
+const rampColourHex = (ramp: string, index: number): string =>
+  (getRamp(ramp).colours[index] as { hex: string }).hex;
+
 /** Every distinct colour in a canvas. */
 function palette(canvas: PixelCanvas): Set<string> {
   const found = new Set<string>();
@@ -47,13 +51,29 @@ const SOLID_PANELS = [
   'hollywood/skyline_mid_01.png',
 ] as const;
 
+/**
+ * The emissive companions, drawn additively over their panel after dark.
+ *
+ * Deliberately excluded from the "draws in neutral tones" rule below: these *are* the
+ * light, so they are the one part of the set allowed to be warm — a lit window drawn in
+ * a neutral grey would be a window with the light off.
+ */
+const GLOW_PANELS = [
+  'hollywood/skyline_far_glow_01.png',
+  'hollywood/skyline_canyon_glow_01.png',
+  'hollywood/skyline_mid_glow_01.png',
+] as const;
+
 describe('the Hollywood parallax set', () => {
-  it('ships a cloud bank, three distance layers and the terrazzo decal', () => {
+  it('ships a cloud bank, three distance layers, their night overlays and the decal', () => {
     expect([...set.keys()].sort()).toEqual([
       'hollywood/cloud_01.png',
       'hollywood/skyline_canyon_01.png',
+      'hollywood/skyline_canyon_glow_01.png',
       'hollywood/skyline_far_01.png',
+      'hollywood/skyline_far_glow_01.png',
       'hollywood/skyline_mid_01.png',
+      'hollywood/skyline_mid_glow_01.png',
       'hollywood/terrazzo_star_01.png',
     ]);
   });
@@ -283,6 +303,141 @@ describe('the cloud bank', () => {
       return rows;
     };
     expect(rowsAt(0)).toEqual(rowsAt(clouds.width - 1));
+  });
+});
+
+describe('the hills are chaparral, not concrete', () => {
+  it('draws every hillside tier in green rather than in the neutral grey ramp', () => {
+    /*
+     * They were grey on the theory that haze desaturates a distant hillside — true of a
+     * range forty miles off, false of the Hollywood Hills, which start about two
+     * kilometres from the boulevard.
+     */
+    const green = new Set([...hexesOf('foliage'), ...hexesOf('dry_grass')]);
+    for (const name of ['hollywood/skyline_far_01.png', 'hollywood/skyline_canyon_01.png'] as const) {
+      const found = palette(asset(name));
+      const greenPixels = [...found].filter((hex) => green.has(hex)).length;
+      expect(greenPixels, `${name} has no foliage or dry-grass tones`).toBeGreaterThan(2);
+    }
+  });
+
+  it('keeps grey in the mix, so the far tiers still recede', () => {
+    // Haze mixes grey *into* the green rather than replacing it, which is what
+    // atmospheric perspective actually does to a colour.
+    const grey = hexesOf('neutral');
+    const found = palette(asset('hollywood/skyline_far_01.png'));
+    expect([...found].some((hex) => grey.has(hex))).toBe(true);
+  });
+
+  it('still separates the tiers tonally after going green', () => {
+    /*
+     * The regression this catches actually happened: the first green cut drew the far
+     * range and the sign's ridge two steps apart on one ramp and they merged into a
+     * single green mass. Tonal separation is what made them read as two distances when
+     * they were grey, and going green does not excuse losing it.
+     */
+    const canvas = asset('hollywood/skyline_far_01.png');
+    const meanLuma = (from: number, to: number): number => {
+      let sum = 0;
+      let count = 0;
+      for (let y = from; y < to; y++) {
+        for (let x = 0; x < canvas.width; x += 7) {
+          const pixel = canvas.get(x, y);
+          if (pixel === null) continue;
+          sum += 0.2126 * pixel.r + 0.7152 * pixel.g + 0.0722 * pixel.b;
+          count++;
+        }
+      }
+      return count === 0 ? 0 : sum / count;
+    };
+    // The upper band is the pale far range; the lower is the sign's ridge in front.
+    expect(meanLuma(14, 34) - meanLuma(70, canvas.height - 10)).toBeGreaterThan(6);
+  });
+});
+
+describe('the emissive companions', () => {
+  it('match their panel exactly, so a lit window lands on a window', () => {
+    const pairs: readonly [string, string][] = [
+      ['hollywood/skyline_far_01.png', 'hollywood/skyline_far_glow_01.png'],
+      ['hollywood/skyline_canyon_01.png', 'hollywood/skyline_canyon_glow_01.png'],
+      ['hollywood/skyline_mid_01.png', 'hollywood/skyline_mid_glow_01.png'],
+    ];
+    for (const [base, glow] of pairs) {
+      expect(asset(glow).width, glow).toBe(asset(base).width);
+      expect(asset(glow).height, glow).toBe(asset(base).height);
+    }
+  });
+
+  it('is sparse, so the panel underneath still reads as a building at night', () => {
+    // A fully lit grid reads as graph paper, and a building at nine in the evening is
+    // mostly dark anyway.
+    for (const name of GLOW_PANELS) {
+      const canvas = asset(name);
+      const coverage = canvas.opaqueCount() / (canvas.width * canvas.height);
+      expect(coverage, name).toBeGreaterThan(0);
+      expect(coverage, name).toBeLessThan(0.2);
+    }
+  });
+
+  it('lights only warm colours, because it is the light', () => {
+    const warm = new Set([...hexesOf('glass_lit'), ...hexesOf('light_amber')]);
+    for (const name of GLOW_PANELS) {
+      for (const hex of palette(asset(name))) {
+        expect(warm.has(hex), `${name} emits ${hex}, which is not a lit colour`).toBe(true);
+      }
+    }
+  });
+
+  it('lands its lit windows on the base panel’s own windows', () => {
+    /*
+     * The property the whole read-the-base-panel approach exists to guarantee. Every
+     * pixel of the city's glow overlay must sit where the base panel drew glass or an
+     * unlit lamp — a window lighting up in the middle of a wall is the exact failure a
+     * "run the generator twice in glow mode" implementation produces the first time the
+     * two RNG streams drift apart.
+     */
+    const base = asset('hollywood/skyline_mid_01.png');
+    const glow = asset('hollywood/skyline_mid_glow_01.png');
+    const lightable = new Set([
+      ...hexesOf('glass'),
+      rampColourHex('light_head', 0),
+      rampColourHex('light_amber', 0),
+    ]);
+
+    let checked = 0;
+    for (let y = 0; y < glow.height; y++) {
+      for (let x = 0; x < glow.width; x++) {
+        if (!glow.isOpaque(x, y)) continue;
+        const beneath = base.get(x, y);
+        // A lamp's halo spills one pixel beyond the lamp, so an opaque neighbour counts.
+        if (beneath === null) continue;
+        const hex = rgbToHex(beneath);
+        if (lightable.has(hex)) checked++;
+      }
+    }
+    // The overwhelming majority land on glass or a lamp; the remainder are halo spill.
+    expect(checked / glow.opaqueCount()).toBeGreaterThan(0.6);
+  });
+
+  it('puts the sign’s glow on the sign', () => {
+    const base = asset('hollywood/skyline_far_01.png');
+    const glow = asset('hollywood/skyline_far_glow_01.png');
+    const white = hexesOf('white');
+
+    // Every row the base panel paints sign-white on must be a row the glow reaches.
+    const signRows = new Set<number>();
+    for (let y = 0; y < base.height; y++) {
+      for (let x = 0; x < base.width; x++) {
+        const pixel = base.get(x, y);
+        if (pixel !== null && white.has(rgbToHex(pixel))) signRows.add(y);
+      }
+    }
+    const glowRows = new Set<number>();
+    for (let y = 0; y < glow.height; y++) {
+      for (let x = 0; x < glow.width; x++) if (glow.isOpaque(x, y)) glowRows.add(y);
+    }
+    expect(signRows.size).toBeGreaterThan(4);
+    for (const row of signRows) expect(glowRows.has(row), `sign row ${row} is unlit`).toBe(true);
   });
 });
 

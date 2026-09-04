@@ -66,19 +66,16 @@ export class BootScene extends Phaser.Scene {
       .then(({ region, baked }) => {
         status.destroy();
         /*
-         * The region goes through too, not just the area. It was fetched and discarded
-         * here before; the world scene needs its timezone and latitude to know what
-         * time it is *in Los Angeles*, which is what decides the sky (the design specification
-         * — never the player's own clock or location).
+         * The whole region goes through, not just the area. It was fetched and discarded
+         * here before; the world scene needs its timezone and latitude to know what time
+         * it is *in Los Angeles* (the design specification — never the player's own clock or
+         * location) and its `lightingProfile` to know how dark that is and whether the
+         * streetlights are on.
          */
         this.scene.start(WORLD_SCENE_KEY, {
           regionId: DEFAULT_REGION_ID,
           baked,
-          region: {
-            timezone: region.region.timezone,
-            latitude: region.region.latitude,
-            longitude: region.region.longitude,
-          },
+          region: region.region,
         });
       })
       .catch((cause: unknown) => {

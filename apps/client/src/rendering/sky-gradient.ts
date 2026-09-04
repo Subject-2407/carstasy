@@ -9,14 +9,12 @@
  * The texture is `SKY_DITHER_PX` wide and a full viewport tall, repeated horizontally
  * by a tile sprite. The gradient is purely vertical and its dither pattern repeats
  * every four columns, so a four-pixel-wide texture holds every distinct pixel the sky
- * contains; a 640-wide one would be the same four columns written out a hundred and
- * sixty times.
+ * contains; a 640-wide one would be the same four written out a hundred and sixty times.
  *
  * **This is generated at runtime, not forged to a file, and that is the invariant
  * rather than an optimisation.** A sky depends on the region's local time, so a baked
  * sky would be a dawn copy, a noon copy and a dusk copy of the same asset — precisely
- * what the architecture invariant exists to forbid. Picking the ramp from the region clock
- * is all the day/night variation there is until P4-T4 takes the whole thing over.
+ * what the architecture invariant exists to forbid.
  */
 
 import Phaser from 'phaser';
@@ -25,39 +23,17 @@ import {
   SKY_DITHER_PX,
   getPaletteColour,
   skyGradientTile,
+  skyStopsFor,
 } from '@carstasy/game-data';
-import { TimeState } from '@carstasy/shared-types';
+import type { TimeState } from '@carstasy/shared-types';
 
 /** Texture key the sky tile sprite is built from. */
 export const SKY_TEXTURE_KEY = 'sky_gradient_runtime';
 
-/**
- * Which palette ramp the sky draws from, for a region time state.
- *
- * Three ramps for eight states, which is the honest amount of variation available
- * before P4-T4's lighting exists: the warm ramp is the reference photograph's own
- * sunset and serves both ends of the day, the day ramp serves the middle of it, and
- * `ink` — the palette's darkest shade ramp — serves the dark states. None of these is
- * a *new* palette entry or a second asset; it is the same generator reading a
- * different ramp (invariant 7).
- */
-export function skyRampFor(state: TimeState): string {
-  switch (state) {
-    case TimeState.Dawn:
-    case TimeState.Sunset:
-      return 'sky_warm';
-    case TimeState.Morning:
-    case TimeState.Noon:
-    case TimeState.Afternoon:
-      return 'sky_day';
-    default:
-      return 'ink';
-  }
-}
-
 export interface SkyTextureOptions {
-  ramp: string;
-  /** Row the ramp's brightest step lands on — the area's own facade/ridge line. */
+  /** The region's local time state, which picks the sky profile. */
+  state: TimeState;
+  /** Row the brightest stop lands on — the area's own ridge line, not its ground row. */
   horizonPx: number;
   heightPx?: number;
 }
@@ -65,14 +41,16 @@ export interface SkyTextureOptions {
 /**
  * Create (or replace) the sky texture and return its key.
  *
- * Replaces rather than reuses, because the ramp and the horizon both change between
- * areas: an area whose street sits lower needs its bright rim lower to match, and a
- * stale texture would leave a band of yesterday's sky above the skyline.
+ * Replaces rather than reuses, because both inputs change: the profile changes with the
+ * hour and the horizon changes between areas, and a stale texture would leave a band of
+ * the wrong sky above the skyline. Rebuilding is a few thousand `ImageData` writes on a
+ * 4 x 360 buffer, which is cheap enough to do on a time change and far simpler than
+ * caching one texture per state.
  */
 export function buildSkyTexture(scene: Phaser.Scene, options: SkyTextureOptions): string {
   const heightPx = options.heightPx ?? NATIVE_HEIGHT;
   const tile = skyGradientTile({
-    ramp: options.ramp,
+    stops: skyStopsFor(options.state),
     heightPx,
     horizonPx: options.horizonPx,
   });

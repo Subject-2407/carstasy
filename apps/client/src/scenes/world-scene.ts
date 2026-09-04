@@ -36,7 +36,8 @@ import {
   LANE_SPACING_M,
   NATIVE_WIDTH,
   VEHICLE_SEDAN_001,
-  buildRegionTimeState,
+  ambientTintFor,
+  cloudTintFor,
   getGenerationProfile,
   getPaletteColour,
 } from '@carstasy/game-data';
@@ -85,8 +86,16 @@ import type {
   PedestrianPath,
   Road,
 } from '@carstasy/region-schema';
-import { Facing, NEUTRAL_INPUT_FRAME, PlayerState, SeatRole, TimeState } from '@carstasy/shared-types';
-import type { AreaLink, InputFrame, RegionId, VehicleId } from '@carstasy/shared-types';
+import { Facing, NEUTRAL_INPUT_FRAME, PlayerState, SeatRole } from '@carstasy/shared-types';
+import type {
+  AreaLink,
+  InputFrame,
+  LightingProfileEntry,
+  Region,
+  RegionId,
+  TimeState,
+  VehicleId,
+} from '@carstasy/shared-types';
 import { createFixedStep } from '@carstasy/utilities';
 
 import { FollowCamera } from '../game/camera.js';
@@ -97,7 +106,9 @@ import { InteriorLoader } from '../game/interior-loader.js';
 import { ObjectPool } from '../game/object-pool.js';
 import { ParallaxRenderer } from '../game/parallax.js';
 import { InputManager } from '../input/input-manager.js';
-import { SKY_TEXTURE_KEY, buildSkyTexture, skyRampFor } from '../rendering/sky-gradient.js';
+import { TimeOfDay, isRealTimeDigit, timeStateForDigit } from '../game/time-of-day.js';
+import type { RegionClock } from '../game/time-of-day.js';
+import { SKY_TEXTURE_KEY, buildSkyTexture } from '../rendering/sky-gradient.js';
 import {
   InteractionPrompt,
   boardingPrompt,
@@ -127,6 +138,12 @@ import {
 import type { CameraSnapshot, InterpolatablePose } from '../world/world-geometry.js';
 
 export const WORLD_SCENE_KEY = 'world';
+
+/** A palette colour as a packed `0xrrggbb` tint. */
+function paletteTint(colourId: string): number {
+  const colour = getPaletteColour(colourId);
+  return (colour.r << 16) | (colour.g << 8) | colour.b;
+}
 
 /** Layers whose contents are positioned in world coordinates. */
 const WORLD_SPACE_LAYERS = new Set(['buildings_main', 'gameplay', 'foreground']);
@@ -192,19 +209,15 @@ export interface WorldSceneData {
   /**
    * The region this area belongs to, when the boot scene has it in hand.
    *
-   * Only its clock is used, and only to pick which of `palette.json`'s sky ramps the
-   * gradient is drawn from — the region's own timezone and latitude, never the
-   * player's. Optional because an area is still
-   * fully playable without it; the sky then falls back to the daytime ramp.
+   * Its *clock* picks the sky profile and its *lighting profile* decides how dark the
+   * world is and whether the streetlights are on — the region's own timezone, latitude
+   * and lighting, never the player's machine's.
+   * One region resolves both for every area inside it.
+   *
+   * Optional because an area is still fully playable without its region loaded; the sky
+   * then falls back to an afternoon and the lights stay off.
    */
-  region?: RegionClock;
-}
-
-/** The part of a `Region` the sky needs. Structural, so a `BakedRegion` satisfies it. */
-export interface RegionClock {
-  timezone: string;
-  latitude: number;
-  longitude: number;
+  region?: Region;
 }
 
 export class WorldScene extends Phaser.Scene {
@@ -212,9 +225,21 @@ export class WorldScene extends Phaser.Scene {
   private baked!: BakedArea;
   private definition!: AreaDefinition;
   private arrival: AreaArrival | null = null;
-  private regionClock: RegionClock | null = null;
+  private region: Region | null = null;
   /** The area's own visual horizon: the row the sky's brightest step lands on. */
   private skyHorizonPx = Math.round(NATIVE_HEIGHT * 0.25);
+  /**
+   * The region clock, plus the developer override the digit keys set.
+   *
+   * Built once in the constructor rather than in `create()` for the same reason
+   * `InputManager` is: `create()` re-runs on every area crossing, and a forced time
+   * state has to survive one — being dropped back to real time halfway through tuning
+   * a night scene because you drove into Sunset Strip would be its own small bug.
+   */
+  private readonly timeOfDay = new TimeOfDay(null);
+  /** What the world is currently drawn at, so a change can be detected and applied. */
+  private drawnTimeState: TimeState | null = null;
+  private detachTimeKeys: (() => void) | null = null;
   /**
    * Screen row this area's ground plane sits on, fitted to the area's own depth so its
    * nearest surface meets the top of the fixed HUD (`groundScreenYFor`).
@@ -279,7 +304,11 @@ export class WorldScene extends Phaser.Scene {
     this.baked = data.baked;
     this.definition = data.baked.definition;
     this.arrival = data.arrival ?? null;
-    this.regionClock = data.region ?? null;
+    this.region = data.region ?? null;
+    this.timeOfDay.setRegion(this.region as RegionClock | null);
+    // Force a re-apply: `create()` is about to build a sky, and after an area crossing
+    // the horizon row may have moved even if the hour has not.
+    this.drawnTimeState = null;
     this.groundY = groundScreenYFor(nearestSurfaceY(this.definition));
     this.pendingAreaTransition = false;
   }
@@ -352,7 +381,7 @@ export class WorldScene extends Phaser.Scene {
      */
     const sky = this.definition.parallaxLayers.find((layer) => layer.factor === 0);
     this.skyHorizonPx = sky?.gradientHorizonPx ?? Math.round(NATIVE_HEIGHT * 0.25);
-    buildSkyTexture(this, { ramp: this.skyRamp(), horizonPx: this.skyHorizonPx });
+    buildSkyTexture(this, { state: this.timeOfDay.resolve(Date.now()), horizonPx: this.skyHorizonPx });
     // Behind the gradient, for the rows the tile does not cover on an odd viewport.
     this.cameras.main.setBackgroundColor(getPaletteColour('ink_01').hex);
 
@@ -489,11 +518,17 @@ export class WorldScene extends Phaser.Scene {
     this.spawnPlayer();
 
     this.camera.snapTo(this.cameraTarget());
+    this.detachTimeKeys = this.attachTimeKeys();
+    // Paint the world at whatever hour it is before the first frame, or the opening
+    // frame of a night session is a lit sky over a daylit street.
+    this.applyTimeState(true);
     this.disposeDebug = this.registerDebug();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.detachInput?.();
       this.detachInput = null;
+      this.detachTimeKeys?.();
+      this.detachTimeKeys = null;
       this.disposeDebug?.();
       this.disposeDebug = null;
       this.streamer.clear();
@@ -1197,9 +1232,9 @@ export class WorldScene extends Phaser.Scene {
       regionId: this.regionId,
       baked,
       arrival,
-      // Carried across the crossing: one region owns the clock every area inside it
-      // runs on, so arriving in Sunset Strip must not reset the sky to a default.
-      ...(this.regionClock === null ? {} : { region: this.regionClock }),
+      // Carried across the crossing: one region owns the clock and the lighting every
+      // area inside it runs on, so arriving in Sunset Strip must not reset the sky.
+      ...(this.region === null ? {} : { region: this.region }),
     };
     this.scene.restart(data);
   }
@@ -1384,19 +1419,95 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /**
-   * Which sky ramp this area draws under, from the *region's* own local time.
+   * Bind the digit keys that force a time of day.
    *
-   * Region state is region-specific: the timezone, latitude and
-   * longitude are the region's, never the player's machine's locale or location. The
-   * wall clock is read once here, at area entry, which is the honest amount of
-   * day/night handling available before P4-T1 puts a real region clock in `RegionState`
-   * and P4-T4 takes lighting over entirely.
+   * Attached directly to Phaser's keyboard rather than going through `InputManager`,
+   * because these are not player actions: they are not rebindable, they are not part of
+   * the input frame the simulation consumes, and putting them in the binding table
+   * would offer them for remapping onto a pedal. `bindings.ts` uses letters, arrows and
+   * modifiers, so the digits collide with nothing.
    */
-  private skyRamp(): string {
-    const clock = this.regionClock;
-    if (clock === null) return skyRampFor(TimeState.Afternoon);
-    const time = buildRegionTimeState(Date.now(), clock.timezone, clock.latitude, clock.longitude);
-    return skyRampFor(time.state);
+  private attachTimeKeys(): () => void {
+    const keyboard = this.input.keyboard;
+    if (keyboard === null || keyboard === undefined) return () => undefined;
+
+    const onKeyDown = (event: KeyboardEvent): void => {
+      // `event.key` rather than `code`, so the digit row and the numeric keypad both
+      // work and a non-QWERTY layout still produces the digit it is printed with.
+      const digit = Number(event.key);
+      if (!Number.isInteger(digit)) return;
+
+      if (isRealTimeDigit(digit)) {
+        this.timeOfDay.set(null);
+        this.applyTimeState();
+        return;
+      }
+      const state = timeStateForDigit(digit);
+      if (state === null) return;
+      this.timeOfDay.set(state);
+      this.applyTimeState();
+    };
+
+    keyboard.on('keydown', onKeyDown);
+    return () => keyboard.off('keydown', onKeyDown);
+  }
+
+  /** The region's lighting for a time state, or a neutral daylight stand-in. */
+  private lightingFor(state: TimeState): LightingProfileEntry {
+    const profile = this.region?.lightingProfile[state];
+    if (profile !== undefined) return profile;
+    /*
+     * No region in hand. Full daylight with the lamps off, so an area loaded on its own
+     * looks like an ordinary afternoon rather than an unlit void — missing region data
+     * should cost the sky its accuracy and nothing else.
+     */
+    return {
+      ambientColour: '#ffffff',
+      ambientIntensity: 1,
+      worldLightColour: '#ffffff',
+      worldLightIntensity: 1,
+      artificialLightsOn: false,
+    };
+  }
+
+  /**
+   * Redraw the world for the current time state, if it has changed.
+   *
+   * Everything time-dependent is applied from one place and on change only: the sky
+   * texture is rebuilt, the cloud bank retinted, each background panel's emissive
+   * companion shown or hidden, and the street re-lit. Doing it per frame would rebuild
+   * a canvas texture sixty times a second to the same pixels; doing it in four places
+   * would be four chances for the sky and the streetlights to disagree about the hour,
+   * which is exactly what invariant 6 exists to prevent.
+   */
+  private applyTimeState(force = false): void {
+    const state = this.timeOfDay.resolve(Date.now());
+    if (!force && state === this.drawnTimeState) return;
+    this.drawnTimeState = state;
+
+    const lighting = this.lightingFor(state);
+    const ambient = ambientTintFor(lighting);
+    const ambientTint = (ambient.r << 16) | (ambient.g << 8) | ambient.b;
+
+    buildSkyTexture(this, { state, horizonPx: this.skyHorizonPx });
+
+    for (const view of this.parallax.layers) {
+      const { id, factor } = view.layer;
+      // The sky is its own gradient and the clouds carry their own per-hour colour;
+      // neither wants the ambient multiply on top of what it already encodes.
+      if (factor === 0) continue;
+      if (id === 'clouds') {
+        view.tile?.setTint(paletteTint(cloudTintFor(state)));
+        continue;
+      }
+      this.parallax.setLayerTint(id, ambientTint);
+      this.parallax.setLayerEmissive(id, lighting.artificialLightsOn);
+    }
+
+    this.street.setLighting(this.streamer.residentContents, {
+      ambient: ambientTint,
+      lightsOn: lighting.artificialLightsOn,
+    });
   }
 
   private render(deltaSeconds: number): void {
@@ -1412,6 +1523,15 @@ export class WorldScene extends Phaser.Scene {
      */
     this.cameras.main.setScroll(0, 0);
     this.elapsedSeconds += deltaSeconds;
+    /*
+     * Re-resolve the region clock about once a second. `applyTimeState` returns
+     * immediately unless the state actually changed, so this costs one `Date.now()` and
+     * a comparison — and it is what makes the world roll over from evening into night
+     * while the player is driving rather than only at area entry.
+     */
+    if (Math.floor(this.elapsedSeconds) !== Math.floor(this.elapsedSeconds - deltaSeconds)) {
+      this.applyTimeState();
+    }
     this.parallax.update(scrollX, 0, this.elapsedSeconds);
     // Street furniture that moves: palm crowns swapping sway frames, marquee and lamp
     // glows stepping down their alpha ladder. Only the resident chunks, and only the
@@ -1553,6 +1673,8 @@ export class WorldScene extends Phaser.Scene {
           ),
           labelled('LANE', lane?.lane.id ?? '-'),
           labelled('INSIDE', this.activeInterior?.displayName ?? '-'),
+          // 1-8 force a time state, 9 hands the clock back to the region (`time-of-day.ts`).
+          labelled('TIME', this.timeOfDay.label(Date.now())),
         ];
       },
       5,

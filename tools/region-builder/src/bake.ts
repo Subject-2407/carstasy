@@ -105,6 +105,7 @@ function collectAreaAssetIds(
   const ids = new Set<string>();
   for (const layer of definition.parallaxLayers) {
     if (layer.assetId !== undefined) ids.add(layer.assetId);
+    if (layer.emissiveAssetId !== undefined) ids.add(layer.emissiveAssetId);
   }
   for (const building of definition.buildings) ids.add(building.assetId);
   for (const prop of definition.props) ids.add(prop.assetId);
