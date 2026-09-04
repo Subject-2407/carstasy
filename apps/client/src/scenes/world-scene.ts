@@ -38,6 +38,7 @@ import {
   VEHICLE_SEDAN_001,
   ambientTintFor,
   cloudTintFor,
+  depthShadeFor,
   getGenerationProfile,
   getPaletteColour,
 } from '@carstasy/game-data';
@@ -1510,7 +1511,8 @@ export class WorldScene extends Phaser.Scene {
     this.drawnTimeState = state;
 
     const lighting = this.lightingFor(state);
-    const ambientTint = packTint(ambientTintFor(lighting));
+    const ambient = ambientTintFor(lighting);
+    const ambientTint = packTint(ambient);
 
     buildSkyTexture(this, { state, horizonPx: this.skyHorizonPx });
     // The canvas was repainted under the tile sprite, which caches its own pattern —
@@ -1523,10 +1525,23 @@ export class WorldScene extends Phaser.Scene {
       // neither wants the ambient multiply on top of what it already encodes.
       if (factor === 0) continue;
       if (id === 'clouds') {
-        view.tile?.setTint(packTint(cloudTintFor(state)));
+        view.tile?.setTint(packTint(getPaletteColour(cloudTintFor(state))));
         continue;
       }
-      this.parallax.setLayerTint(id, ambientTint);
+      /*
+       * Further layers take less of the ambient once it gets dark. The street has lamps
+       * on it and the hills behind it have nothing, so lighting both by one number left
+       * a hillside at midnight as bright as the pavement under a streetlight.
+       */
+      const shade = depthShadeFor(lighting, factor);
+      this.parallax.setLayerTint(
+        id,
+        packTint({
+          r: Math.round(ambient.r * shade),
+          g: Math.round(ambient.g * shade),
+          b: Math.round(ambient.b * shade),
+        }),
+      );
       this.parallax.setLayerEmissive(id, lighting.artificialLightsOn);
     }
 

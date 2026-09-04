@@ -179,61 +179,39 @@ export function skyStopsFor(state: TimeState): readonly string[] {
 }
 
 /**
- * What colour the clouds are tinted at each time state: a hue, and how bright it is.
+ * What colour the clouds are tinted at each time state.
  *
  * The cloud panel is drawn in neutral and white so that one asset serves every hour —
  * a runtime tint over neutral base art, which is the mechanism invariant 10 asks for
  * and the same one that repaints a car. Tinting multiplies, so white artwork takes the
  * tint exactly and the mid-grey shading in the cloud comes out proportionally darker.
  *
- * The `scale` is why this is a pair rather than a palette id. "Same colour, dimmer" is
- * not expressible by picking a different swatch: `accent_blue_00` and `sky_warm_00` are
- * already the darkest steps of their ramps, so there is nothing darker to point at
- * without changing the hue. Scaling the channels keeps the hue exactly and moves only
- * the brightness — and a tint is a *runtime lighting operation*, which is the one thing
- * the palette rule explicitly does not govern (the architecture contract: lighting variation is a
- * runtime operation, never a new palette entry). The panel on disk stays on-palette.
- *
- * The hues are what a cloud base actually does: white at midday, lit from beneath and
+ * The choices are what a cloud base actually does: white at midday, lit from beneath and
  * gone orange at either end of the day, dusky pink in the evening, and after dark lit
  * only by the city underneath — which is why the dark states take **the sky's own glow
  * stop**. That last part is a rule and not a coincidence: the clouds and the sky are two
- * halves of the same light, and picking them independently is how midnight ended up with
- * amber clouds under a violet sky.
+ * halves of the same light, and picking them independently is how midnight once ended up
+ * with amber clouds under a violet sky.
+ *
+ * There was briefly a per-state brightness scale here as well, to dim the night bank
+ * further. It went too far — a cloud you cannot quite see is not a moodier cloud, it is
+ * a missing one — and it is gone rather than set to 1, because a knob every state leaves
+ * alone is just something else to read.
  */
-interface CloudTint {
-  colourId: string;
-  /** Multiplier on the colour's channels. Below 1 dims it without shifting its hue. */
-  scale: number;
-}
-
-const CLOUD_TINTS: Readonly<Record<TimeState, CloudTint>> = {
-  dawn: { colourId: 'sky_warm_03', scale: 1 },
-  morning: { colourId: 'white_01', scale: 1 },
-  noon: { colourId: 'white_02', scale: 1 },
-  afternoon: { colourId: 'sand_04', scale: 1 },
-  sunset: { colourId: 'sky_warm_04', scale: 1 },
-  evening: { colourId: 'sky_warm_02', scale: 0.78 },
-  // Dim from here down. A cloud lit only from below is barely visible, and at full
-  // strength the bank was the brightest thing in the frame at midnight.
-  night: { colourId: skyGlowStopFor(TimeState.Night), scale: 0.5 },
-  midnight: { colourId: skyGlowStopFor(TimeState.Midnight), scale: 0.42 },
+const CLOUD_TINTS: Readonly<Record<TimeState, string>> = {
+  dawn: 'sky_warm_03',
+  morning: 'white_01',
+  noon: 'white_02',
+  afternoon: 'sand_04',
+  sunset: 'sky_warm_04',
+  evening: 'sky_warm_02',
+  night: skyGlowStopFor(TimeState.Night),
+  midnight: skyGlowStopFor(TimeState.Midnight),
 };
 
-/** The colour a cloud layer is tinted with, for a time state. */
-export function cloudTintFor(state: TimeState): Rgb {
-  const { colourId, scale } = CLOUD_TINTS[state];
-  const colour = getPaletteColour(colourId);
-  return {
-    r: Math.round(colour.r * scale),
-    g: Math.round(colour.g * scale),
-    b: Math.round(colour.b * scale),
-  };
-}
-
-/** The palette colour a cloud tint takes its *hue* from, before dimming. */
-export function cloudTintHueFor(state: TimeState): string {
-  return CLOUD_TINTS[state].colourId;
+/** The palette colour id a cloud layer is tinted with, for a time state. */
+export function cloudTintFor(state: TimeState): string {
+  return CLOUD_TINTS[state];
 }
 
 /**
@@ -260,6 +238,35 @@ const AMBIENT_FLOOR = 0.3;
  * Using the colour unnormalised would darken noon as well, because no ambient colour in
  * the profile is pure white.
  */
+/**
+ * How much of the ambient a layer at a given parallax factor receives.
+ *
+ * A stand-in for something P4-T4 will model properly, and a cheap one, but it is
+ * standing in for something real: the street has lamps on it and the hills two
+ * kilometres behind it have nothing at all. Lighting everything by one ambient makes a
+ * hillside at midnight exactly as bright as the pavement under a streetlight, which is
+ * why the hills stayed legibly green long after they should have gone to silhouette.
+ *
+ * Distance is taken from the layer's own parallax factor, which already encodes it — no
+ * new field, and it applies to any area's layer set without being told which layers are
+ * hills. It does nothing in daylight: the falloff is scaled by how dark the ambient
+ * already is, so noon is untouched and only the dark states separate out.
+ */
+export function depthShadeFor(entry: LightingProfileEntry, factor: number): number {
+  const darkness = 1 - Math.min(1, Math.max(0, entry.ambientIntensity));
+  const distance = 1 - Math.min(1, Math.max(0, factor));
+  return 1 - darkness * distance * DEPTH_FALLOFF;
+}
+
+/**
+ * How hard distance darkens things once the light goes.
+ *
+ * At midnight this takes the far hillside to about two thirds of the street's ambient —
+ * enough to read as unlit ground behind a lit street, not so much that the ridge line
+ * disappears and the sky loses its silhouette.
+ */
+const DEPTH_FALLOFF = 0.45;
+
 export function ambientTintFor(entry: LightingProfileEntry): Rgb {
   const colour = hexToRgb(entry.ambientColour);
   const peak = Math.max(colour.r, colour.g, colour.b, 1);

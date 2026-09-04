@@ -30,6 +30,7 @@ import {
   SKY_DITHER_PX,
   ambientTintFor,
   cloudTintFor,
+  depthShadeFor,
   findPaletteColourByHex,
   getPaletteColour,
   nearestPaletteColour,
@@ -237,7 +238,7 @@ async function main(): Promise<number> {
 
   if (beforeDir === undefined) {
     drawSky(frame, state);
-    const clouds = cloudTintFor(state);
+    const clouds = getPaletteColour(cloudTintFor(state));
     for (const layer of LAYERS) {
       const panel = panels.get(layer.panel);
       if (panel === undefined) throw new Error(`preview: no panel "${layer.panel}"`);
@@ -247,7 +248,17 @@ async function main(): Promise<number> {
        * already encodes the hour and multiplying it by the ambient too would darken it
        * twice.
        */
-      drawPanel(frame, panel, layer, cameraPx, layer.panel.includes('cloud') ? clouds : ambient);
+      /*
+       * Further layers take less of the ambient once it is dark, exactly as the client
+       * does — the street has lamps on it and the hills behind it have nothing.
+       */
+      const shade = depthShadeFor(lighting, layer.factor);
+      const shaded = {
+        r: Math.round(ambient.r * shade),
+        g: Math.round(ambient.g * shade),
+        b: Math.round(ambient.b * shade),
+      };
+      drawPanel(frame, panel, layer, cameraPx, layer.panel.includes('cloud') ? clouds : shaded);
       // The emissive companion, when the region says the lights are on. Additive at
       // runtime; here it simply overwrites, which is close enough to judge by.
       const glow = layer.glow === undefined ? undefined : panels.get(layer.glow);
