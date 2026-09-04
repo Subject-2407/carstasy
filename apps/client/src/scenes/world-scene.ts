@@ -139,9 +139,8 @@ import type { CameraSnapshot, InterpolatablePose } from '../world/world-geometry
 
 export const WORLD_SCENE_KEY = 'world';
 
-/** A palette colour as a packed `0xrrggbb` tint. */
-function paletteTint(colourId: string): number {
-  const colour = getPaletteColour(colourId);
+/** A colour as a packed `0xrrggbb` tint, which is what Phaser's `setTint` wants. */
+function packTint(colour: { r: number; g: number; b: number }): number {
   return (colour.r << 16) | (colour.g << 8) | colour.b;
 }
 
@@ -1511,8 +1510,7 @@ export class WorldScene extends Phaser.Scene {
     this.drawnTimeState = state;
 
     const lighting = this.lightingFor(state);
-    const ambient = ambientTintFor(lighting);
-    const ambientTint = (ambient.r << 16) | (ambient.g << 8) | ambient.b;
+    const ambientTint = packTint(ambientTintFor(lighting));
 
     buildSkyTexture(this, { state, horizonPx: this.skyHorizonPx });
     // The canvas was repainted under the tile sprite, which caches its own pattern —
@@ -1525,7 +1523,7 @@ export class WorldScene extends Phaser.Scene {
       // neither wants the ambient multiply on top of what it already encodes.
       if (factor === 0) continue;
       if (id === 'clouds') {
-        view.tile?.setTint(paletteTint(cloudTintFor(state)));
+        view.tile?.setTint(packTint(cloudTintFor(state)));
         continue;
       }
       this.parallax.setLayerTint(id, ambientTint);

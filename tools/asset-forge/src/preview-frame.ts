@@ -29,6 +29,7 @@ import {
   PIXELS_PER_METER,
   SKY_DITHER_PX,
   ambientTintFor,
+  cloudTintFor,
   findPaletteColourByHex,
   getPaletteColour,
   nearestPaletteColour,
@@ -236,10 +237,17 @@ async function main(): Promise<number> {
 
   if (beforeDir === undefined) {
     drawSky(frame, state);
+    const clouds = cloudTintFor(state);
     for (const layer of LAYERS) {
       const panel = panels.get(layer.panel);
       if (panel === undefined) throw new Error(`preview: no panel "${layer.panel}"`);
-      drawPanel(frame, panel, layer, cameraPx, ambient);
+      /*
+       * The cloud bank carries its own per-hour colour and the rest of the background
+       * takes the ambient — exactly the split the client makes, because the cloud tint
+       * already encodes the hour and multiplying it by the ambient too would darken it
+       * twice.
+       */
+      drawPanel(frame, panel, layer, cameraPx, layer.panel.includes('cloud') ? clouds : ambient);
       // The emissive companion, when the region says the lights are on. Additive at
       // runtime; here it simply overwrites, which is close enough to judge by.
       const glow = layer.glow === undefined ? undefined : panels.get(layer.glow);

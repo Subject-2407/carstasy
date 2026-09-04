@@ -45,7 +45,7 @@
 
 import { TimeState } from '@carstasy/shared-types';
 import type { LightingProfileEntry } from '@carstasy/shared-types';
-import { getRamp, hexToRgb, rampStepId } from './palette.js';
+import { getPaletteColour, getRamp, hexToRgb, rampStepId } from './palette.js';
 import type { Rgb } from './palette.js';
 import { NATIVE_HEIGHT } from './constants.js';
 
@@ -138,7 +138,20 @@ const SKY_PROFILES: Readonly<Record<TimeState, readonly string[]>> = {
    * than `_01`, and each carries an extra `ink` stop, which pushes the glow further
    * down and leaves less of it.
    */
-  night: ['ink_00', 'ink_00', 'ink_01', 'ink_01', 'ink_02', 'ink_03', 'light_amber_00'],
+  /*
+   * Night's glow is **blue**, not sodium orange.
+   *
+   * The real thing is orange, and drawing it that way was wrong anyway: the rest of a
+   * night sky here is `ink`, which is a cold blue-black, so an amber rim under it read
+   * as two lights in one sky rather than as one sky. The eye takes the large field as
+   * the truth and the small rim as the error. A deep blue rim reads as what it is —
+   * a dark sky lifted a little by the city under it — and keeps the whole frame one
+   * temperature.
+   *
+   * Midnight then goes violet below, which is the same argument continued: the sky
+   * keeps one hue at a time and changes it slowly across the night.
+   */
+  night: ['ink_00', 'ink_00', 'ink_01', 'ink_01', 'ink_02', 'ink_03', 'accent_blue_00'],
   /*
    * Midnight's pollution is **purple, not orange**, and that is the one place the two
    * dark states genuinely differ rather than differing by brightness alone. The sodium
@@ -166,41 +179,61 @@ export function skyStopsFor(state: TimeState): readonly string[] {
 }
 
 /**
- * What colour the clouds are tinted at each time state.
+ * What colour the clouds are tinted at each time state: a hue, and how bright it is.
  *
  * The cloud panel is drawn in neutral and white so that one asset serves every hour —
  * a runtime tint over neutral base art, which is the mechanism invariant 10 asks for
  * and the same one that repaints a car. Tinting multiplies, so white artwork takes the
  * tint exactly and the mid-grey shading in the cloud comes out proportionally darker.
  *
- * The choices are what a cloud base actually does: white at midday, lit from beneath and
- * gone orange at either end of the day, dusky pink in the evening, and at night lit only
- * by the city underneath it — which is why the two dark states are warm and not grey.
+ * The `scale` is why this is a pair rather than a palette id. "Same colour, dimmer" is
+ * not expressible by picking a different swatch: `accent_blue_00` and `sky_warm_00` are
+ * already the darkest steps of their ramps, so there is nothing darker to point at
+ * without changing the hue. Scaling the channels keeps the hue exactly and moves only
+ * the brightness — and a tint is a *runtime lighting operation*, which is the one thing
+ * the palette rule explicitly does not govern (the architecture contract: lighting variation is a
+ * runtime operation, never a new palette entry). The panel on disk stays on-palette.
+ *
+ * The hues are what a cloud base actually does: white at midday, lit from beneath and
+ * gone orange at either end of the day, dusky pink in the evening, and after dark lit
+ * only by the city underneath — which is why the dark states take **the sky's own glow
+ * stop**. That last part is a rule and not a coincidence: the clouds and the sky are two
+ * halves of the same light, and picking them independently is how midnight ended up with
+ * amber clouds under a violet sky.
  */
-const CLOUD_TINTS: Readonly<Record<TimeState, string>> = {
-  dawn: 'sky_warm_03',
-  morning: 'white_01',
-  noon: 'white_02',
-  afternoon: 'sand_04',
-  sunset: 'sky_warm_04',
-  evening: 'sky_warm_02',
-  /*
-   * After dark the cloud tint is **the sky's own glow stop**, and that is a rule rather
-   * than a coincidence: a night cloud is visible only because the city is lighting it,
-   * so it has to be the colour of the light the sky is showing. They were picked
-   * independently before, and the two disagreed — amber clouds under a violet midnight,
-   * which reads as two different nights in one frame.
-   *
-   * Both are darker than they were, too. A cloud lit from below is dim; `light_amber_01`
-   * was bright enough to make the bank the brightest thing in a night sky.
-   */
-  night: skyGlowStopFor(TimeState.Night),
-  midnight: skyGlowStopFor(TimeState.Midnight),
+interface CloudTint {
+  colourId: string;
+  /** Multiplier on the colour's channels. Below 1 dims it without shifting its hue. */
+  scale: number;
+}
+
+const CLOUD_TINTS: Readonly<Record<TimeState, CloudTint>> = {
+  dawn: { colourId: 'sky_warm_03', scale: 1 },
+  morning: { colourId: 'white_01', scale: 1 },
+  noon: { colourId: 'white_02', scale: 1 },
+  afternoon: { colourId: 'sand_04', scale: 1 },
+  sunset: { colourId: 'sky_warm_04', scale: 1 },
+  evening: { colourId: 'sky_warm_02', scale: 0.78 },
+  // Dim from here down. A cloud lit only from below is barely visible, and at full
+  // strength the bank was the brightest thing in the frame at midnight.
+  night: { colourId: skyGlowStopFor(TimeState.Night), scale: 0.5 },
+  midnight: { colourId: skyGlowStopFor(TimeState.Midnight), scale: 0.42 },
 };
 
-/** The palette colour id a cloud layer is tinted with, for a time state. */
-export function cloudTintFor(state: TimeState): string {
-  return CLOUD_TINTS[state];
+/** The colour a cloud layer is tinted with, for a time state. */
+export function cloudTintFor(state: TimeState): Rgb {
+  const { colourId, scale } = CLOUD_TINTS[state];
+  const colour = getPaletteColour(colourId);
+  return {
+    r: Math.round(colour.r * scale),
+    g: Math.round(colour.g * scale),
+    b: Math.round(colour.b * scale),
+  };
+}
+
+/** The palette colour a cloud tint takes its *hue* from, before dimming. */
+export function cloudTintHueFor(state: TimeState): string {
+  return CLOUD_TINTS[state].colourId;
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   SKY_DITHER_PX,
   ambientTintFor,
   cloudTintFor,
+  cloudTintHueFor,
   rampStops,
   skyGlowStopFor,
   skyGradientStopRows,
@@ -183,15 +184,18 @@ describe('the sky profiles', () => {
     }
   });
 
-  it('gives midnight a violet glow and night a sodium one', () => {
-    // The two dark states differ in hue, not only in brightness: the sodium glow off the
-    // streets fades as the city sleeps, and what is left by midnight is high haze.
-    expect(skyGlowStopFor(TimeState.Night).startsWith('light_amber')).toBe(true);
-    expect(skyGlowStopFor(TimeState.Midnight).startsWith('sky_warm')).toBe(true);
+  it('gives night a blue glow and midnight a violet one', () => {
+    // The two dark states differ in hue, not only in brightness, and both stay cool —
+    // the sky keeps one temperature at a time and changes it slowly across the night.
+    const night = getPaletteColour(skyGlowStopFor(TimeState.Night));
+    const midnight = getPaletteColour(skyGlowStopFor(TimeState.Midnight));
 
-    const violet = getPaletteColour(skyGlowStopFor(TimeState.Midnight));
-    expect(violet.b, 'midnight glow should be violet, so blue must not be the weakest channel')
-      .toBeGreaterThan(violet.g);
+    // Night is blue: the rest of the sky is `ink`, a cold blue-black, and a warm rim
+    // under a cold field reads as two lights in one sky rather than as one sky.
+    expect(night.b, 'night glow should be blue').toBeGreaterThan(night.r);
+    // Midnight is violet: still cool, but the red side has come up.
+    expect(midnight.b, 'midnight glow should stay cool').toBeGreaterThan(midnight.g);
+    expect(midnight.r / midnight.b).toBeGreaterThan(night.r / night.b);
   });
 
   it('never puts three hue families in a dark sky', () => {
@@ -250,9 +254,13 @@ describe('the sky profiles', () => {
 });
 
 describe('cloudTintFor', () => {
-  it('names a palette colour for every time state', () => {
+  it('returns a usable colour for every time state', () => {
     for (const state of TIME_STATES) {
-      expect(() => getPaletteColour(cloudTintFor(state)), state).not.toThrow();
+      const tint = cloudTintFor(state);
+      for (const channel of [tint.r, tint.g, tint.b]) {
+        expect(channel, state).toBeGreaterThanOrEqual(0);
+        expect(channel, state).toBeLessThanOrEqual(255);
+      }
     }
   });
 
@@ -263,16 +271,16 @@ describe('cloudTintFor', () => {
      * and sunset have to be warm, because that is what the user sees when a cloud base
      * catches the sun from underneath.
      */
-    const noon = getPaletteColour(cloudTintFor(TimeState.Noon));
+    const noon = cloudTintFor(TimeState.Noon);
     expect(Math.min(noon.r, noon.g, noon.b)).toBeGreaterThan(200);
 
-    for (const state of [TimeState.Dawn, TimeState.Sunset, TimeState.Night]) {
-      const tint = getPaletteColour(cloudTintFor(state));
+    for (const state of [TimeState.Dawn, TimeState.Sunset]) {
+      const tint = cloudTintFor(state);
       expect(tint.r, state).toBeGreaterThan(tint.b);
     }
   });
 
-  it('tints the clouds with the sky’s own glow after dark', () => {
+  it('takes its hue from the sky’s own glow after dark', () => {
     /*
      * A night cloud is visible only because the city is lighting it, so it has to be the
      * colour of the light the sky is showing. These were picked independently once and
@@ -280,16 +288,50 @@ describe('cloudTintFor', () => {
      * nights in one frame.
      */
     for (const state of [TimeState.Night, TimeState.Midnight]) {
-      expect(cloudTintFor(state), state).toBe(skyGlowStopFor(state));
+      expect(cloudTintHueFor(state), state).toBe(skyGlowStopFor(state));
     }
   });
 
-  it('darkens the clouds after dark rather than leaving them white', () => {
-    const noon = getPaletteColour(cloudTintFor(TimeState.Noon));
+  it('dims the dark states without shifting their hue', () => {
+    /*
+     * "Darker, but still the colour." Not expressible by picking a different swatch:
+     * both dark hues are already the darkest step of their ramp, so there is nothing
+     * darker to point at that is still the same colour. Scaling the channels is what
+     * keeps the ratios — and therefore the hue — exactly.
+     */
     for (const state of [TimeState.Night, TimeState.Midnight]) {
-      const tint = getPaletteColour(cloudTintFor(state));
-      expect(tint.r + tint.g + tint.b, state).toBeLessThan(noon.r + noon.g + noon.b);
+      const hue = getPaletteColour(cloudTintHueFor(state));
+      const tint = cloudTintFor(state);
+
+      expect(luminance(tint), state).toBeLessThan(luminance(hue) * 0.7);
+      /*
+       * Same colour: every channel scaled by the same factor, so the ratios survive.
+       * Tolerance is a whole channel step rather than `toBeCloseTo`, because the
+       * channels are rounded to integers and a scaled value can land exactly on .5 —
+       * which `toBeCloseTo(x, 0)` rejects, having been written to allow strictly less
+       * than half a unit.
+       */
+      const scale = tint.g / Math.max(1, hue.g);
+      expect(Math.abs(tint.r - hue.r * scale), `${state} red`).toBeLessThanOrEqual(1);
+      expect(Math.abs(tint.b - hue.b * scale), `${state} blue`).toBeLessThanOrEqual(1);
     }
+  });
+
+  it('keeps the clouds a colour rather than dimming them to grey or black', () => {
+    for (const state of [TimeState.Night, TimeState.Midnight]) {
+      const tint = cloudTintFor(state);
+      expect(luminance(tint), state).toBeGreaterThan(6);
+      // Still chromatic: the channels have not collapsed together.
+      expect(Math.max(tint.r, tint.g, tint.b) - Math.min(tint.r, tint.g, tint.b), state)
+        .toBeGreaterThan(8);
+    }
+  });
+
+  it('gets darker as the night goes on', () => {
+    const dim = (state: TimeState): number => luminance(cloudTintFor(state));
+    expect(dim(TimeState.Sunset)).toBeGreaterThan(dim(TimeState.Evening));
+    expect(dim(TimeState.Evening)).toBeGreaterThan(dim(TimeState.Night));
+    expect(dim(TimeState.Night)).toBeGreaterThan(dim(TimeState.Midnight));
   });
 });
 
