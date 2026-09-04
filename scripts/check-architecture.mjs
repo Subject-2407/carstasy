@@ -177,6 +177,38 @@ async function checkClientDoesNotImportServer() {
   }
 }
 
+/**
+ * A `TileSprite`'s `.texture` is not its artwork, and reading it back crashes.
+ *
+ * Phaser gives a `TileSprite` two textures. `displayTexture` is the artwork it tiles,
+ * and it is private. `.texture` is a canvas the sprite renders *its own fill pattern*
+ * into, registered under a generated key — and `setFrame` sets that canvas's width to
+ * zero on the line before it calls `drawImage` on the new frame's source. So handing
+ * `.texture.key` back to `setTexture` points the sprite at its own zeroed output and
+ * throws `InvalidStateError: the image argument is a canvas element with a width or
+ * height of 0`.
+ *
+ * That shipped once, in the parallax renderer's sky refresh, and the symptom named
+ * neither the sprite nor the texture. It cannot be caught by a type check (the property
+ * exists and is a `Texture`) and it cannot be caught by a unit test either, because
+ * importing Phaser needs a DOM and this repo deliberately does not test rendering
+ * (CLAUDE.md §7). So it gets a source rule, which is the mechanism this file is for.
+ *
+ * The fix is always the same: remember the key you built the sprite with.
+ */
+async function checkNoTileSpriteTextureReadback() {
+  const pattern = /\.\s*texture\s*\.\s*key\b/;
+  for (const file of await collectSources(join(ROOT, 'apps', 'client', 'src'))) {
+    const source = await readFile(file, 'utf8');
+    if (!pattern.test(stripNonCode(source))) continue;
+    fail(
+      rel(file),
+      'reads `.texture.key` off a display object',
+      "a TileSprite's `.texture` is its own internal output canvas, not its artwork — keep the key you created it with",
+    );
+  }
+}
+
 async function checkUtilitiesIsALeaf() {
   const manifestPath = join(ROOT, 'packages', 'utilities', 'package.json');
   let manifest;
@@ -198,6 +230,7 @@ async function checkUtilitiesIsALeaf() {
 
 await checkPackagesDoNotImportApps();
 await checkPackagesAreRendererFree();
+await checkNoTileSpriteTextureReadback();
 await checkPhysicsIsHeadlessAndDeterministic();
 await checkSharedTypesHasNoRuntimeDependencies();
 await checkClientDoesNotImportServer();

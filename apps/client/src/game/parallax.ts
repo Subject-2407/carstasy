@@ -41,6 +41,16 @@ export interface ParallaxLayerView {
   /** Tiling artwork, when the layer declares a tileable asset and it has loaded. */
   readonly tile: Phaser.GameObjects.TileSprite | null;
   /**
+   * The texture key `tile` was built from, remembered rather than read back off it.
+   *
+   * A `TileSprite`'s own `.texture` is **not its artwork**: it is an internal canvas
+   * the sprite renders its own fill pattern into, registered under a private key
+   * (`TileSprite.js` line 240). The artwork is `displayTexture`, which is private. So
+   * there is no supported way to ask a tile sprite what it is drawing, and the only
+   * correct answer is the one we had when we created it.
+   */
+  readonly textureKey: string | null;
+  /**
    * Emissive companion artwork, when the layer declares one and it has loaded.
    *
    * The same texture geometry as `tile` and moved in lockstep with it, drawn additively
@@ -123,7 +133,7 @@ export class ParallaxRenderer {
         emissive.setBlendMode(Phaser.BlendModes.ADD).setVisible(false);
       }
 
-      this.views.set(layer.id, { layer, container, tile, emissive, depth });
+      this.views.set(layer.id, { layer, container, tile, textureKey: key, emissive, depth });
     }
   }
 
@@ -227,16 +237,24 @@ export class ParallaxRenderer {
    * Make a layer's tile re-read its texture, for artwork that is repainted at runtime.
    *
    * The sky is a canvas texture the scene rewrites when the hour changes
-   * (`rendering/sky-gradient.ts`). A `TileSprite` does not notice: it caches a tiling
-   * pattern from the frame it was handed, so new pixels in the same canvas keep drawing
-   * as the old ones until it is pointed at the texture again. `setTexture` with the key
-   * it already has is what forces that, and it is a no-op for every layer whose art
-   * comes from a file and never changes.
+   * (`rendering/sky-gradient.ts`). A `TileSprite` does not notice on its own: in WebGL
+   * it snapshots the source into its own fill canvas and uploads that, so new pixels in
+   * the same source canvas keep drawing as the old ones until something marks it dirty.
+   * `setTexture` is the supported way to do that, and it is a no-op for every layer
+   * whose art comes from a file and never changes.
+   *
+   * **It must be given the key from `textureKey`, never `tile.texture.key`.** Those are
+   * different textures, and the difference crashes: a `TileSprite`'s `.texture` is the
+   * internal canvas it renders *itself* into, and `setFrame` zeroes that canvas's width
+   * on the line before it calls `drawImage` on the new frame's source. Pointing the
+   * sprite at its own output therefore hands `drawImage` a zero-width canvas and throws
+   * `InvalidStateError`. The artwork lives in the private `displayTexture`, which is
+   * why the key is remembered at construction instead of read back.
    */
   refreshLayerTexture(id: ParallaxLayerId): void {
-    const tile = this.views.get(id)?.tile;
-    if (tile === undefined || tile === null) return;
-    tile.setTexture(tile.texture.key);
+    const view = this.views.get(id);
+    if (view === undefined || view.tile === null || view.textureKey === null) return;
+    view.tile.setTexture(view.textureKey);
   }
 
   destroy(): void {
