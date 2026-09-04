@@ -6,7 +6,7 @@ import {
   SKY_DITHER_PX,
   ambientTintFor,
   cloudTintFor,
-  cloudTintHueFor,
+  depthShadeFor,
   rampStops,
   skyGlowStopFor,
   skyGradientStopRows,
@@ -254,13 +254,9 @@ describe('the sky profiles', () => {
 });
 
 describe('cloudTintFor', () => {
-  it('returns a usable colour for every time state', () => {
+  it('names a palette colour for every time state', () => {
     for (const state of TIME_STATES) {
-      const tint = cloudTintFor(state);
-      for (const channel of [tint.r, tint.g, tint.b]) {
-        expect(channel, state).toBeGreaterThanOrEqual(0);
-        expect(channel, state).toBeLessThanOrEqual(255);
-      }
+      expect(() => getPaletteColour(cloudTintFor(state)), state).not.toThrow();
     }
   });
 
@@ -271,16 +267,16 @@ describe('cloudTintFor', () => {
      * and sunset have to be warm, because that is what the user sees when a cloud base
      * catches the sun from underneath.
      */
-    const noon = cloudTintFor(TimeState.Noon);
+    const noon = getPaletteColour(cloudTintFor(TimeState.Noon));
     expect(Math.min(noon.r, noon.g, noon.b)).toBeGreaterThan(200);
 
     for (const state of [TimeState.Dawn, TimeState.Sunset]) {
-      const tint = cloudTintFor(state);
+      const tint = getPaletteColour(cloudTintFor(state));
       expect(tint.r, state).toBeGreaterThan(tint.b);
     }
   });
 
-  it('takes its hue from the sky’s own glow after dark', () => {
+  it('is the sky’s own glow after dark', () => {
     /*
      * A night cloud is visible only because the city is lighting it, so it has to be the
      * colour of the light the sky is showing. These were picked independently once and
@@ -288,50 +284,76 @@ describe('cloudTintFor', () => {
      * nights in one frame.
      */
     for (const state of [TimeState.Night, TimeState.Midnight]) {
-      expect(cloudTintHueFor(state), state).toBe(skyGlowStopFor(state));
+      expect(cloudTintFor(state), state).toBe(skyGlowStopFor(state));
     }
   });
 
-  it('dims the dark states without shifting their hue', () => {
-    /*
-     * "Darker, but still the colour." Not expressible by picking a different swatch:
-     * both dark hues are already the darkest step of their ramp, so there is nothing
-     * darker to point at that is still the same colour. Scaling the channels is what
-     * keeps the ratios — and therefore the hue — exactly.
-     */
+  it('darkens the clouds after dark rather than leaving them white', () => {
+    const noon = getPaletteColour(cloudTintFor(TimeState.Noon));
     for (const state of [TimeState.Night, TimeState.Midnight]) {
-      const hue = getPaletteColour(cloudTintHueFor(state));
-      const tint = cloudTintFor(state);
-
-      expect(luminance(tint), state).toBeLessThan(luminance(hue) * 0.7);
-      /*
-       * Same colour: every channel scaled by the same factor, so the ratios survive.
-       * Tolerance is a whole channel step rather than `toBeCloseTo`, because the
-       * channels are rounded to integers and a scaled value can land exactly on .5 —
-       * which `toBeCloseTo(x, 0)` rejects, having been written to allow strictly less
-       * than half a unit.
-       */
-      const scale = tint.g / Math.max(1, hue.g);
-      expect(Math.abs(tint.r - hue.r * scale), `${state} red`).toBeLessThanOrEqual(1);
-      expect(Math.abs(tint.b - hue.b * scale), `${state} blue`).toBeLessThanOrEqual(1);
+      const tint = getPaletteColour(cloudTintFor(state));
+      expect(luminance(tint), state).toBeLessThan(luminance(noon));
     }
   });
 
-  it('keeps the clouds a colour rather than dimming them to grey or black', () => {
+  it('keeps the clouds a colour rather than a grey', () => {
     for (const state of [TimeState.Night, TimeState.Midnight]) {
-      const tint = cloudTintFor(state);
-      expect(luminance(tint), state).toBeGreaterThan(6);
-      // Still chromatic: the channels have not collapsed together.
+      const tint = getPaletteColour(cloudTintFor(state));
       expect(Math.max(tint.r, tint.g, tint.b) - Math.min(tint.r, tint.g, tint.b), state)
         .toBeGreaterThan(8);
     }
   });
+});
 
-  it('gets darker as the night goes on', () => {
-    const dim = (state: TimeState): number => luminance(cloudTintFor(state));
-    expect(dim(TimeState.Sunset)).toBeGreaterThan(dim(TimeState.Evening));
-    expect(dim(TimeState.Evening)).toBeGreaterThan(dim(TimeState.Night));
-    expect(dim(TimeState.Night)).toBeGreaterThan(dim(TimeState.Midnight));
+describe('depthShadeFor', () => {
+  const NOON = {
+    ambientColour: '#d6e2f0',
+    ambientIntensity: 1,
+    worldLightColour: '#fff6e2',
+    worldLightIntensity: 1,
+    artificialLightsOn: false,
+  };
+  const MIDNIGHT = { ...NOON, ambientColour: '#1e2838', ambientIntensity: 0.16, artificialLightsOn: true };
+
+  it('does nothing in full daylight, however far away a layer is', () => {
+    // Distance only separates things out once the light goes; at noon the hills are lit
+    // by the same sun as the street.
+    for (const factor of [0, 0.1, 0.3, 1]) {
+      expect(depthShadeFor(NOON, factor), String(factor)).toBeCloseTo(1, 5);
+    }
+  });
+
+  it('leaves the gameplay layer alone at every hour', () => {
+    // Factor 1 is the world's own plane. Whatever the street's ambient is, it is the
+    // reference everything else is darkened relative to.
+    for (const entry of [NOON, MIDNIGHT]) {
+      expect(depthShadeFor(entry, 1)).toBeCloseTo(1, 5);
+    }
+  });
+
+  it('darkens a distant layer more than a near one after dark', () => {
+    const far = depthShadeFor(MIDNIGHT, 0.1);
+    const canyon = depthShadeFor(MIDNIGHT, 0.18);
+    const city = depthShadeFor(MIDNIGHT, 0.3);
+    expect(far).toBeLessThan(canyon);
+    expect(canyon).toBeLessThan(city);
+    expect(city).toBeLessThan(1);
+  });
+
+  it('darkens the far hills noticeably but never to nothing', () => {
+    /*
+     * Enough to read as unlit ground behind a lit street; not so much that the ridge
+     * line disappears and the sky loses the silhouette it is drawn against.
+     */
+    const far = depthShadeFor(MIDNIGHT, 0.1);
+    expect(far).toBeLessThan(0.8);
+    expect(far).toBeGreaterThan(0.5);
+  });
+
+  it('clamps a factor outside 0..1 rather than brightening anything', () => {
+    // A foreground layer sits above 1; it must not come out *brighter* than the street.
+    expect(depthShadeFor(MIDNIGHT, 1.15)).toBeCloseTo(1, 5);
+    expect(depthShadeFor(MIDNIGHT, -1)).toBe(depthShadeFor(MIDNIGHT, 0));
   });
 });
 
