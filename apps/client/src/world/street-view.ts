@@ -16,10 +16,14 @@
  */
 
 import Phaser from 'phaser';
-import { LANE_SPACING_M, metresToPixels } from '@carstasy/game-data';
+import {
+  DEFAULT_PEDESTRIAN_PATH_WIDTH_M,
+  LANE_SPACING_M,
+  metresToPixels,
+} from '@carstasy/game-data';
 import { laneBand, laneCentreY, pathBand, propInBounds } from '@carstasy/region-schema';
 import type { AreaDefinition, Building, PedestrianPath, Road } from '@carstasy/region-schema';
-import { DEPTH_BIAS, GROUND_SCREEN_Y, depthFor, localY } from './world-geometry.js';
+import { DEPTH_BIAS, depthFor, localY } from './world-geometry.js';
 import type { ObjectPool } from '../game/object-pool.js';
 
 /** Texture keys the street needs. Loaded as individual images, not from an atlas. */
@@ -324,7 +328,9 @@ export class StreetView {
     // A crossing is painted on the road, not paved; `drawRoad` handles it.
     if (path.kind === 'crossing') return;
 
-    const band = pathBand(path, 1.5);
+    // The same default width `nearestSurfaceY` fits the area on screen with, so the
+    // paving cannot be drawn deeper than the depth the ground row was placed for.
+    const band = pathBand(path, DEFAULT_PEDESTRIAN_PATH_WIDTH_M);
     const from = Math.max(path.startM, bounds.startM);
     const to = Math.min(path.endM, bounds.endM);
     // The paving is as deep as the path the region declares, not a fixed strip — a
@@ -447,6 +453,3 @@ export class StreetView {
     for (const image of content.images) image.setVisible(visible);
   }
 }
-
-/** Where the ground plane sits, re-exported so a scene needs one import. */
-export { GROUND_SCREEN_Y };

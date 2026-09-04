@@ -61,9 +61,11 @@ import {
   arrivalAt,
   clampToInterior,
   doorInReach,
+  floorBand,
   laneAtPosition,
   laneCentreY,
   nearestLane,
+  nearestSurfaceY,
   resolveLaneChange,
   nearestEntrance,
   pathAt,
@@ -97,6 +99,7 @@ import {
   exitPrompt,
 } from '../ui/interaction-prompt.js';
 import { labelled, registerDebugSection } from '../ui/debug-hud.js';
+import { HUD_TOP_PX } from '../ui/hud-layout.js';
 import {
   registerVehicleHudSection,
   registerVehicleTelemetrySection,
@@ -111,6 +114,7 @@ import {
   DEPTH_BIAS,
   GROUND_SCREEN_Y,
   depthFor,
+  groundScreenYFor,
   interpolatePose,
   localPositionOnCamera,
 } from '../world/world-geometry.js';
@@ -186,6 +190,11 @@ export class WorldScene extends Phaser.Scene {
   private baked!: BakedArea;
   private definition!: AreaDefinition;
   private arrival: AreaArrival | null = null;
+  /**
+   * Screen row this area's ground plane sits on, fitted to the area's own depth so its
+   * nearest surface meets the top of the fixed HUD (`groundScreenYFor`).
+   */
+  private groundY = GROUND_SCREEN_Y;
   /** Guards against triggering the same crossing twice while its area is loading. */
   private pendingAreaTransition = false;
 
@@ -233,6 +242,7 @@ export class WorldScene extends Phaser.Scene {
     this.baked = data.baked;
     this.definition = data.baked.definition;
     this.arrival = data.arrival ?? null;
+    this.groundY = groundScreenYFor(nearestSurfaceY(this.definition));
     this.pendingAreaTransition = false;
   }
 
@@ -287,14 +297,29 @@ export class WorldScene extends Phaser.Scene {
 
     this.detachInput = this.controls.attach();
 
+    /*
+     * How far this area's own ground row sits from the one its baked screen offsets were
+     * computed against (`GROUND_SCREEN_Y`). A background layer's `yOffsetPx` is authored
+     * as "the facade line, minus this panel's height" — an absolute screen row derived
+     * from the reference ground row at bake time — so shifting all of them by the same
+     * difference is what keeps a skyline bottomed out on the street it stands behind
+     * instead of floating over it or sinking into it.
+     */
+    const bakedOffsetShift = this.groundY - GROUND_SCREEN_Y;
+
     this.parallax = new ParallaxRenderer(this, this.definition.parallaxLayers, {
       /*
        * Every world-space layer puts the ground plane on the same screen row. Without
        * this a building stands beside its own pavement rather than on it: the two are
        * positioned in world metres and drawn in different containers.
        */
-      baseYFor: (layer) =>
-        WORLD_SPACE_LAYERS.has(layer.id) ? GROUND_SCREEN_Y : (layer.yOffsetPx ?? 0),
+      baseYFor: (layer) => {
+        if (WORLD_SPACE_LAYERS.has(layer.id)) return this.groundY;
+        // A layer declaring no offset of its own is pinned to the top of the viewport
+        // and has no ground row baked into it to shift — the sky, which starts there
+        // whatever the street below is doing.
+        return layer.yOffsetPx === undefined ? 0 : layer.yOffsetPx + bakedOffsetShift;
+      },
     });
 
     const gameplay = this.parallax.view('gameplay');
@@ -408,6 +433,12 @@ export class WorldScene extends Phaser.Scene {
       avatar: () => ({ ...this.avatar }),
       vehicles: () => this.vehicles.map((vehicle) => ({ id: vehicle.id, ...vehicle.state })),
       interiorId: () => this.activeInterior?.id ?? null,
+      /** Where this area's ground plane was fitted, and how deep the area is. */
+      ground: () => ({
+        groundY: this.groundY,
+        nearestSurfaceYM: nearestSurfaceY(this.definition),
+        hudTopPx: HUD_TOP_PX,
+      }),
       band: () => this.walkableBand(this.avatar.positionM, this.avatar.lateralM),
       walkableAt: (lateralM: number) => this.isWalkable(this.avatar.positionM, lateralM),
       residentChunks: () => [...this.streamer.residentChunks],
@@ -1291,7 +1322,17 @@ export class WorldScene extends Phaser.Scene {
     const renderAvatar: AvatarSimState = { ...this.avatar, ...avatarPose };
 
     if (inside) {
-      this.interiorView.setView(scrollX, GROUND_SCREEN_Y);
+      /*
+       * A room stands on the HUD exactly as the street does, fitted to its own floor
+       * rather than to the street's surfaces: a garage two metres deep drawn on the
+       * boulevard's six-lane ground row would sit with its floor halfway up the screen
+       * and its ceiling off the top of it.
+       */
+      const room = this.interiorView.interior;
+      this.interiorView.setView(
+        scrollX,
+        room === null ? this.groundY : groundScreenYFor(floorBand(room).bottomY),
+      );
       this.indoorAvatar.update(renderAvatar, entityCamera);
       this.outdoorAvatar.update({ ...renderAvatar, state: PlayerState.Driving }, entityCamera);
     } else {

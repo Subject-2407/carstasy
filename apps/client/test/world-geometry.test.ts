@@ -4,12 +4,14 @@ import {
   DEPTH_BIAS,
   GROUND_SCREEN_Y,
   depthFor,
+  groundScreenYFor,
   interpolatePose,
   localPosition,
   localPositionOnCamera,
   localX,
   localY,
 } from '../src/world/world-geometry.js';
+import { HUD_TOP_PX } from '../src/ui/hud-layout.js';
 
 describe('the three vertical quantities point different ways', () => {
   it('puts a nearer lateral position further down the screen', () => {
@@ -38,7 +40,40 @@ describe('the three vertical quantities point different ways', () => {
     expect(localY({ lateralM: 0 })).toBe(0);
     expect(GROUND_SCREEN_Y).toBe(Math.round(NATIVE_HEIGHT * 0.6));
   });
+});
 
+describe('the bottom HUD is the floor the world stands on', () => {
+  it('lands an area’s nearest surface exactly on the top of the HUD', () => {
+    // The two extremes of the LA ring: a two-lane beach road with pavements either
+    // side, and a six-lane boulevard with the same. Both meet the HUD, neither
+    // overflows past it.
+    for (const nearestSurfaceYM of [3.625, 8.625, 0]) {
+      const groundY = groundScreenYFor(nearestSurfaceYM);
+      expect(groundY + Math.round(nearestSurfaceYM * PIXELS_PER_METER)).toBe(HUD_TOP_PX);
+      expect(groundY).toBeLessThanOrEqual(HUD_TOP_PX);
+    }
+  });
+
+  it('gives a deeper area a higher ground row, by exactly the extra depth', () => {
+    /*
+     * The whole point of fitting per area: a fixed row cannot be right for both. What
+     * a wider street costs is sky, not the outermost lane — which is what used to end
+     * up behind the HUD.
+     */
+    const shallow = groundScreenYFor(3.625);
+    const deep = groundScreenYFor(8.625);
+    expect(deep).toBeLessThan(shallow);
+    expect(shallow - deep).toBe(Math.round(8.625 * PIXELS_PER_METER) - Math.round(3.625 * PIXELS_PER_METER));
+  });
+
+  it('returns a whole pixel row, because the world is drawn on integers', () => {
+    // 1.9 m is 30.4 px — the kind of depth that would otherwise put every static
+    // object in the area on a fractional row and make the whole street shimmer.
+    expect(Number.isInteger(groundScreenYFor(1.9))).toBe(true);
+  });
+});
+
+describe('converting along the street', () => {
   it('converts x at the canonical scale and snaps what reaches the screen', () => {
     expect(localX({ xM: 10 })).toBe(10 * PIXELS_PER_METER);
     const at = localPosition({ xM: 10.03, lateralM: 1.01 });

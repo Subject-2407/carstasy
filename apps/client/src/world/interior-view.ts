@@ -22,7 +22,7 @@ import Phaser from 'phaser';
 import { getPaletteColour, metresToPixels } from '@carstasy/game-data';
 import type { InteriorDefinition } from '@carstasy/region-schema';
 import { floorBand } from '@carstasy/region-schema';
-import { DEPTH_BIAS, GROUND_SCREEN_Y, localY } from './world-geometry.js';
+import { DEPTH_BIAS, localY } from './world-geometry.js';
 
 const colour = (id: string): number => Number.parseInt(getPaletteColour(id).hex.slice(1), 16);
 
@@ -33,8 +33,9 @@ export class InteriorView {
   /**
    * The room's container, in world-space coordinates.
    *
-   * Positioned by the scene at the ground row, exactly like the street's gameplay
-   * layer, so everything inside is drawn in plain world pixels. The avatar goes in
+   * Positioned by the scene at a ground row fitted to this room's own floor depth
+   * (`groundScreenYFor`), exactly as the street's gameplay layer is fitted to the
+   * area's, so everything inside is drawn in plain world pixels. The avatar goes in
    * here too while the player is indoors, which is what lets it depth-sort against the
    * furniture without a second coordinate convention.
    */
@@ -153,6 +154,3 @@ export class InteriorView {
     this.root.destroy(true);
   }
 }
-
-/** Re-exported so a scene importing this needs one import for the ground row. */
-export { GROUND_SCREEN_Y };

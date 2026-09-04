@@ -13,13 +13,15 @@
  */
 
 import Phaser from 'phaser';
+import {
+  GLYPH_ADVANCE,
+  GLYPH_HEIGHT,
+  GLYPH_WIDTH,
+  LINE_ADVANCE,
+} from './pixel-font-metrics.js';
 
-/** Glyph cell size in native pixels. One column of spacing is added when drawing. */
-export const GLYPH_WIDTH = 4;
-export const GLYPH_HEIGHT = 6;
-/** Horizontal advance per character, including spacing. */
-export const GLYPH_ADVANCE = GLYPH_WIDTH + 1;
-export const LINE_ADVANCE = GLYPH_HEIGHT + 2;
+// Re-exported so everything that already reads the font's metrics from here still can.
+export { GLYPH_ADVANCE, GLYPH_HEIGHT, GLYPH_WIDTH, LINE_ADVANCE };
 
 const GLYPHS: Readonly<Record<string, readonly string[]>> = {
   ' ': ['    ', '    ', '    ', '    ', '    ', '    '],
