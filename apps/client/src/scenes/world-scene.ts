@@ -30,7 +30,6 @@ import {
   AVATAR_EXIT_SECONDS,
   AVATAR_INTERACT_SECONDS,
   CHUNK_WIDTH_M,
-  DEFAULT_PEDESTRIAN_PATH_WIDTH_M,
   FIXED_TIMESTEP_HZ,
   FIXED_TIMESTEP_SECONDS,
   LANE_SPACING_M,
@@ -63,13 +62,11 @@ import {
   clampToInterior,
   doorInReach,
   laneAtPosition,
-  laneBand,
   laneCentreY,
   nearestLane,
   resolveLaneChange,
   nearestEntrance,
   pathAt,
-  pathBand,
   pathsAt,
   roadContainsX,
 } from '@carstasy/region-schema';
@@ -100,7 +97,6 @@ import {
   exitPrompt,
 } from '../ui/interaction-prompt.js';
 import { labelled, registerDebugSection } from '../ui/debug-hud.js';
-import { registerHudFloor } from '../ui/hud-floor.js';
 import {
   registerVehicleHudSection,
   registerVehicleTelemetrySection,
@@ -117,7 +113,6 @@ import {
   depthFor,
   interpolatePose,
   localPositionOnCamera,
-  localY,
 } from '../world/world-geometry.js';
 import type { CameraSnapshot, InterpolatablePose } from '../world/world-geometry.js';
 
@@ -1417,44 +1412,10 @@ export class WorldScene extends Phaser.Scene {
       getLateralSpeedMs: () => this.vehicleTelemetry?.lateralSpeedMs ?? 0,
     });
 
-    const disposeHudFloor = registerHudFloor(() => this.hudFloorScreenY());
-
     return () => {
       disposeWorld();
       disposeVehicleHud();
       disposeVehicleTelemetry();
-      disposeHudFloor();
     };
-  }
-
-  /**
-   * The absolute screen row where the world's near-side pavement ends — the row the
-   * bottom HUD's top edge is pinned to, so the two meet exactly with no gap and no
-   * overlap. Read from the region's own pedestrian paths rather than a duplicated
-   * constant, so moving that pavement in the source moves the HUD with it.
-   */
-  private hudFloorScreenY(): number {
-    let deepestY = 0;
-    for (const path of this.definition.pedestrianPaths) {
-      if (path.kind === 'crossing') continue;
-      const band = pathBand(path, DEFAULT_PEDESTRIAN_PATH_WIDTH_M);
-      deepestY = Math.max(deepestY, band.bottomY);
-    }
-    /*
-     * A pedestrian-free area (the i10 freeway corridor: the design specification — a shoulder is not a
-     * pedestrian surface, so it authors none) would otherwise leave `deepestY` at its
-     * initial `0`: the world's own origin row, nowhere near where a six-lane
-     * carriageway actually ends. That put the HUD's top edge in the middle of the
-     * drawn road instead of below it — the "bottom HUD breaks on some areas" report.
-     * Folding in the roads' own outermost lane fixes that case and is a no-op for
-     * every area *with* pavements, whose sidewalks already sit beyond the kerb and so
-     * already report a deeper edge than any lane does.
-     */
-    for (const road of this.definition.roads) {
-      for (const lane of road.lanes) {
-        deepestY = Math.max(deepestY, laneBand(road, lane).bottomY);
-      }
-    }
-    return GROUND_SCREEN_Y + localY({ lateralM: deepestY });
   }
 }

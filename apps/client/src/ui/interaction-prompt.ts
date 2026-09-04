@@ -13,21 +13,16 @@
  */
 
 import Phaser from 'phaser';
-import { NATIVE_HEIGHT, NATIVE_WIDTH, getPaletteColour } from '@carstasy/game-data';
+import { NATIVE_WIDTH, getPaletteColour } from '@carstasy/game-data';
 import { SeatRole } from '@carstasy/shared-types';
 import { GLYPH_HEIGHT, createPixelText, measureText } from './pixel-font.js';
-import { getHudFloorPx } from './hud-floor.js';
+import { HUD_TOP_PX } from './hud-layout.js';
 
 /** Native pixels between the prompt's text and the edge of its plate. */
 const PADDING_X = 3;
 const PADDING_Y = 2;
 
-/**
- * How far up from the bottom of the screen the prompt sits when nothing has registered
- * a HUD floor — a scene without a bottom HUD (the driving-scene test rig, say).
- */
-const BOTTOM_MARGIN_PX = 48;
-/** Clearance between the prompt's plate and the HUD strip below it. */
+/** Clearance between the prompt's plate and the fixed HUD strip below it. */
 const HUD_GAP_PX = 6;
 
 /** Depth above every parallax layer, so the prompt is never occluded by scenery. */
@@ -96,7 +91,7 @@ export class InteractionPrompt {
   private current: string | null = null;
 
   constructor(scene: Phaser.Scene) {
-    const y = NATIVE_HEIGHT - BOTTOM_MARGIN_PX;
+    const y = HUD_TOP_PX - HUD_GAP_PX;
 
     this.plate = scene.add
       .rectangle(0, 0, 1, 1, Number.parseInt(getPaletteColour('ui_01').hex.slice(1), 16), 0.85)
@@ -132,8 +127,7 @@ export class InteractionPrompt {
     const height = GLYPH_HEIGHT + PADDING_Y * 2;
     // Snapped, like everything else that reaches the screen.
     const centreX = Math.round(NATIVE_WIDTH / 2);
-    const floorPx = getHudFloorPx(NATIVE_HEIGHT - BOTTOM_MARGIN_PX + HUD_GAP_PX + height / 2);
-    const centreY = Math.round(floorPx - HUD_GAP_PX - height / 2);
+    const centreY = Math.round(HUD_TOP_PX - HUD_GAP_PX - height / 2);
 
     this.plate.setPosition(centreX, centreY).setSize(width, height).setVisible(true);
     this.label.setPosition(centreX, centreY).setVisible(true);
