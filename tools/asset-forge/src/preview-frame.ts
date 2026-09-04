@@ -282,14 +282,12 @@ async function main(): Promise<number> {
     for (let storey = 0; storey < storeys; storey++) {
       const piece = storey === 0 ? 'ground_01' : `floor_0${(storey % 2) + 1}`;
       const top = facadeRow - FLOOR_PX * (storey + 1);
-      for (const [name, emit] of [[piece, false], [piece.replace(/_(\d+)$/, '_glow_$1'), true]] as const) {
-        if (emit && !lighting.artificialLightsOn) continue;
-        // Roughly three storeys in five are lit, matching `StreetView.litStorey`.
-        if (emit && (style.length * 7 + storey * 13) % 5 >= 3) continue;
+
+      const draw = (name: string, from: number, span: number, emit: boolean): void => {
         const tile = kit.get(`${style}/${name}.png`);
-        if (tile === undefined) continue;
+        if (tile === undefined) return;
         for (let y = 0; y < tile.height; y++) {
-          for (let x = 0; x < width; x++) {
+          for (let x = from; x < from + span; x++) {
             const pixel = tile.get(x % tile.width, y);
             if (pixel === null) continue;
             const shaded = emit
@@ -302,6 +300,23 @@ async function main(): Promise<number> {
             frame.set(left + x, top + y, nearestPaletteColour(shaded));
           }
         }
+      };
+
+      draw(piece, 0, width, false);
+      if (!lighting.artificialLightsOn) continue;
+
+      /*
+       * Spans with their own lit/unlit decision and their own roll, mirroring
+       * `StreetView.litStorey`. A single glow across the whole storey is what made the
+       * frontages read as a uniform grid.
+       */
+      const spans = Math.max(1, Math.min(4, Math.round(width / 32 / 6)));
+      for (let span = 0; span < spans; span++) {
+        const roll = (style.length * 31 + storey * 17 + span * 7) % 10;
+        if (roll >= 6) continue;
+        const from = Math.round((width * span) / spans);
+        const to = Math.round((width * (span + 1)) / spans);
+        draw(`${piece}_glow_0${(roll % 3) + 1}`, from, to - from, true);
       }
     }
   }

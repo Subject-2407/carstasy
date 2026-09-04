@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BUILDING_GLOW_PIECES,
+  BUILDING_GLOW_ROLLS,
+  BUILDING_LIGHTABLE_PIECES,
   BUILDING_PIECES,
+  buildingGlowAssetId,
+  buildingGlowPieces,
   buildingPieceFromAssetId,
   buildingPieceIds,
   buildingStyleFromAssetId,
@@ -33,19 +36,20 @@ describe('splitBuildingAssetId', () => {
     });
   });
 
-  it('recognises an emissive companion’s three-segment piece', () => {
+  it('recognises an emissive companion, however many segments its piece runs to', () => {
     /*
-     * The rule the lit-window work broke: "the piece is always exactly the last two
-     * segments" cannot express `floor_glow_01` at all, and would have read this style
-     * as `stucco_floor`.
+     * Two earlier versions of this rule died here. "The piece is the last two segments"
+     * could not express a companion at all; counting from the right and special-casing
+     * `glow` could not express a *second lit roll* of one. Splitting at the first piece
+     * word handles both without knowing what a companion is.
      */
-    expect(splitBuildingAssetId('building_stucco_floor_glow_01')).toEqual({
+    expect(splitBuildingAssetId('building_stucco_floor_01_glow_01')).toEqual({
       style: 'stucco',
-      piece: 'floor_glow_01',
+      piece: 'floor_01_glow_01',
     });
-    expect(splitBuildingAssetId('building_capitol_records_floor_glow_02')).toEqual({
+    expect(splitBuildingAssetId('building_capitol_records_floor_02_glow_03')).toEqual({
       style: 'capitol_records',
-      piece: 'floor_glow_02',
+      piece: 'floor_02_glow_03',
     });
   });
 
@@ -55,9 +59,9 @@ describe('splitBuildingAssetId', () => {
       'road_asphalt_lane_01',
       'building',
       'building_stucco',
-      // No variant digits to pop.
+      // A piece word with no variant index after it.
       'building_stucco_ground',
-      // A style with nothing left after the piece word.
+      // A style with nothing left before the piece word.
       'building_ground_01',
     ]) {
       expect(splitBuildingAssetId(id), id).toBeNull();
@@ -65,8 +69,8 @@ describe('splitBuildingAssetId', () => {
   });
 
   it('exposes the two halves separately for callers that want one', () => {
-    expect(buildingStyleFromAssetId('building_moderne_floor_glow_01')).toBe('moderne');
-    expect(buildingPieceFromAssetId('building_moderne_floor_glow_01')).toBe('floor_glow_01');
+    expect(buildingStyleFromAssetId('building_moderne_floor_01_glow_02')).toBe('moderne');
+    expect(buildingPieceFromAssetId('building_moderne_floor_01_glow_02')).toBe('floor_01_glow_02');
     expect(buildingStyleFromAssetId('env_hollywood_palm_01')).toBeNull();
     expect(buildingPieceFromAssetId('env_hollywood_palm_01')).toBeNull();
   });
@@ -86,27 +90,41 @@ describe('splitBuildingAssetId', () => {
 });
 
 describe('buildingPieceIds', () => {
-  it('lists the five base pieces and their four companions', () => {
+  it('lists the five base pieces and every lit roll of the lightable ones', () => {
     const ids = buildingPieceIds('brick');
-    expect(ids.length).toBe(BUILDING_PIECES.length + BUILDING_GLOW_PIECES.length);
+    expect(ids.length).toBe(
+      BUILDING_PIECES.length + BUILDING_LIGHTABLE_PIECES.length * BUILDING_GLOW_ROLLS,
+    );
     for (const piece of BUILDING_PIECES) expect(ids).toContain(`building_brick_${piece}`);
-    for (const piece of BUILDING_GLOW_PIECES) expect(ids).toContain(`building_brick_${piece}`);
+    for (const piece of buildingGlowPieces()) expect(ids).toContain(`building_brick_${piece}`);
   });
 
   it('gives the roof cap no companion, because a parapet has no windows', () => {
-    expect(BUILDING_GLOW_PIECES.some((piece) => piece.startsWith('roof'))).toBe(false);
+    expect(BUILDING_LIGHTABLE_PIECES.some((piece) => piece.startsWith('roof'))).toBe(false);
+    expect(buildingGlowPieces().some((piece) => piece.startsWith('roof'))).toBe(false);
   });
 
-  it('names every companion so the shared glow-key rule finds it', () => {
+  it('ships more than one lit pattern per piece, because a storey is tiled', () => {
     /*
-     * `glowAssetId` rewrites a trailing `_<digits>` into `_glow_<digits>`, and the
-     * renderer derives a piece's companion that way at draw time. If these names ever
-     * stop matching that rule the lights simply do not come on, silently.
+     * One companion per piece lights the identical windows in every module of every
+     * storey of every building, because the storey is a tile sprite repeating one
+     * module. The rolls are what break that grid up, so "more than one" is the property
+     * that matters rather than the exact count.
      */
-    for (const piece of BUILDING_PIECES) {
-      if (piece.startsWith('roof')) continue;
-      const expected = piece.replace(/_(\d+)$/, '_glow_$1');
-      expect(BUILDING_GLOW_PIECES, piece).toContain(expected);
+    expect(BUILDING_GLOW_ROLLS).toBeGreaterThan(1);
+    for (const piece of BUILDING_LIGHTABLE_PIECES) {
+      const rolls = buildingGlowPieces().filter((glow) => glow.startsWith(`${piece}_glow_`));
+      expect(rolls.length, piece).toBe(BUILDING_GLOW_ROLLS);
+    }
+  });
+
+  it('names every roll the way the renderer composes it', () => {
+    // The renderer builds the key with `buildingGlowAssetId` at draw time. If these
+    // drift apart the lights simply never come on, silently.
+    for (const piece of BUILDING_LIGHTABLE_PIECES) {
+      for (let roll = 1; roll <= BUILDING_GLOW_ROLLS; roll++) {
+        expect(buildingGlowPieces()).toContain(buildingGlowAssetId(piece, roll));
+      }
     }
   });
 });

@@ -126,16 +126,39 @@ const SKY_PROFILES: Readonly<Record<TimeState, readonly string[]>> = {
    * horizon, where the light pollution actually is. The glow ends up a rim above the
    * hills rather than a band across the sky.
    *
-   * There is **no explicit purple stop**, and that is the second half of the fix. Adding
-   * `sky_warm_00` between the blue-black `ink` and the warm `light_amber` gave three
-   * hues in twenty rows and read as a rainbow. The purple is there anyway: dithering
-   * `ink_03` (#212936, blue-grey) against `light_amber_00` (#4a2a06, dark brown) mixes a
-   * purple-brown mottle across the boundary all by itself, which is both cheaper and
-   * closer to what a light-polluted sky actually looks like than naming the colour.
+   * Each dark profile mixes `ink` with **exactly one** other family, and only in its
+   * last stops. Adding a purple stop between the blue-black `ink` and the warm
+   * `light_amber` gave three hues in twenty rows and read as a rainbow; the purple
+   * appears anyway where `ink_03` (#212936, blue-grey) dithers against `light_amber_00`
+   * (#4a2a06, dark brown), which is both cheaper and closer to what a light-polluted
+   * sky looks like than naming the colour. Midnight gets its violet by making
+   * `sky_warm_00` the *only* non-ink family it uses, not by adding it to the amber.
+   *
+   * Both are also a stop darker than they were: night stops at `light_amber_00` rather
+   * than `_01`, and each carries an extra `ink` stop, which pushes the glow further
+   * down and leaves less of it.
    */
-  night: ['ink_00', 'ink_00', 'ink_01', 'ink_02', 'ink_03', 'light_amber_00', 'light_amber_01'],
-  midnight: ['ink_00', 'ink_00', 'ink_00', 'ink_01', 'ink_02', 'light_amber_00'],
+  night: ['ink_00', 'ink_00', 'ink_01', 'ink_01', 'ink_02', 'ink_03', 'light_amber_00'],
+  /*
+   * Midnight's pollution is **purple, not orange**, and that is the one place the two
+   * dark states genuinely differ rather than differing by brightness alone. The sodium
+   * glow off the streets is strongest while the city is still awake; by midnight what
+   * is left is the high haze, which reads violet. It also fixes a mismatch: the clouds
+   * were tinted `sky_warm_00` at midnight while the sky behind them glowed amber, so
+   * the two halves of the same light disagreed.
+   */
+  midnight: ['ink_00', 'ink_00', 'ink_00', 'ink_01', 'ink_01', 'ink_02', 'sky_warm_00'],
 };
+
+/**
+ * The stop a state's glow comes from: the last one, at the horizon.
+ *
+ * Exposed because the cloud tint has to agree with it — see `CLOUD_TINTS`.
+ */
+export function skyGlowStopFor(state: TimeState): string {
+  const stops = skyStopsFor(state);
+  return stops[stops.length - 1] as string;
+}
 
 /** The sky stops for a time state, top of frame to horizon. */
 export function skyStopsFor(state: TimeState): readonly string[] {
@@ -161,9 +184,18 @@ const CLOUD_TINTS: Readonly<Record<TimeState, string>> = {
   afternoon: 'sand_04',
   sunset: 'sky_warm_04',
   evening: 'sky_warm_02',
-  // Sodium glow off the city below, which is the whole reason a night cloud is visible.
-  night: 'light_amber_01',
-  midnight: 'sky_warm_00',
+  /*
+   * After dark the cloud tint is **the sky's own glow stop**, and that is a rule rather
+   * than a coincidence: a night cloud is visible only because the city is lighting it,
+   * so it has to be the colour of the light the sky is showing. They were picked
+   * independently before, and the two disagreed — amber clouds under a violet midnight,
+   * which reads as two different nights in one frame.
+   *
+   * Both are darker than they were, too. A cloud lit from below is dim; `light_amber_01`
+   * was bright enough to make the bank the brightest thing in a night sky.
+   */
+  night: skyGlowStopFor(TimeState.Night),
+  midnight: skyGlowStopFor(TimeState.Midnight),
 };
 
 /** The palette colour id a cloud layer is tinted with, for a time state. */

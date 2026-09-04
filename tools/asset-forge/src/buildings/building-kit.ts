@@ -34,7 +34,7 @@
  * across a wide frontage would stop reading as either.
  */
 
-import { PIXELS_PER_METER, rampToneId } from '@carstasy/game-data';
+import { BUILDING_GLOW_ROLLS, PIXELS_PER_METER, buildingGlowAssetId, rampToneId } from '@carstasy/game-data';
 import { createRng } from '@carstasy/utilities';
 import type { Rng } from '@carstasy/utilities';
 import { PixelCanvas } from '../canvas.js';
@@ -409,21 +409,37 @@ export function forgeBuildingKit(): Map<string, PixelCanvas> {
     pieces.set(`${style}/floor_02.png`, floor2);
     pieces.set(`${style}/roof_01.png`, forgeRoof(style));
 
-    const lit = (piece: string, base: PixelCanvas): PixelCanvas =>
-      forgeEmissiveFrom(base, streamFor(`${style}_${piece}_lit`), {
-        litWindowChance: LIT_WINDOW_CHANCE,
-        /*
-         * Dimmer than the distance panels' mix, weighted to the *bottom* of the
-         * `glass_lit` ramp. Same reasoning as the coverage above: a street frontage
-         * fills far more of the screen than a skyline does, so it has to contribute
-         * less light per pixel to end up looking equally lit.
-         */
-        windowTones: ['glass_lit_00', 'glass_lit_00', 'glass_lit_01'],
-      });
-    pieces.set(`${style}/ground_glow_01.png`, lit('ground', ground));
-    pieces.set(`${style}/door_glow_01.png`, lit('door', door));
-    pieces.set(`${style}/floor_glow_01.png`, lit('floor_01', floor1));
-    pieces.set(`${style}/floor_glow_02.png`, lit('floor_02', floor2));
+    /*
+     * Three lit rolls of each piece, not one. A storey is drawn as a tile sprite
+     * repeating one module across a whole frontage, so a single companion lights the
+     * identical windows in every module of every building on the street. Three rolls,
+     * chosen per building and per span of a storey, is what breaks that grid up — and
+     * because each is an independent roll over the same piece, the *number* of lit
+     * windows varies too, not just which ones.
+     */
+    const bases: readonly [string, PixelCanvas][] = [
+      ['ground_01', ground],
+      ['door_01', door],
+      ['floor_01', floor1],
+      ['floor_02', floor2],
+    ];
+    for (const [piece, base] of bases) {
+      for (let roll = 1; roll <= BUILDING_GLOW_ROLLS; roll++) {
+        pieces.set(
+          `${style}/${buildingGlowAssetId(piece, roll)}.png`,
+          forgeEmissiveFrom(base, streamFor(`${style}_${piece}_lit_${roll}`), {
+            litWindowChance: LIT_WINDOW_CHANCE,
+            /*
+             * Dimmer than the distance panels' mix, weighted to the *bottom* of the
+             * `glass_lit` ramp. Same reasoning as the coverage above: a street frontage
+             * fills far more of the screen than a skyline does, so it has to contribute
+             * less light per pixel to end up looking equally lit.
+             */
+            windowTones: ['glass_lit_00', 'glass_lit_00', 'glass_lit_01'],
+          }),
+        );
+      }
+    }
   }
   return pieces;
 }
