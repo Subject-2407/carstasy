@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { PALETTE_HEX_SET, PIXELS_PER_METER, getRamp, rgbToHex } from '@carstasy/game-data';
+import {
+  BUILDING_PIECES,
+  PALETTE_HEX_SET,
+  PIXELS_PER_METER,
+  buildingGlowPieces,
+  getRamp,
+  rgbToHex,
+} from '@carstasy/game-data';
 import {
   BUILDING_KIT,
   FLOOR_PX,
@@ -30,7 +37,7 @@ function palette(canvas: PixelCanvas): Set<string> {
 }
 
 describe('the building kit', () => {
-  it('ships five pieces and four night overlays for each of seven styles', () => {
+  it('ships five pieces and three lit rolls of each lightable one, for seven styles', () => {
     /*
      * A building is composed from these, not drawn: adding a style is nine more pieces,
      * not a new set of buildings. Four generic styles (generation may pick among them)
@@ -38,8 +45,10 @@ describe('the building kit', () => {
      *
      * The `_glow_` pieces are the emissive companions — the same piece with its windows
      * lit, derived from the piece itself rather than redrawn, so a lit window is
-     * guaranteed to land on a window. There is no `roof_glow_01`: a parapet has nothing
-     * to light.
+     * guaranteed to land on a window. There are three rolls of each because a storey is
+     * drawn as a *tile sprite* repeating one module, and one companion would light the
+     * identical windows in every module of every building on the street. The roof cap
+     * has none: a parapet has nothing to light.
      */
     expect([...kit.keys()].sort()).toEqual([
       ...[
@@ -51,17 +60,9 @@ describe('the building kit', () => {
         'office',
         'stucco',
       ].flatMap((style) =>
-        [
-          'door_01',
-          'door_glow_01',
-          'floor_01',
-          'floor_02',
-          'floor_glow_01',
-          'floor_glow_02',
-          'ground_01',
-          'ground_glow_01',
-          'roof_01',
-        ].map((piece) => `${style}/${piece}.png`),
+        [...BUILDING_PIECES, ...buildingGlowPieces()]
+          .map((piece) => `${style}/${piece}.png`)
+          .sort(),
       ),
     ]);
     expect(BUILDING_KIT.styles).toEqual([
@@ -157,7 +158,7 @@ describe('windows light by ramp remap, not by a second asset', () => {
      */
     for (const [name, glow] of kit) {
       if (!name.includes('_glow_')) continue;
-      const base = kit.get(name.replace(/_glow_(\d+)\.png$/, (_, n: string) => `_${n}.png`));
+      const base = kit.get(name.replace(/_glow_\d+\.png$/, '.png'));
       expect(base, `${name} has no piece to belong to`).toBeDefined();
       expect(glow.width, name).toBe((base as typeof glow).width);
       expect(glow.height, name).toBe((base as typeof glow).height);

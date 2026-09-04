@@ -438,7 +438,30 @@ export class WorldScene extends Phaser.Scene {
       pools: {
         tiles: new ObjectPool({
           create: () => this.add.tileSprite(0, 0, 1, 1, '__MISSING'),
-          reset: (tile) => tile.setVisible(false).setAlpha(1),
+          /*
+           * Every property any borrower sets, put back — not just the ones today's
+           * borrowers happen to set.
+           *
+           * The blend mode is the one that bit: a building's lit-window overlay borrows
+           * a tile and makes it additive, and when that tile came back and was handed
+           * out again as a road surface it was *still* additive. Dark asphalt drawn
+           * additively over a dark background is invisible, and a building tile drawn
+           * that way looks half transparent — which is why it appeared only after
+           * driving far enough for a glow tile to be recycled into an ordinary slot,
+           * and why it looked like missing artwork rather than like a pooling bug.
+           *
+           * This class's own doc names that failure ("still invisible, still tinted");
+           * the lesson is that `reset` has to be exhaustive by construction rather than
+           * a list of what the current callers remember to undo.
+           */
+          reset: (tile) =>
+            tile
+              .setVisible(false)
+              .setAlpha(1)
+              .setBlendMode(Phaser.BlendModes.NORMAL)
+              .setTint(0xffffff)
+              .setFlipX(false)
+              .setFlipY(false),
           dispose: (tile) => tile.destroy(),
           // Roughly a screenful, so the first second of play is not also the first
           // second of allocation.
@@ -447,13 +470,15 @@ export class WorldScene extends Phaser.Scene {
         }),
         images: new ObjectPool({
           create: () => this.add.image(0, 0, '__MISSING'),
-          /*
-           * Blend mode is reset along with the rest: a glow overlay borrows an image
-           * and sets it additive, and the next borrower would otherwise inherit that
-           * and draw a building as a light source.
-           */
+          // Same exhaustive reset as the tiles above, and for the same reason.
           reset: (image) =>
-            image.setVisible(false).setAlpha(1).setFlipX(false).setBlendMode(Phaser.BlendModes.NORMAL),
+            image
+              .setVisible(false)
+              .setAlpha(1)
+              .setBlendMode(Phaser.BlendModes.NORMAL)
+              .setTint(0xffffff)
+              .setFlipX(false)
+              .setFlipY(false),
           dispose: (image) => image.destroy(),
           /*
            * Sized for the densest district rather than for the old prototype corridor.

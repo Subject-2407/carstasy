@@ -26,52 +26,80 @@ export const BUILDING_PIECES = ['ground_01', 'door_01', 'floor_01', 'floor_02', 
 export type BuildingPiece = (typeof BUILDING_PIECES)[number];
 
 /**
- * The emissive companions: the same pieces with their windows lit.
+ * The words a piece name starts with. What separates a style from a piece.
  *
- * Drawn additively over their piece after dark, so a street frontage has lit windows
- * the way the distance layers behind it do. There is no `roof_glow_01`, because a
- * parapet has no windows — a piece only gets a companion if it has something to light.
+ * No building style contains any of them, which is what makes the split below
+ * unambiguous however many segments either half runs to.
  */
-export const BUILDING_GLOW_PIECES = [
-  'ground_glow_01',
-  'door_glow_01',
-  'floor_glow_01',
-  'floor_glow_02',
-] as const;
+export const BUILDING_PIECE_WORDS = ['ground', 'door', 'floor', 'roof'] as const;
+
+/** The pieces that have windows, and so can have their lights on. */
+export const BUILDING_LIGHTABLE_PIECES = ['ground_01', 'door_01', 'floor_01', 'floor_02'] as const;
+
+/**
+ * How many different lit patterns each lightable piece ships.
+ *
+ * One was not enough, and the reason is tiling. A storey is drawn as a *tile sprite*
+ * repeating one 32 px module across the whole frontage, so a single companion lights
+ * the identical windows in every module of every storey of every building on the
+ * street — a perfect grid, which is the graph-paper look the sparse coverage inside
+ * each companion was already trying to avoid. Three rolls, picked per building, per
+ * storey and per span of a storey, is what breaks the grid up.
+ */
+export const BUILDING_GLOW_ROLLS = 3;
+
+/**
+ * The emissive companion of a piece: `<piece>_glow_<roll>`.
+ *
+ * A plain suffix, unlike the props' rule (`env_..._streetlight_01` becomes
+ * `env_..._streetlight_glow_01`, infixed before the variant). Two rules is one more
+ * than ideal, and this is the honest reason: a piece already carries a variant index of
+ * its own, and a companion needs a second one for which lit pattern it is. Infixing
+ * would have to interleave the two indices into one number and the mapping stops being
+ * readable.
+ */
+export function buildingGlowAssetId(baseAssetId: string, roll: number): string {
+  return `${baseAssetId}_glow_${String(roll).padStart(2, '0')}`;
+}
+
+/** Every glow piece name for the kit, e.g. `floor_01_glow_02`. */
+export function buildingGlowPieces(): readonly string[] {
+  const pieces: string[] = [];
+  for (const piece of BUILDING_LIGHTABLE_PIECES) {
+    for (let roll = 1; roll <= BUILDING_GLOW_ROLLS; roll++) {
+      pieces.push(buildingGlowAssetId(piece, roll));
+    }
+  }
+  return pieces;
+}
 
 /**
  * Split a building asset id into its style and its piece.
  *
  * `building_<style>_<piece>`, where the style may contain underscores of its own
- * (`capitol_records`, `chinese_theatre`) and the piece is either two segments
- * (`ground_01`) or three when it is an emissive companion (`floor_glow_01`). Parsed
- * from the right, which is the only end where the shape is known: pop the variant
- * digits, pop `glow` if it is there, pop the piece word, and whatever is left is the
- * style.
+ * (`capitol_records`, `chinese_theatre`) and the piece may be anything from two
+ * segments (`ground_01`) to four (`floor_01_glow_02`). The split is the *first segment
+ * that is a piece word*: everything before it is the style, everything from it on is
+ * the piece.
  *
- * The earlier rule — "the piece is always exactly the last two segments" — could not
- * express a companion at all, and was the thing that had to give when the street's own
- * buildings gained one. Returns `null` for an id that is not a building piece, so a
- * caller can tell "not a building" from "a building I could not parse".
+ * This is the third version of this rule and the first one that does not need changing
+ * every time a piece gains a suffix. "The piece is the last two segments" broke on the
+ * first companion; counting from the right and special-casing `glow` broke on the
+ * second lit roll. Naming the boundary directly is what stops the pattern repeating.
+ *
+ * Returns `null` for an id that is not a building piece, so a caller can tell "not a
+ * building" from "a building I could not parse".
  */
 export function splitBuildingAssetId(assetId: string): { style: string; piece: string } | null {
   const parts = assetId.split('_');
   if (parts[0] !== 'building') return null;
 
-  const tail: string[] = [];
   const rest = parts.slice(1);
-  const variant = rest.pop();
-  if (variant === undefined || !/^\d+$/.test(variant)) return null;
-  tail.unshift(variant);
+  const boundary = rest.findIndex((part) => (BUILDING_PIECE_WORDS as readonly string[]).includes(part));
+  // A style before the piece, and a piece with at least a variant index after its word.
+  if (boundary < 1 || boundary > rest.length - 2) return null;
 
-  if (rest[rest.length - 1] === 'glow') tail.unshift(rest.pop() as string);
-
-  const word = rest.pop();
-  if (word === undefined) return null;
-  tail.unshift(word);
-
-  const style = rest.join('_');
-  return style.length === 0 ? null : { style, piece: tail.join('_') };
+  return { style: rest.slice(0, boundary).join('_'), piece: rest.slice(boundary).join('_') };
 }
 
 /** A building's style token, or `null` when the id is not a building piece. */
@@ -86,5 +114,5 @@ export function buildingPieceFromAssetId(assetId: string): string | null {
 
 /** Every piece id for a style, base pieces first and then their emissive companions. */
 export function buildingPieceIds(style: string): readonly string[] {
-  return [...BUILDING_PIECES, ...BUILDING_GLOW_PIECES].map((piece) => `building_${style}_${piece}`);
+  return [...BUILDING_PIECES, ...buildingGlowPieces()].map((piece) => `building_${style}_${piece}`);
 }

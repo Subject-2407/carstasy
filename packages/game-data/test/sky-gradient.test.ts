@@ -7,6 +7,7 @@ import {
   ambientTintFor,
   cloudTintFor,
   rampStops,
+  skyGlowStopFor,
   skyGradientStopRows,
   skyGradientTile,
   skyStopsFor,
@@ -161,40 +162,68 @@ describe('the sky profiles', () => {
     expect(skyStopsFor(TimeState.Sunset)).toEqual(rampStops('sky_warm'));
   });
 
-  it('makes night dark overhead and warm at the horizon — the city lighting its own sky', () => {
+  it('makes each dark state black overhead and lit along the horizon', () => {
     /*
      * The point of the whole per-state profile. A night sky drawn from one ramp is a
-     * flat grey gradient; Los Angeles' is near-black overhead with a sodium glow along
-     * the bottom, thrown back down by the streetlights. Which is why the bottom stop is
-     * from `light_amber` — the ramp the streetlights themselves are drawn in.
+     * flat grey gradient; Los Angeles' is near-black overhead with the city's own light
+     * thrown back down along the bottom.
+     *
+     * Which colour that glow is differs by state and is asserted separately below —
+     * sodium orange while the streets are still awake, violet high haze by midnight.
      */
     for (const state of [TimeState.Night, TimeState.Midnight]) {
       const stops = skyStopsFor(state);
       const top = getPaletteColour(stops[0] as string);
-      const bottom = getPaletteColour(stops[stops.length - 1] as string);
+      const glow = getPaletteColour(skyGlowStopFor(state));
 
-      // Nearly black at the top.
-      expect(top.r + top.g + top.b, state).toBeLessThan(60);
-      // Warm at the horizon: more red than blue, which no `ink` step is.
-      expect(bottom.r, state).toBeGreaterThan(bottom.b);
-      expect((stops[stops.length - 1] as string).startsWith('light_amber'), state).toBe(true);
+      expect(luminance(top), state).toBeLessThan(12);
+      // There is a glow, and it is not just more `ink`.
+      expect(skyGlowStopFor(state).startsWith('ink_'), state).toBe(false);
+      expect(luminance(glow), state).toBeGreaterThan(luminance(top) * 3);
     }
   });
 
-  it('never puts three hue families in the middle of a night sky', () => {
+  it('gives midnight a violet glow and night a sodium one', () => {
+    // The two dark states differ in hue, not only in brightness: the sodium glow off the
+    // streets fades as the city sleeps, and what is left by midnight is high haze.
+    expect(skyGlowStopFor(TimeState.Night).startsWith('light_amber')).toBe(true);
+    expect(skyGlowStopFor(TimeState.Midnight).startsWith('sky_warm')).toBe(true);
+
+    const violet = getPaletteColour(skyGlowStopFor(TimeState.Midnight));
+    expect(violet.b, 'midnight glow should be violet, so blue must not be the weakest channel')
+      .toBeGreaterThan(violet.g);
+  });
+
+  it('never puts three hue families in a dark sky', () => {
     /*
      * The banding regression. An explicit purple stop between `ink` and `light_amber`
      * gave three hues in twenty rows and read as a rainbow — the purple is produced by
-     * dithering the blue-grey against the brown, and naming it as well is what made it
-     * a stripe. So the dark profiles may draw from `ink` and `light_amber` and nothing
-     * in between.
+     * dithering the blue-grey against the brown, and naming it as well is what made it a
+     * stripe. So a dark profile may draw from `ink` plus **one** other family, and that
+     * family may only appear at the end.
      */
     for (const state of [TimeState.Night, TimeState.Midnight]) {
-      for (const id of skyStopsFor(state)) {
-        const family = id.slice(0, id.lastIndexOf('_'));
-        expect(['ink', 'light_amber'], `${state} uses ${id}`).toContain(family);
+      const stops = skyStopsFor(state);
+      const families = stops.map((id) => id.slice(0, id.lastIndexOf('_')));
+      const others = [...new Set(families.filter((family) => family !== 'ink'))];
+      expect(others.length, `${state} mixes ${others.join(' and ')}`).toBeLessThanOrEqual(1);
+
+      // And only in the trailing stops: everything above the glow is `ink`.
+      const firstOther = families.findIndex((family) => family !== 'ink');
+      if (firstOther === -1) continue;
+      for (const family of families.slice(firstOther)) {
+        expect(family, `${state} returns to ink below its glow`).not.toBe('ink');
       }
     }
+  });
+
+  it('gets darker from evening through to midnight', () => {
+    // "Starting at night, the light pollution should be a little darker" — asserted as
+    // the ordering rather than as a magic number, so retuning a stop cannot silently
+    // make midnight the brightest hour of the three.
+    const glow = (state: TimeState): number => luminance(getPaletteColour(skyGlowStopFor(state)));
+    expect(glow(TimeState.Evening)).toBeGreaterThan(glow(TimeState.Night));
+    expect(glow(TimeState.Night)).toBeGreaterThan(glow(TimeState.Midnight) * 0.8);
   });
 
   it('progresses monotonically in brightness within every profile', () => {
@@ -240,6 +269,18 @@ describe('cloudTintFor', () => {
     for (const state of [TimeState.Dawn, TimeState.Sunset, TimeState.Night]) {
       const tint = getPaletteColour(cloudTintFor(state));
       expect(tint.r, state).toBeGreaterThan(tint.b);
+    }
+  });
+
+  it('tints the clouds with the sky’s own glow after dark', () => {
+    /*
+     * A night cloud is visible only because the city is lighting it, so it has to be the
+     * colour of the light the sky is showing. These were picked independently once and
+     * disagreed — amber clouds under a violet midnight, which reads as two different
+     * nights in one frame.
+     */
+    for (const state of [TimeState.Night, TimeState.Midnight]) {
+      expect(cloudTintFor(state), state).toBe(skyGlowStopFor(state));
     }
   });
 

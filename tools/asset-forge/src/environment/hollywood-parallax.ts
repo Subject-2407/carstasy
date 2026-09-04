@@ -718,9 +718,29 @@ function forgeRidgeFarGlow(): PixelCanvas {
       cursor += 4 * SIGN_SCALE;
     }
   }
+
+  /*
+   * Half the halo, checkerboarded away.
+   *
+   * A solid one-pixel ring was still too much: the overlay is composited additively, so
+   * every halo pixel blooms, and a ring right around a six-by-ten letter is a fifth of
+   * the sign's area glowing at full strength. Dropping every other pixel is the pixel-art
+   * way to halve a glow's weight without going to a soft edge, which binary alpha cannot
+   * express anyway. Positional rather than random, so it stays a texture and not noise.
+   */
+  for (let y = 0; y < canvas.height; y++) {
+    for (let x = 0; x < canvas.width; x++) {
+      if ((x + y) % 2 === 0) continue;
+      if (canvas.get(x, y) === null) continue;
+      canvas.clear(x, y);
+    }
+  }
+
+  // The faces last, undithered, and one step down the ramp from the brightest — the
+  // core carries the read and the halo only has to suggest spill.
   let cursor = left;
   for (const letter of SIGN_WORD) {
-    drawGlyph(canvas, letter, cursor, signTop, 'glass_lit_02', SIGN_SCALE);
+    drawGlyph(canvas, letter, cursor, signTop, 'glass_lit_01', SIGN_SCALE);
     cursor += 4 * SIGN_SCALE;
   }
 

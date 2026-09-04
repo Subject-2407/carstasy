@@ -27,9 +27,11 @@
 
 import Phaser from 'phaser';
 import {
+  BUILDING_GLOW_ROLLS,
   BUILDING_PIECES,
   DEFAULT_PEDESTRIAN_PATH_WIDTH_M,
   LANE_SPACING_M,
+  buildingGlowAssetId,
   buildingStyleFromAssetId as canonicalBuildingStyle,
   metresToPixels,
 } from '@carstasy/game-data';
@@ -135,6 +137,14 @@ export interface StreetViewPools {
 
 /** Height of the kerb face, native pixels. Matches the forged art. */
 const KERB_PX = 4;
+
+/**
+ * Width of one building module, native pixels. Matches the kit's own `MODULE_PX`.
+ *
+ * Only used to count how many modules wide a frontage is when splitting its lit
+ * storeys into spans, so it wants the kit's number rather than a derived one.
+ */
+const MODULE_PX = 32;
 
 /**
  * How lit the street is, and whether the lamps are on.
@@ -537,19 +547,24 @@ export class StreetView {
   }
 
   /**
-   * Light one storey of a building, if this storey happens to be lit.
+   * Light one storey of a building — in spans, some of them dark.
    *
-   * Whether it is comes from a hash of the building's id and the storey number, so a
-   * frontage has some floors on and some dark and the pattern is *stable*: the same
-   * building lights the same windows every time its chunk streams in, rather than
-   * reshuffling every time you drive past it. That is the same reasoning as the props'
-   * sway phase, and the reason neither uses a counter.
+   * Three sources of variation, and it needs all three, because a storey is drawn as a
+   * *tile sprite* repeating one 32 px module across the whole frontage and every one of
+   * those repeats is otherwise identical:
    *
-   * Per storey rather than per building because a whole block lit uniformly reads as an
-   * office being cleaned, and per storey rather than per module because the module is
-   * tiled — a decision per module is not available without a tile sprite per module,
-   * which is three hundred display objects for one office block. The variation *within*
-   * a lit storey is baked into the companion art instead (`LIT_WINDOW_CHANCE`).
+   * - the storey is split into spans of about six modules, each decided separately, so
+   *   a floor can be lit at one end and dark at the other;
+   * - each lit span picks one of the kit's lit rolls of that piece
+   *   (`BUILDING_GLOW_ROLLS`), which changes both *which* windows are on and *how
+   *   many*;
+   * - and the whole thing is keyed off the building's own id, so it is stable — the
+   *   same frontage lights the same windows every time its chunk streams back in,
+   *   rather than reshuffling each time you drive past.
+   *
+   * Spans rather than modules: a decision per module would need a tile sprite per
+   * module, which is three hundred display objects for one office block. A handful of
+   * spans buys most of the variation for three or four.
    */
   private litStorey(
     content: ChunkContent,
@@ -562,21 +577,36 @@ export class StreetView {
     height: number,
     depth: number,
   ): void {
-    const glowKey = glowKeyFor(pieceAssetId);
-    if (glowKey === null || !this.scene.textures.exists(glowKey)) return;
-    // Roughly three storeys in five. Enough that a street reads as inhabited, few
-    // enough that the dark ones still register as dark.
-    if (hashStringToSeed(`${building.id}:${storey}`) % 100 >= 58) return;
+    // About six modules per span, and never more than four spans on one storey.
+    const modules = Math.max(1, Math.round(width / MODULE_PX));
+    const spans = Math.max(1, Math.min(4, Math.round(modules / 6)));
 
-    const glow = this.tile(content, glowKey, x, y, width, height, depth + 1);
-    if (glow === null) return;
-    /*
-     * Untinted and additive: it is the light, not something the light falls on. Hidden
-     * rather than skipped when the lamps are off, so a time-of-day change is a
-     * visibility flip instead of a restream.
-     */
-    glow.setBlendMode(Phaser.BlendModes.ADD).clearTint().setVisible(this.lighting.lightsOn);
-    content.glowTiles.push(glow);
+    for (let span = 0; span < spans; span++) {
+      const roll = hashStringToSeed(`${building.id}:${storey}:${span}`);
+      // Roughly three spans in five are lit. Enough that a street reads as inhabited,
+      // few enough that the dark ones still register as dark.
+      if (roll % 100 >= 58) continue;
+
+      const glowKey = buildingGlowAssetId(pieceAssetId, (roll % BUILDING_GLOW_ROLLS) + 1);
+      if (!this.scene.textures.exists(glowKey)) continue;
+
+      /*
+       * Span bounds from rounded fractions of the width rather than a fixed span width,
+       * so the spans tile the frontage exactly and the last one cannot leave a sliver
+       * of unlit wall against the edge of the building.
+       */
+      const from = Math.round((width * span) / spans);
+      const to = Math.round((width * (span + 1)) / spans);
+      const glow = this.tile(content, glowKey, x + from, y, to - from, height, depth + 1);
+      if (glow === null) continue;
+      /*
+       * Untinted and additive: it is the light, not something the light falls on. Hidden
+       * rather than skipped when the lamps are off, so a time-of-day change is a
+       * visibility flip instead of a restream.
+       */
+      glow.setBlendMode(Phaser.BlendModes.ADD).clearTint().setVisible(this.lighting.lightsOn);
+      content.glowTiles.push(glow);
+    }
   }
 
   /**
@@ -718,9 +748,25 @@ export class StreetView {
     content.glowing.length = 0;
   }
 
-  /** Hide a chunk that is resident but off screen. */
+  /**
+   * Hide a chunk that is resident but off screen.
+   *
+   * Runs every frame, which is why the emissive objects are handled *after* the general
+   * pass rather than being excluded from it. They are subsets of `tiles` and `images`,
+   * so the first two loops turn them on with everything else; the last two turn them
+   * back off unless the lights are actually on.
+   *
+   * Getting this wrong is what lit every building and every streetlight at noon: the
+   * lighting change set their visibility correctly, and then the next frame's culling
+   * pass immediately overrode it. A visibility flag with two owners needs the one that
+   * runs last to know about the other.
+   */
   setVisible(_index: number, content: ChunkContent, visible: boolean): void {
     for (const tile of content.tiles) tile.setVisible(visible);
     for (const image of content.images) image.setVisible(visible);
+
+    const lit = visible && this.lighting.lightsOn;
+    for (const tile of content.glowTiles) tile.setVisible(lit);
+    for (const glowing of content.glowing) glowing.image.setVisible(lit);
   }
 }
