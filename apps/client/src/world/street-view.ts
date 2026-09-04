@@ -44,6 +44,7 @@ import type {
   Road,
 } from '@carstasy/region-schema';
 import { DEPTH_BIAS, depthFor, localY } from './world-geometry.js';
+import { hashStringToSeed } from '@carstasy/utilities';
 import {
   glowAlpha,
   glowKeyFor,
@@ -110,6 +111,14 @@ export interface ChunkContent {
   index: number;
   tiles: Phaser.GameObjects.TileSprite[];
   images: Phaser.GameObjects.Image[];
+  /**
+   * Subset of `tiles`: the buildings' lit-window overlays.
+   *
+   * Tracked separately because they are light sources and must never take the ambient
+   * tint the rest of the street does — multiplying a lit window by the darkness it is
+   * pushing back makes it dimmest at midnight.
+   */
+  glowTiles: Phaser.GameObjects.TileSprite[];
   /*
    * Subsets of `images`, not separate objects. The pool still owns every image and
    * still gets all of them back through `images`; these are the ones something has to
@@ -251,7 +260,14 @@ export class StreetView {
 
   /** Build everything visible in one chunk. */
   load(index: number, bounds: { startM: number; endM: number }): ChunkContent {
-    const content: ChunkContent = { index, tiles: [], images: [], swaying: [], glowing: [] };
+    const content: ChunkContent = {
+      index,
+      tiles: [],
+      images: [],
+      glowTiles: [],
+      swaying: [],
+      glowing: [],
+    };
     const startPx = metresToPixels(bounds.startM);
     const widthPx = metresToPixels(bounds.endM - bounds.startM);
     const fill = this.fill(index);
@@ -468,9 +484,17 @@ export class StreetView {
   private drawBuilding(content: ChunkContent, building: Building): void {
     const style = buildingStyleFromAssetId(building.assetId);
     const ground = `building_${style}_ground_01`;
-    const floor = `building_${style}_floor_01`;
     const roof = `building_${style}_roof_01`;
     const door = `building_${style}_door_01`;
+    /*
+     * Two upper-storey variants, alternating. The kit has always forged `floor_02` — a
+     * wider opening with a balcony rail under it — and this only ever drew `floor_01`,
+     * so half the kit was unused and every storey of every building was the identical
+     * band of windows. Alternating costs nothing and is most of what stops a tall
+     * frontage reading as one texture stretched upward.
+     */
+    const floorFor = (storey: number): string =>
+      `building_${style}_floor_0${(storey % 2) + 1}`;
 
     const widthPx = metresToPixels(building.widthM);
     const leftPx = metresToPixels(building.xM);
@@ -484,18 +508,14 @@ export class StreetView {
 
     // Ground floor.
     this.tile(content, ground, leftPx, baseY - FLOOR_PX, widthPx, FLOOR_PX, depth);
+    this.litStorey(content, building, ground, 0, leftPx, baseY - FLOOR_PX, widthPx, FLOOR_PX, depth);
 
     // Upper storeys.
     for (let storey = 1; storey < storeys; storey++) {
-      this.tile(
-        content,
-        floor,
-        leftPx,
-        baseY - FLOOR_PX * (storey + 1),
-        widthPx,
-        FLOOR_PX,
-        depth,
-      );
+      const top = baseY - FLOOR_PX * (storey + 1);
+      const piece = floorFor(storey);
+      this.tile(content, piece, leftPx, top, widthPx, FLOOR_PX, depth);
+      this.litStorey(content, building, piece, storey, leftPx, top, widthPx, FLOOR_PX, depth);
     }
 
     // Roof cap.
@@ -514,6 +534,49 @@ export class StreetView {
     if (entrance?.interiorId !== undefined) {
       this.image(content, door, metresToPixels(entrance.xM), baseY, depth + 1, { x: 0.5, y: 1 });
     }
+  }
+
+  /**
+   * Light one storey of a building, if this storey happens to be lit.
+   *
+   * Whether it is comes from a hash of the building's id and the storey number, so a
+   * frontage has some floors on and some dark and the pattern is *stable*: the same
+   * building lights the same windows every time its chunk streams in, rather than
+   * reshuffling every time you drive past it. That is the same reasoning as the props'
+   * sway phase, and the reason neither uses a counter.
+   *
+   * Per storey rather than per building because a whole block lit uniformly reads as an
+   * office being cleaned, and per storey rather than per module because the module is
+   * tiled — a decision per module is not available without a tile sprite per module,
+   * which is three hundred display objects for one office block. The variation *within*
+   * a lit storey is baked into the companion art instead (`LIT_WINDOW_CHANCE`).
+   */
+  private litStorey(
+    content: ChunkContent,
+    building: Building,
+    pieceAssetId: string,
+    storey: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    depth: number,
+  ): void {
+    const glowKey = glowKeyFor(pieceAssetId);
+    if (glowKey === null || !this.scene.textures.exists(glowKey)) return;
+    // Roughly three storeys in five. Enough that a street reads as inhabited, few
+    // enough that the dark ones still register as dark.
+    if (hashStringToSeed(`${building.id}:${storey}`) % 100 >= 58) return;
+
+    const glow = this.tile(content, glowKey, x, y, width, height, depth + 1);
+    if (glow === null) return;
+    /*
+     * Untinted and additive: it is the light, not something the light falls on. Hidden
+     * rather than skipped when the lamps are off, so a time-of-day change is a
+     * visibility flip instead of a restream.
+     */
+    glow.setBlendMode(Phaser.BlendModes.ADD).clearTint().setVisible(this.lighting.lightsOn);
+    content.glowTiles.push(glow);
   }
 
   /**
@@ -615,11 +678,18 @@ export class StreetView {
   setLighting(chunks: Iterable<ChunkContent>, lighting: StreetLighting): void {
     this.lighting = lighting;
     for (const content of chunks) {
-      const glows = new Set(content.glowing.map((glowing) => glowing.image));
-      for (const tile of content.tiles) tile.setTint(lighting.ambient);
+      const glowImages = new Set(content.glowing.map((glowing) => glowing.image));
+      const glowTiles = new Set(content.glowTiles);
+      for (const tile of content.tiles) {
+        if (glowTiles.has(tile)) continue;
+        tile.setTint(lighting.ambient);
+      }
       for (const image of content.images) {
-        if (glows.has(image)) continue;
+        if (glowImages.has(image)) continue;
         image.setTint(lighting.ambient);
+      }
+      for (const tile of content.glowTiles) {
+        tile.clearTint().setVisible(lighting.lightsOn);
       }
       for (const glowing of content.glowing) {
         glowing.image.clearTint().setVisible(lighting.lightsOn);
@@ -641,8 +711,9 @@ export class StreetView {
     }
     content.tiles.length = 0;
     content.images.length = 0;
-    // These held references to images the pool has just taken back; leaving them would
-    // animate a sprite that now belongs to a different chunk.
+    // These held references to objects the pools have just taken back; leaving them
+    // would animate or re-light a sprite that now belongs to a different chunk.
+    content.glowTiles.length = 0;
     content.swaying.length = 0;
     content.glowing.length = 0;
   }

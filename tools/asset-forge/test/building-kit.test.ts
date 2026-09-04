@@ -30,46 +30,39 @@ function palette(canvas: PixelCanvas): Set<string> {
 }
 
 describe('the building kit', () => {
-  it('ships five pieces for each of seven styles', () => {
-    // A building is composed from these, not drawn: adding a style is five more
-    // pieces, not a new set of buildings. Four generic (generation may pick among
-    // them) plus three landmarks (authored anchors only, never generated).
+  it('ships five pieces and four night overlays for each of seven styles', () => {
+    /*
+     * A building is composed from these, not drawn: adding a style is nine more pieces,
+     * not a new set of buildings. Four generic styles (generation may pick among them)
+     * plus three landmarks (authored anchors only, never generated).
+     *
+     * The `_glow_` pieces are the emissive companions — the same piece with its windows
+     * lit, derived from the piece itself rather than redrawn, so a lit window is
+     * guaranteed to land on a window. There is no `roof_glow_01`: a parapet has nothing
+     * to light.
+     */
     expect([...kit.keys()].sort()).toEqual([
-      'brick/door_01.png',
-      'brick/floor_01.png',
-      'brick/floor_02.png',
-      'brick/ground_01.png',
-      'brick/roof_01.png',
-      'capitol_records/door_01.png',
-      'capitol_records/floor_01.png',
-      'capitol_records/floor_02.png',
-      'capitol_records/ground_01.png',
-      'capitol_records/roof_01.png',
-      'chinese_theatre/door_01.png',
-      'chinese_theatre/floor_01.png',
-      'chinese_theatre/floor_02.png',
-      'chinese_theatre/ground_01.png',
-      'chinese_theatre/roof_01.png',
-      'marquee/door_01.png',
-      'marquee/floor_01.png',
-      'marquee/floor_02.png',
-      'marquee/ground_01.png',
-      'marquee/roof_01.png',
-      'moderne/door_01.png',
-      'moderne/floor_01.png',
-      'moderne/floor_02.png',
-      'moderne/ground_01.png',
-      'moderne/roof_01.png',
-      'office/door_01.png',
-      'office/floor_01.png',
-      'office/floor_02.png',
-      'office/ground_01.png',
-      'office/roof_01.png',
-      'stucco/door_01.png',
-      'stucco/floor_01.png',
-      'stucco/floor_02.png',
-      'stucco/ground_01.png',
-      'stucco/roof_01.png',
+      ...[
+        'brick',
+        'capitol_records',
+        'chinese_theatre',
+        'marquee',
+        'moderne',
+        'office',
+        'stucco',
+      ].flatMap((style) =>
+        [
+          'door_01',
+          'door_glow_01',
+          'floor_01',
+          'floor_02',
+          'floor_glow_01',
+          'floor_glow_02',
+          'ground_01',
+          'ground_glow_01',
+          'roof_01',
+        ].map((piece) => `${style}/${piece}.png`),
+      ),
     ]);
     expect(BUILDING_KIT.styles).toEqual([
       'stucco',
@@ -146,8 +139,53 @@ describe('windows light by ramp remap, not by a second asset', () => {
      */
     for (const [name, canvas] of kit) {
       if (name.includes('roof')) continue;
+      // A companion is the *result* of the remap, so it is `glass_lit` and not `glass`;
+      // it gets its own assertion below.
+      if (name.includes('_glow_')) continue;
       const glassPixels = [...palette(canvas)].filter((hex) => GLASS_HEXES.has(hex));
       expect(glassPixels.length, `${name} has no glass`).toBeGreaterThan(0);
+    }
+  });
+
+  it('lights each companion’s windows on the same canvas as the piece they belong to', () => {
+    /*
+     * The companion is derived from the piece by recolouring the pixels that are already
+     * `glass` or an unlit lamp, which is what makes registration free: the two are the
+     * same drawing, one of them lit. A "redraw it in glow mode" pass would have to
+     * reproduce the piece's random draws exactly and would break the first time anyone
+     * added a `chance` call.
+     */
+    for (const [name, glow] of kit) {
+      if (!name.includes('_glow_')) continue;
+      const base = kit.get(name.replace(/_glow_(\d+)\.png$/, (_, n: string) => `_${n}.png`));
+      expect(base, `${name} has no piece to belong to`).toBeDefined();
+      expect(glow.width, name).toBe((base as typeof glow).width);
+      expect(glow.height, name).toBe((base as typeof glow).height);
+
+      // Something is lit, and every lit pixel sits where the piece drew something.
+      expect(glow.opaqueCount(), `${name} lights nothing`).toBeGreaterThan(0);
+      for (let y = 0; y < glow.height; y++) {
+        for (let x = 0; x < glow.width; x++) {
+          if (!glow.isOpaque(x, y)) continue;
+          expect(
+            (base as typeof glow).isOpaque(x, y),
+            `${name} lights ${x},${y}, where the piece is transparent`,
+          ).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('draws a companion only in lit colours, because it is the light', () => {
+    const lit = new Set([
+      ...getRamp('glass_lit').colours.map((colour) => colour.hex),
+      ...getRamp('light_amber').colours.map((colour) => colour.hex),
+    ]);
+    for (const [name, canvas] of kit) {
+      if (!name.includes('_glow_')) continue;
+      for (const hex of palette(canvas)) {
+        expect(lit.has(hex), `${name} emits ${hex}, which is not a lit colour`).toBe(true);
+      }
     }
   });
 

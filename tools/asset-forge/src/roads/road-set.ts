@@ -540,6 +540,33 @@ function forgeStreetLight(): PixelCanvas {
   return canvas;
 }
 
+/**
+ * The street light's emissive overlay: the lens, lit.
+ *
+ * The same canvas at the same origin as the fitting, so it is drawn at the identical
+ * position and only its alpha and blend mode differ — and the fitting itself is
+ * untouched, which matters because every area in the ring except Hollywood's own
+ * signature districts uses it. Before this, the five districts on the shared fitting had
+ * no lit state at all: their streetlights stayed dark all night while the ones on
+ * Hollywood's ornate post came on.
+ *
+ * A hard-edged halo in two steps rather than a soft falloff, because a soft one needs
+ * partial alpha and partial alpha is what the pixel contract forbids (invariant 8).
+ */
+function forgeStreetLightGlow(): PixelCanvas {
+  const width = 20;
+  const height = 56;
+  const canvas = new PixelCanvas(width, height);
+  const postX = width - 4;
+
+  // Centred on the lens `forgeStreetLight` puts at `(postX - 14 .. -11, 5)`.
+  const lensX = postX - 12;
+  canvas.fillCircle(lensX, 5, 4, 'light_head_01');
+  canvas.fillCircle(lensX, 5, 3, 'light_head_02');
+  canvas.fillRect(lensX - 2, 4, 5, 2, 'light_head_03');
+  return canvas;
+}
+
 // ---------------------------------------------------------------------------
 
 /** Everything this generator produces, keyed by path under `assets/roads/`. */
@@ -578,6 +605,7 @@ export function forgeRoadSet(): Map<string, PixelCanvas> {
     ['sign/stop_01.png', forgeSign('stop')],
 
     ['light/street_01.png', forgeStreetLight()],
+    ['light/street_glow_01.png', forgeStreetLightGlow()],
   ]);
 }
 

@@ -40,6 +40,7 @@ import { PixelCanvas } from './canvas.js';
 import { encodePng } from './png.js';
 import { forgeHollywoodParallax } from './environment/hollywood-parallax.js';
 import { forgeHollywoodProps } from './environment/hollywood-props.js';
+import { forgeBuildingKit } from './buildings/building-kit.js';
 
 /**
  * The facade row Hollywood's own panels are bottomed out on.
@@ -259,6 +260,52 @@ async function main(): Promise<number> {
    * a pavement band, a carriageway and a row of the area's own furniture, at the rows
    * the client would put them on.
    */
+  /*
+   * A terrace of the building kit along the facade line, so the street's own frontages
+   * are in the frame and not just the distance layers. Composed the way `StreetView`
+   * composes them — a ground floor, alternating upper storeys, a roof cap — with the
+   * same per-storey lit decision, so a night frame shows what the game shows.
+   */
+  const kit = forgeBuildingKit();
+  const FLOOR_PX = 48;
+  const facadeRow = FACADE_SCREEN_Y;
+  const terrace: readonly [string, number, number, number][] = [
+    ['stucco', 0, 128, 3],
+    ['brick', 128, 96, 2],
+    ['moderne', 224, 112, 4],
+    ['office', 336, 112, 3],
+    // A gap from 448 to the right edge, so the hills and the sign behind the street
+    // stay in frame. A terrace across the whole width would hide the layers this tool
+    // exists to judge.
+  ];
+  for (const [style, left, width, storeys] of terrace) {
+    for (let storey = 0; storey < storeys; storey++) {
+      const piece = storey === 0 ? 'ground_01' : `floor_0${(storey % 2) + 1}`;
+      const top = facadeRow - FLOOR_PX * (storey + 1);
+      for (const [name, emit] of [[piece, false], [piece.replace(/_(\d+)$/, '_glow_$1'), true]] as const) {
+        if (emit && !lighting.artificialLightsOn) continue;
+        // Roughly three storeys in five are lit, matching `StreetView.litStorey`.
+        if (emit && (style.length * 7 + storey * 13) % 5 >= 3) continue;
+        const tile = kit.get(`${style}/${name}.png`);
+        if (tile === undefined) continue;
+        for (let y = 0; y < tile.height; y++) {
+          for (let x = 0; x < width; x++) {
+            const pixel = tile.get(x % tile.width, y);
+            if (pixel === null) continue;
+            const shaded = emit
+              ? pixel
+              : {
+                  r: Math.round((pixel.r * ambient.r) / 255),
+                  g: Math.round((pixel.g * ambient.g) / 255),
+                  b: Math.round((pixel.b * ambient.b) / 255),
+                };
+            frame.set(left + x, top + y, nearestPaletteColour(shaded));
+          }
+        }
+      }
+    }
+  }
+
   const groundRow = FACADE_SCREEN_Y + 4;
   frame.fillRect(0, FACADE_SCREEN_Y, NATIVE_WIDTH, 6, 'sand_02');
   frame.hLine(0, FACADE_SCREEN_Y, NATIVE_WIDTH, 'sand_03');

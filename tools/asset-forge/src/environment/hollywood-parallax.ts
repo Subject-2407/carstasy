@@ -55,8 +55,7 @@
 import { createRng } from '@carstasy/utilities';
 import type { Rng } from '@carstasy/utilities';
 import { PixelCanvas } from '../canvas.js';
-import { getRamp, rampColour, rgbToHex } from '@carstasy/game-data';
-import { drawGlyph, drawStarDecal, glyphWordWidth } from '../shapes.js';
+import { drawGlyph, drawStarDecal, forgeEmissiveFrom, glyphWordWidth } from '../shapes.js';
 
 const HOLLYWOOD_SEED = 'carstasy.hollywood.parallax.v1';
 
@@ -696,22 +695,30 @@ function forgeRidgeFarGlow(): PixelCanvas {
   const { signTop, left } = signLayout();
 
   /*
-   * A halo pass first, then the faces over it. Drawn as two hard-edged rings rather
-   * than a soft falloff, because a soft one needs partial alpha and partial alpha is
-   * what the pixel contract forbids — the floodlit spill around lettering is a couple
-   * of discrete steps or it is nothing.
+   * The halo is a **one-pixel dilation** of the letters: the same glyphs at the same
+   * scale, drawn four times offset by one pixel each way, with the lit faces on top.
+   *
+   * The first version drew it as a glyph one scale step *larger* (3 instead of 2),
+   * which is not a halo — a 3x glyph is 9x15 against the letter's 6x10, so it overhung
+   * by three pixels to the right and five below, and at the sign's 8 px letter pitch
+   * neighbouring halos ran into each other. The result was a solid bar of light roughly
+   * half again the size of the sign it was supposed to be lighting. Dilation keeps the
+   * glow the shape of the thing glowing, which is the only thing a halo has to do.
    */
+  const dilation: readonly [number, number][] = [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+  ];
+  for (const [dx, dy] of dilation) {
+    let cursor = left;
+    for (const letter of SIGN_WORD) {
+      drawGlyph(canvas, letter, cursor + dx, signTop + dy, 'glass_lit_00', SIGN_SCALE);
+      cursor += 4 * SIGN_SCALE;
+    }
+  }
   let cursor = left;
-  for (const letter of SIGN_WORD) {
-    drawGlyph(canvas, letter, cursor - 1, signTop - 1, 'glass_lit_00', SIGN_SCALE + 1);
-    cursor += 4 * SIGN_SCALE;
-  }
-  cursor = left;
-  for (const letter of SIGN_WORD) {
-    drawGlyph(canvas, letter, cursor, signTop, 'glass_lit_01', SIGN_SCALE);
-    cursor += 4 * SIGN_SCALE;
-  }
-  cursor = left;
   for (const letter of SIGN_WORD) {
     drawGlyph(canvas, letter, cursor, signTop, 'glass_lit_02', SIGN_SCALE);
     cursor += 4 * SIGN_SCALE;
@@ -1184,73 +1191,6 @@ function forgeLowRise(): PixelCanvas {
 }
 
 // ---------------------------------------------------------------------------
-// Emissive companions
-// ---------------------------------------------------------------------------
-
-/**
- * Turn a finished panel into its emissive companion by lighting the pixels that are
- * *already* the lit-able parts of it.
- *
- * The obvious way to build a night panel is to run the generator again in a "glow mode"
- * that draws only the bright bits. That requires every random draw in the generator to
- * happen identically in both modes, so a lit window lands on a window rather than on a
- * wall — which couples the two passes through the RNG stream and breaks quietly the
- * next time anyone adds a `chance` call.
- *
- * This reads the base panel instead. A window is drawn in the `glass` ramp and a lamp in
- * the unlit end of `light_head`/`light_amber`, throughout the whole asset pipeline and
- * by convention rather than by accident (it is the same convention that lets the
- * building kit light a window by ramp remap). So the emissive panel is a *recolour of
- * those pixels*: perfectly registered by construction, with no shared stream at all.
- *
- * The result is drawn additively over the base at an alpha the region clock drives, so
- * there is still exactly one hillside asset and one city asset — no day/night pair of
- * either (invariant 7).
- */
-function forgeEmissiveFrom(
-  base: PixelCanvas,
-  options: { seedLabel: string; litWindowChance: number },
-): PixelCanvas {
-  const canvas = new PixelCanvas(base.width, base.height);
-  const rng = streamFor(options.seedLabel);
-
-  const GLASS = new Set(getRamp('glass').colours.map((colour) => colour.hex));
-  const LAMPS = new Set([
-    rampColour('light_head', 0).hex,
-    rampColour('light_amber', 0).hex,
-  ]);
-
-  for (let y = 0; y < base.height; y++) {
-    for (let x = 0; x < base.width; x++) {
-      const pixel = base.get(x, y);
-      if (pixel === null) continue;
-      const hex = rgbToHex(pixel);
-
-      if (LAMPS.has(hex)) {
-        // A lamp is on whenever the lights are on; no coin flip.
-        canvas.plot(x, y, 'light_amber_03');
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-          if (canvas.isOpaque(x + dx, y + dy)) continue;
-          canvas.plot(x + dx, y + dy, 'light_amber_01');
-        }
-        continue;
-      }
-
-      if (!GLASS.has(hex)) continue;
-      /*
-       * Windows light sparsely. A building at nine in the evening is mostly dark, and a
-       * fully lit grid reads as graph paper — the same reason the base panel scatters
-       * its windows rather than drawing every one.
-       */
-      if (!rng.chance(options.litWindowChance)) continue;
-      canvas.plot(x, y, rng.chance(0.3) ? 'glass_lit_02' : 'glass_lit_01');
-    }
-  }
-
-  return canvas;
-}
-
-// ---------------------------------------------------------------------------
 
 /** Everything this generator produces, keyed by path under `assets/environment/`. */
 export function forgeHollywoodParallax(): Map<string, PixelCanvas> {
@@ -1275,9 +1215,9 @@ export function forgeHollywoodParallax(): Map<string, PixelCanvas> {
      */
     ['hollywood/skyline_far_glow_01.png', forgeRidgeFarGlow()],
     // Hillside houses: a handful of windows on, scattered up a dark canyon.
-    ['hollywood/skyline_canyon_glow_01.png', forgeEmissiveFrom(canyon, { seedLabel: 'canyon_lit', litWindowChance: 0.55 })],
+    ['hollywood/skyline_canyon_glow_01.png', forgeEmissiveFrom(canyon, streamFor('canyon_lit'), { litWindowChance: 0.55 })],
     // The boulevard's own buildings, and the lamps on their rooftop signage.
-    ['hollywood/skyline_mid_glow_01.png', forgeEmissiveFrom(lowRise, { seedLabel: 'lowrise_lit', litWindowChance: 0.32 })],
+    ['hollywood/skyline_mid_glow_01.png', forgeEmissiveFrom(lowRise, streamFor('lowrise_lit'), { litWindowChance: 0.32 })],
   ]);
 }
 

@@ -26,23 +26,65 @@ export const BUILDING_PIECES = ['ground_01', 'door_01', 'floor_01', 'floor_02', 
 export type BuildingPiece = (typeof BUILDING_PIECES)[number];
 
 /**
- * Recover a building's style token from one of its own asset ids
- * (`building_<style>_<piece>`, e.g. `building_capitol_records_ground_01`).
+ * The emissive companions: the same pieces with their windows lit.
  *
- * The piece suffix is always exactly two underscore-joined segments, so slicing those
- * off the *end* — rather than reading a fixed second segment — is what lets a style
- * contain underscores of its own without being cut short at the first one. Returns
- * `null` for an id that is not a building piece at all, so a caller can tell "not a
- * building" from "a building whose style I could not read".
+ * Drawn additively over their piece after dark, so a street frontage has lit windows
+ * the way the distance layers behind it do. There is no `roof_glow_01`, because a
+ * parapet has no windows — a piece only gets a companion if it has something to light.
  */
-export function buildingStyleFromAssetId(assetId: string): string | null {
+export const BUILDING_GLOW_PIECES = [
+  'ground_glow_01',
+  'door_glow_01',
+  'floor_glow_01',
+  'floor_glow_02',
+] as const;
+
+/**
+ * Split a building asset id into its style and its piece.
+ *
+ * `building_<style>_<piece>`, where the style may contain underscores of its own
+ * (`capitol_records`, `chinese_theatre`) and the piece is either two segments
+ * (`ground_01`) or three when it is an emissive companion (`floor_glow_01`). Parsed
+ * from the right, which is the only end where the shape is known: pop the variant
+ * digits, pop `glow` if it is there, pop the piece word, and whatever is left is the
+ * style.
+ *
+ * The earlier rule — "the piece is always exactly the last two segments" — could not
+ * express a companion at all, and was the thing that had to give when the street's own
+ * buildings gained one. Returns `null` for an id that is not a building piece, so a
+ * caller can tell "not a building" from "a building I could not parse".
+ */
+export function splitBuildingAssetId(assetId: string): { style: string; piece: string } | null {
   const parts = assetId.split('_');
-  if (parts.length < 4 || parts[0] !== 'building') return null;
-  const style = parts.slice(1, -2).join('_');
-  return style.length === 0 ? null : style;
+  if (parts[0] !== 'building') return null;
+
+  const tail: string[] = [];
+  const rest = parts.slice(1);
+  const variant = rest.pop();
+  if (variant === undefined || !/^\d+$/.test(variant)) return null;
+  tail.unshift(variant);
+
+  if (rest[rest.length - 1] === 'glow') tail.unshift(rest.pop() as string);
+
+  const word = rest.pop();
+  if (word === undefined) return null;
+  tail.unshift(word);
+
+  const style = rest.join('_');
+  return style.length === 0 ? null : { style, piece: tail.join('_') };
 }
 
-/** Every piece id for a style, in `BUILDING_PIECES` order. */
+/** A building's style token, or `null` when the id is not a building piece. */
+export function buildingStyleFromAssetId(assetId: string): string | null {
+  return splitBuildingAssetId(assetId)?.style ?? null;
+}
+
+/** A building's piece token, or `null` when the id is not a building piece. */
+export function buildingPieceFromAssetId(assetId: string): string | null {
+  return splitBuildingAssetId(assetId)?.piece ?? null;
+}
+
+/** Every piece id for a style, base pieces first and then their emissive companions. */
 export function buildingPieceIds(style: string): readonly string[] {
-  return BUILDING_PIECES.map((piece) => `building_${style}_${piece}`);
+  return [...BUILDING_PIECES, ...BUILDING_GLOW_PIECES].map((piece) => `building_${style}_${piece}`);
 }
