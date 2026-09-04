@@ -18,7 +18,7 @@
  * texture-bind optimisation and belongs with the rest of the performance pass (P9-T6).
  */
 
-import { buildingStyleFromAssetId } from '@carstasy/game-data';
+import { splitBuildingAssetId } from '@carstasy/game-data';
 import type { BakedArea, BakedRegion, InteriorDefinition } from '@carstasy/region-schema';
 
 /** Where the asset tree is served from. Vite serves the repository's `assets/` at root. */
@@ -92,14 +92,14 @@ export function spritePathFor(assetId: string, vehicleBrandId?: string): string 
      * (`capitol_records`, `chinese_theatre`) — the generic branch's "first segment is
      * the group" assumption would split those into `capitol/records_ground_01.png`.
      *
-     * The style comes from `@carstasy/game-data`'s canonical parser rather than from a
-     * local slice. This branch used to do its own, and it and the client renderer's
-     * copy had already drifted apart once on exactly the multi-word case above.
+     * Both halves come from `@carstasy/game-data`'s canonical parser rather than from a
+     * local slice. This branch used to do its own, and it and the client renderer's copy
+     * had already drifted apart once on the multi-word case above; a local
+     * "piece is the last two segments" would now also mis-split `floor_glow_01`.
      */
-    const style = buildingStyleFromAssetId(assetId);
-    if (style === null) return null;
-    const piece = rest.slice(-2).join('_');
-    return `${ASSET_BASE}/${root}/${style}/${piece}.png`;
+    const split = splitBuildingAssetId(assetId);
+    if (split === null) return null;
+    return `${ASSET_BASE}/${root}/${split.style}/${split.piece}.png`;
   }
 
   // Everything else is one grouping directory and a file: `roads/asphalt/lane_01.png`.

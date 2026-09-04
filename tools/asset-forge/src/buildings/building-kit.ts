@@ -38,7 +38,15 @@ import { PIXELS_PER_METER, rampToneId } from '@carstasy/game-data';
 import { createRng } from '@carstasy/utilities';
 import type { Rng } from '@carstasy/utilities';
 import { PixelCanvas } from '../canvas.js';
-import { drawColonnade, drawDiscStackCap, drawMarqueeCanopy, drawPagodaCap, grain, window } from '../shapes.js';
+import {
+  drawColonnade,
+  drawDiscStackCap,
+  drawMarqueeCanopy,
+  drawPagodaCap,
+  forgeEmissiveFrom,
+  grain,
+  window,
+} from '../shapes.js';
 
 /** Module width in metres, matching the road tile so a facade lines up with a kerb. */
 export const MODULE_M = 2;
@@ -363,15 +371,59 @@ function forgeRoof(style: BuildingStyle): PixelCanvas {
 
 const STYLES: readonly BuildingStyle[] = [...GENERIC_STYLES, ...LANDMARK_STYLES];
 
-/** Everything this generator produces, keyed by path under `assets/buildings/`. */
+/**
+ * How much of a lit storey's glazing is actually on.
+ *
+ * Low, and lower than it first looks like it should be. These panes are big — a
+ * shopfront window is twenty-four pixels across, where a window on a distance panel is
+ * one or two — and the overlay is composited additively, so every lit pixel saturates
+ * toward white regardless of the tone it is drawn in. Coverage is therefore the only
+ * control over how bright a lit building reads, and at 0.72 the frontages came out as
+ * solid yellow rectangles that swamped everything else in the frame. At 0.4 a pane
+ * dithers into something that reads as a lit window with structure behind the glass.
+ */
+const LIT_WINDOW_CHANCE = 0.4;
+
+/**
+ * Everything this generator produces, keyed by path under `assets/buildings/`.
+ *
+ * Each piece with windows in it also gets an emissive companion, derived from the piece
+ * itself by lighting the pixels that are already in the `glass` ramp
+ * (`forgeEmissiveFrom`). Deriving rather than redrawing is what guarantees a lit window
+ * lands on a window: the two are the same drawing, one of them recoloured.
+ *
+ * The roof cap has no companion — a parapet has nothing to light — which is also why
+ * this is a list of the pieces that get one rather than a blanket pass over all five.
+ */
 export function forgeBuildingKit(): Map<string, PixelCanvas> {
   const pieces = new Map<string, PixelCanvas>();
   for (const style of STYLES) {
-    pieces.set(`${style}/ground_01.png`, forgeGround(style));
-    pieces.set(`${style}/door_01.png`, forgeDoor(style));
-    pieces.set(`${style}/floor_01.png`, forgeFloor(style, 1));
-    pieces.set(`${style}/floor_02.png`, forgeFloor(style, 2));
+    const ground = forgeGround(style);
+    const door = forgeDoor(style);
+    const floor1 = forgeFloor(style, 1);
+    const floor2 = forgeFloor(style, 2);
+
+    pieces.set(`${style}/ground_01.png`, ground);
+    pieces.set(`${style}/door_01.png`, door);
+    pieces.set(`${style}/floor_01.png`, floor1);
+    pieces.set(`${style}/floor_02.png`, floor2);
     pieces.set(`${style}/roof_01.png`, forgeRoof(style));
+
+    const lit = (piece: string, base: PixelCanvas): PixelCanvas =>
+      forgeEmissiveFrom(base, streamFor(`${style}_${piece}_lit`), {
+        litWindowChance: LIT_WINDOW_CHANCE,
+        /*
+         * Dimmer than the distance panels' mix, weighted to the *bottom* of the
+         * `glass_lit` ramp. Same reasoning as the coverage above: a street frontage
+         * fills far more of the screen than a skyline does, so it has to contribute
+         * less light per pixel to end up looking equally lit.
+         */
+        windowTones: ['glass_lit_00', 'glass_lit_00', 'glass_lit_01'],
+      });
+    pieces.set(`${style}/ground_glow_01.png`, lit('ground', ground));
+    pieces.set(`${style}/door_glow_01.png`, lit('door', door));
+    pieces.set(`${style}/floor_glow_01.png`, lit('floor_01', floor1));
+    pieces.set(`${style}/floor_glow_02.png`, lit('floor_02', floor2));
   }
   return pieces;
 }

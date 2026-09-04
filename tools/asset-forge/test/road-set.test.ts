@@ -40,6 +40,7 @@ describe('the road set', () => {
       'kerb/far_01.png',
       'kerb/near_01.png',
       'light/street_01.png',
+      'light/street_glow_01.png',
       'marking/dash_01.png',
       'marking/double_01.png',
       'marking/solid_01.png',
@@ -236,15 +237,29 @@ describe('markings are separate from the surface', () => {
 });
 
 describe('roadside furniture', () => {
-  it('draws the street light unlit, with no lit twin', () => {
+  it('draws the street light unlit, with no lit copy of the fitting', () => {
     /*
-     * There is no lit variant and there never will be: the glow is a runtime light
-     * source over a neutral base asset. Day and night copies of everything is exactly
-     * what invariant 7 exists to prevent.
+     * This assertion was originally "no lit twin, and there never will be", listing
+     * `light/street_01.png` as the only light asset. That was the right rule stated
+     * slightly too broadly, and it is worth saying exactly where the line is now that
+     * there *is* a second file.
+     *
+     * What invariant 7 forbids is a **day copy and a night copy of the same artwork** —
+     * two versions of the fitting, picked between by the hour. What it asks for instead
+     * is neutral base art with the lighting applied at runtime, and an additive overlay
+     * composited over the fitting is precisely that: the fitting is drawn once, unlit,
+     * and the overlay is the light. Hollywood's own ornate post has worked that way
+     * since it was added; before this the five districts on the *shared* fitting had no
+     * lit state at all and their streetlights stayed dark all night.
+     *
+     * So: the fitting itself still has nothing emissive in it, and there is still
+     * exactly one of it.
      */
-    expect([...set.keys()].filter((name) => name.includes('light'))).toEqual(['light/street_01.png']);
+    const lightAssets = [...set.keys()].filter((name) => name.startsWith('light/'));
+    expect(lightAssets.sort()).toEqual(['light/street_01.png', 'light/street_glow_01.png']);
+
     const canvas = tile('light/street_01.png');
-    // Nothing in it is emissive-bright.
+    // Nothing in the fitting is emissive-bright.
     for (let y = 0; y < canvas.height; y++) {
       for (let x = 0; x < canvas.width; x++) {
         const pixel = canvas.get(x, y);
@@ -252,6 +267,20 @@ describe('roadside furniture', () => {
         expect(pixel.r + pixel.g + pixel.b, `${x},${y}`).toBeLessThan(600);
       }
     }
+  });
+
+  it('gives the street light an overlay that is only the lens, on the same canvas', () => {
+    const fitting = tile('light/street_01.png');
+    const glow = tile('light/street_glow_01.png');
+
+    // Same canvas, so it is drawn at the identical position and only its alpha differs.
+    expect(glow.width).toBe(fitting.width);
+    expect(glow.height).toBe(fitting.height);
+
+    // And only the lamp: an overlay covering the post would hide the thing it lights.
+    const coverage = glow.opaqueCount() / (glow.width * glow.height);
+    expect(coverage).toBeGreaterThan(0);
+    expect(coverage).toBeLessThan(0.15);
   });
 
   it('leaves the sign plate blank, so one sign serves every limit', () => {

@@ -223,6 +223,22 @@ export class ParallaxRenderer {
     this.views.get(id)?.emissive?.setVisible(visible);
   }
 
+  /**
+   * Make a layer's tile re-read its texture, for artwork that is repainted at runtime.
+   *
+   * The sky is a canvas texture the scene rewrites when the hour changes
+   * (`rendering/sky-gradient.ts`). A `TileSprite` does not notice: it caches a tiling
+   * pattern from the frame it was handed, so new pixels in the same canvas keep drawing
+   * as the old ones until it is pointed at the texture again. `setTexture` with the key
+   * it already has is what forces that, and it is a no-op for every layer whose art
+   * comes from a file and never changes.
+   */
+  refreshLayerTexture(id: ParallaxLayerId): void {
+    const tile = this.views.get(id)?.tile;
+    if (tile === undefined || tile === null) return;
+    tile.setTexture(tile.texture.key);
+  }
+
   destroy(): void {
     for (const view of this.views.values()) {
       view.tile?.destroy();

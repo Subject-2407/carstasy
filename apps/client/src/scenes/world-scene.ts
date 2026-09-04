@@ -1490,6 +1490,9 @@ export class WorldScene extends Phaser.Scene {
     const ambientTint = (ambient.r << 16) | (ambient.g << 8) | ambient.b;
 
     buildSkyTexture(this, { state, horizonPx: this.skyHorizonPx });
+    // The canvas was repainted under the tile sprite, which caches its own pattern —
+    // without this the sky keeps drawing whatever hour the scene started at.
+    this.parallax.refreshLayerTexture('sky');
 
     for (const view of this.parallax.layers) {
       const { id, factor } = view.layer;

@@ -10,7 +10,7 @@
  * than one generator wants to draw belongs from now on.
  */
 
-import { rampToneId } from '@carstasy/game-data';
+import { getRamp, rampColour, rampToneId, rgbToHex } from '@carstasy/game-data';
 import type { Rng } from '@carstasy/utilities';
 import { PixelCanvas } from './canvas.js';
 
@@ -235,4 +235,92 @@ export function grain(canvas: PixelCanvas, rng: Rng, ramp: string, density = 0.0
       canvas.plot(x, y, rng.chance(0.5) ? rampToneId(ramp, 0.25) : rampToneId(ramp, 0.75));
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Emissive companions
+// ---------------------------------------------------------------------------
+
+/**
+ * Turn a finished panel into its emissive companion by lighting the pixels that are
+ * *already* the lit-able parts of it.
+ *
+ * The obvious way to build a night panel is to run the generator again in a "glow mode"
+ * that draws only the bright bits. That requires every random draw in the generator to
+ * happen identically in both modes, so a lit window lands on a window rather than on a
+ * wall — which couples the two passes through the RNG stream and breaks quietly the
+ * next time anyone adds a `chance` call.
+ *
+ * This reads the base panel instead. A window is drawn in the `glass` ramp and a lamp in
+ * the unlit end of `light_head`/`light_amber`, throughout the whole asset pipeline and
+ * by convention rather than by accident (it is the same convention that lets the
+ * building kit light a window by ramp remap). So the emissive panel is a *recolour of
+ * those pixels*: perfectly registered by construction, with no shared stream at all.
+ *
+ * The result is drawn additively over the base at an alpha the region clock drives, so
+ * there is still exactly one hillside asset and one city asset — no day/night pair of
+ * either (invariant 7).
+ */
+/**
+ * Tones a lit window is drawn in, picked uniformly.
+ *
+ * Repeats are the weighting: two thirds `glass_lit_01` to one third `glass_lit_02`
+ * keeps a scatter of brighter panes among the rest without any of them being the same
+ * flat colour.
+ */
+const DEFAULT_WINDOW_TONES: readonly string[] = Object.freeze([
+  'glass_lit_01',
+  'glass_lit_01',
+  'glass_lit_02',
+]);
+
+export function forgeEmissiveFrom(
+  base: PixelCanvas,
+  rng: Rng,
+  options: { litWindowChance: number; windowTones?: readonly string[] },
+): PixelCanvas {
+  const canvas = new PixelCanvas(base.width, base.height);
+
+  const GLASS = new Set(getRamp('glass').colours.map((colour) => colour.hex));
+  const LAMPS = new Set([
+    rampColour('light_head', 0).hex,
+    rampColour('light_amber', 0).hex,
+  ]);
+
+  for (let y = 0; y < base.height; y++) {
+    for (let x = 0; x < base.width; x++) {
+      const pixel = base.get(x, y);
+      if (pixel === null) continue;
+      const hex = rgbToHex(pixel);
+
+      if (LAMPS.has(hex)) {
+        // A lamp is on whenever the lights are on; no coin flip.
+        canvas.plot(x, y, 'light_amber_03');
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          if (canvas.isOpaque(x + dx, y + dy)) continue;
+          canvas.plot(x + dx, y + dy, 'light_amber_01');
+        }
+        continue;
+      }
+
+      if (!GLASS.has(hex)) continue;
+      /*
+       * Windows light sparsely. A building at nine in the evening is mostly dark, and a
+       * fully lit grid reads as graph paper — the same reason the base panel scatters
+       * its windows rather than drawing every one.
+       *
+       * Sparseness is also the only control there is over *brightness*. The overlay is
+       * composited additively, so a lit pixel saturates toward white whatever tone it
+       * is drawn in; what decides how bright a window reads is how much of it is lit.
+       * A pane dithered at 40% reads as a lit window with structure in it, and the same
+       * pane at 72% reads as a solid yellow rectangle — which is what a street frontage
+       * looked like on the first pass, because its shopfront panes are twenty-four
+       * pixels across where a distance panel's window is one.
+       */
+      if (!rng.chance(options.litWindowChance)) continue;
+      canvas.plot(x, y, rng.pick(options.windowTones ?? DEFAULT_WINDOW_TONES));
+    }
+  }
+
+  return canvas;
 }

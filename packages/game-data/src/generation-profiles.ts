@@ -230,6 +230,9 @@ const genericStreetlights = (spacingM: number): PropScatter => ({
   assetIds: ['road_light_street_01'],
   line: 'far_kerb',
   spacingM,
+  // The shared fitting has an emissive companion of its own now, so the five districts
+  // that use it are lit after dark rather than only the ones with Hollywood's own post.
+  glows: true,
 });
 
 const hollywoodPalms = (spacingM: number): PropScatter => ({
