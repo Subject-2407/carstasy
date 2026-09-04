@@ -14,11 +14,12 @@ import {
   laneSpeedLimitKph,
   laneSurface,
   nearestLane,
+  nearestSurfaceY,
   parallaxOffsetPx,
   roadLength,
   zoneContains,
 } from '../src/index.js';
-import type { Lane, Road } from '../src/index.js';
+import type { Lane, PedestrianPath, Road } from '../src/index.js';
 import { validArea } from './fixture.js';
 
 const definition = validArea();
@@ -69,6 +70,38 @@ describe('lane geometry', () => {
     const restricted: Lane = { ...open, allowedVehicleCategories: ['sedan', 'coupe'] };
     expect(laneAdmits(restricted, 'sedan')).toBe(true);
     expect(laneAdmits(restricted, 'truck')).toBe(false);
+  });
+
+  it('reports how deep the area is, from its own nearest surface edge', () => {
+    /*
+     * What a renderer fits the area on screen with. The service road's single lane sits
+     * furthest from the facade (baseline 6 m), so its band's near edge — not the main
+     * street's, and not a pavement's — is the area's depth.
+     */
+    const side = definition.roads[1] as Road;
+    const outermost = laneBand(side, side.lanes[0] as Lane);
+    expect(nearestSurfaceY(definition)).toBeCloseTo(outermost.bottomY, 10);
+
+    // A pedestrian surface counts too: an avatar can stand at its near edge, so a
+    // pavement past the last kerb makes the area deeper than its roads alone.
+    const deepPavement = {
+      ...(definition.pedestrianPaths[0] as PedestrianPath),
+      id: 'path_main_south',
+      centreY: 9,
+      widthM: 2,
+    };
+    expect(
+      nearestSurfaceY({
+        ...definition,
+        pedestrianPaths: [...definition.pedestrianPaths, deepPavement],
+      }),
+    ).toBeCloseTo(10, 10);
+  });
+
+  it('never reports a depth above the ground plane itself', () => {
+    // An area whose every surface sits beyond the facade line still stands on y = 0,
+    // so a renderer fitting it never has to reason about a negative depth.
+    expect(nearestSurfaceY({ ...definition, roads: [], pedestrianPaths: [] })).toBe(0);
   });
 
   it('measures road length and finds a lane by id across roads', () => {

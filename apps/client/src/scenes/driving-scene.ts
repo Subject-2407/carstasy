@@ -38,6 +38,7 @@ import { FollowCamera } from '../game/camera.js';
 import { InputManager } from '../input/input-manager.js';
 import { EngineAudio } from '../audio/engine-audio.js';
 import { registerVehicleDebugSection } from '../ui/vehicle-debug-section.js';
+import { HUD_TOP_PX } from '../ui/hud-layout.js';
 import engineManifest from '../../../../assets/vehicles/meridian/vehicle_sedan_001/metadata/audio.json';
 import type { EngineAudioManifest } from '@carstasy/audio-forge';
 
@@ -46,6 +47,9 @@ export const DRIVING_SCENE_KEY = 'driving';
 /** Length of the test strip, metres. Long enough to reach top speed and stop again. */
 const STRIP_LENGTH_M = CHUNK_WIDTH_M * 24;
 
+/** Height of the visible ground band below the road surface, native pixels. */
+const GROUND_DEPTH_PX = Math.round(NATIVE_HEIGHT * 0.25);
+
 /**
  * Where the ground line sits *on screen*, in native pixels.
  *
@@ -53,11 +57,12 @@ const STRIP_LENGTH_M = CHUNK_WIDTH_M * 24;
  * the two is what put the entire test strip 518 pixels below the viewport on the first
  * run: the road was drawn at screen coordinates, and the camera then treated them as
  * world coordinates and offset them again.
+ *
+ * Placed so the ground band bottoms out on the fixed HUD rather than running underneath
+ * it — the same rule the world scene follows (`groundScreenYFor`), which is what makes
+ * the HUD the floor every scene stands on instead of a strip laid over one.
  */
-const GROUND_SCREEN_Y = Math.round(NATIVE_HEIGHT * 0.72);
-
-/** Height of the visible ground band below the road surface, native pixels. */
-const GROUND_DEPTH_PX = NATIVE_HEIGHT - GROUND_SCREEN_Y;
+const GROUND_SCREEN_Y = HUD_TOP_PX - GROUND_DEPTH_PX;
 
 const colour = (id: string): number => Number.parseInt(getPaletteColour(id).hex.slice(1), 16);
 

@@ -16,9 +16,11 @@
  * (SRS §27.4). If a new area needs engine code, the design is wrong.
  */
 
-import { CHUNK_WIDTH_M } from '@carstasy/game-data';
+import { CHUNK_WIDTH_M, DEFAULT_PEDESTRIAN_PATH_WIDTH_M } from '@carstasy/game-data';
 import type { Area, Region } from '@carstasy/shared-types';
+import { laneBand } from './road.js';
 import type { Road, RoadNode } from './road.js';
+import { pathBand } from './surfaces.js';
 import type { Building, PedestrianPath, SpawnPoint, Zone } from './surfaces.js';
 import type { ParallaxLayer } from './parallax.js';
 import type { Prop } from './props.js';
@@ -77,6 +79,32 @@ export function* eachLane(
   for (const road of area.roads) {
     for (const lane of road.lanes) yield { road, lane };
   }
+}
+
+/**
+ * The nearest — deepest, largest y — edge any of the area's own surfaces reaches, metres.
+ *
+ * The area's own answer to "how much depth does this street actually occupy", and the
+ * one number a renderer needs to fit it on screen: a six-lane boulevard with pavements
+ * either side is nearly nine metres deep, a two-lane beach road under four, and a
+ * viewport tall enough for the widest of them wastes a third of the screen on the
+ * narrowest. Every lane's own occupancy band and every pedestrian surface counts,
+ * because those are exactly the places an entity can *be* — a car in the outermost lane
+ * or an avatar at the kerb edge has to be visible, not clipped by whatever the deepest
+ * road happens to be.
+ *
+ * Ground level (`0`) is the floor, so an area whose surfaces all sit above the ground
+ * plane still reports the plane itself rather than a negative depth.
+ */
+export function nearestSurfaceY(area: AreaDefinition): number {
+  let deepest = 0;
+  for (const { road, lane } of eachLane(area)) {
+    deepest = Math.max(deepest, laneBand(road, lane).bottomY);
+  }
+  for (const path of area.pedestrianPaths) {
+    deepest = Math.max(deepest, pathBand(path, DEFAULT_PEDESTRIAN_PATH_WIDTH_M).bottomY);
+  }
+  return deepest;
 }
 
 /** Find a lane and its road by id, or `null`. */

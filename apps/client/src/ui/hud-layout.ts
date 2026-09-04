@@ -20,7 +20,7 @@
  */
 
 import { NATIVE_HEIGHT } from '@carstasy/game-data';
-import { LINE_ADVANCE } from './pixel-font.js';
+import { LINE_ADVANCE } from './pixel-font-metrics.js';
 
 /** The most lines any one HUD column ever asks for (the right column's tyre/steer
  * telemetry: STEER, TURN, SLIP, GRIP, TRACTION, SURFACE). */

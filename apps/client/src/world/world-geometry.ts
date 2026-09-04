@@ -16,8 +16,9 @@
  *
  * **The ground plane's screen row is the container's job, not this module's.** Every
  * world-space object — street, buildings, avatar, car, the inside of a garage — is
- * positioned in plain world pixels, and whatever container holds it is placed at
- * `GROUND_SCREEN_Y`. Adding the ground row here as well was the first version, and it
+ * positioned in plain world pixels, and whatever container holds it is placed at the
+ * area's ground row (`groundScreenYFor`). Adding the ground row here as well was the
+ * first version, and it
  * double-counted the moment anything was drawn into a container that already carried
  * it. One rule, applied in one place, is the only version that survives a second
  * coordinate space turning up.
@@ -30,15 +31,44 @@
 
 import { NATIVE_HEIGHT, PIXELS_PER_METER, metresToPixels } from '@carstasy/game-data';
 import { lerp, snapToPixel } from '@carstasy/utilities';
+import { HUD_TOP_PX } from '../ui/hud-layout.js';
 
 /**
- * Screen row the ground plane — world y of zero — is drawn at, in native pixels.
+ * The ground row a *baked* region's screen-space offsets were computed against, native
+ * pixels.
  *
- * Low, because the interesting things are above it: the road, the pavements and the
- * near lane occupy the space below, and the buildings, the skyline and the sky get
- * everything above. Applied to the *container*, once.
+ * Not where the ground is drawn — `groundScreenYFor` decides that, per area. This is
+ * the fixed reference row the region baker shares with this module
+ * (`tools/region-builder`'s `crossSectionFor`, which derives each background layer's
+ * `yOffsetPx` so a skyline panel bottoms out exactly on the facade line). Those baked
+ * offsets are therefore expressed *relative to this row*, and a scene that places its
+ * ground somewhere else has to shift them by the same difference or the skyline detaches
+ * from the street standing in front of it.
  */
 export const GROUND_SCREEN_Y = Math.round(NATIVE_HEIGHT * 0.6);
+
+/**
+ * Screen row an area's ground plane — world y of zero — is drawn at, native pixels.
+ *
+ * **The bottom HUD is the foundation every world layer stands on.** The HUD occupies a
+ * fixed band at the bottom of the screen (`ui/hud-layout.ts`), and the world is fitted
+ * into what is left: the area's own nearest surface edge (`nearestSurfaceY`, its deepest
+ * lane band or pavement) lands exactly on the HUD's top row, and everything else —
+ * carriageway, pavements, buildings, skyline — follows upward from there.
+ *
+ * Fitting it per area rather than fixing one row for all of them is what the areas
+ * themselves force. Their depths differ by a factor of two (a two-lane beach road
+ * against a six-lane boulevard with pavements either side), so any single row is either
+ * deep enough for the widest area — wasting a strip of empty screen under every narrower
+ * one — or comfortable for the narrow ones and running the widest ones off the bottom of
+ * the screen and behind the HUD, which is the messy overflow this replaces.
+ *
+ * Applied to the *container*, once, exactly as before — this changes which row the world
+ * sits on, not who applies it.
+ */
+export function groundScreenYFor(nearestSurfaceYM: number): number {
+  return HUD_TOP_PX - Math.round(metresToPixels(nearestSurfaceYM));
+}
 
 /** A point in the world, as the renderer needs it. */
 export interface WorldPoint {
