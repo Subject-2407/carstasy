@@ -41,8 +41,26 @@ import { LANE_SPACING_M, NATIVE_HEIGHT, PIXELS_PER_METER } from '@carstasy/game-
 import type { Area } from '@carstasy/shared-types';
 import type { AreaDefinition, InteriorDefinition } from '@carstasy/region-schema';
 
-/** How long the corridor runs, metres. Ten streaming chunks. */
-const WIDTH_M = 1280;
+/**
+ * How long the boulevard runs, metres — 512 streaming chunks, a little over 64 km.
+ *
+ * It was 1,280 m: ten chunks, the Phase 2 prototype corridor, and about ninety seconds
+ * of driving end to end. 64 km is roughly what the real Hollywood covers once its
+ * residential streets and the canyon roads above it are counted, and it is the width
+ * this area is meant to be.
+ *
+ * The width costs nothing to change *because* fill is generated per chunk rather than
+ * baked (`generateChunkFill` in `packages/region-schema/src/generation.ts`). Under the
+ * old bake-time fill this number would have added around 1,200 generated buildings and
+ * 20,000 props to `area.json` — a megabyte and a half of committed JSON, rewritten
+ * whole on every seed change, downloaded in full before the player could move. Now the
+ * baked package is the skeleton below plus a seed, and it is the same size at 1 km as
+ * at 64.
+ *
+ * A power of two, so it divides `CHUNK_WIDTH_M` exactly and the last chunk is a whole
+ * one rather than a 32 m sliver with a barrier at the end of it.
+ */
+const WIDTH_M = 65536;
 
 /*
  * The cross-section of the street, derived rather than chosen.
@@ -111,7 +129,7 @@ const AREA: Area = {
 /** Terrace along the far pavement: style, x, width, height and what it is. */
 interface Frontage {
   id: string;
-  style: 'stucco' | 'brick' | 'office' | 'capitol_records' | 'chinese_theatre' | 'marquee';
+  style: 'stucco' | 'brick' | 'office' | 'moderne' | 'capitol_records' | 'chinese_theatre' | 'marquee';
   xM: number;
   widthM: number;
   heightM: number;
@@ -173,6 +191,21 @@ const FRONTAGES: readonly Frontage[] = [
   { id: 'building_hollywood_block_008', style: 'stucco', xM: 790, widthM: 26, heightM: 7 },
   { id: 'building_hollywood_tower_004', style: 'office', xM: 860, widthM: 34, heightM: 23 },
   { id: 'building_hollywood_block_009', style: 'stucco', xM: 940, widthM: 28, heightM: 10 },
+
+  /*
+   * Punctuation further along the boulevard: one hand-placed anchor per district past
+   * the signature stretch, so each of the eight has something the generator did not
+   * decide. Generation only ever fills the gaps *between* authored buildings, so each
+   * of these also splits its district's march in two, which quietly varies the rhythm
+   * either side of it.
+   */
+  { id: 'building_hollywood_marquee_003', style: 'marquee', xM: 1840, widthM: 26, heightM: 11 },
+  { id: 'building_hollywood_theatre_001', style: 'moderne', xM: 5200, widthM: 30, heightM: 18 },
+  { id: 'building_hollywood_tower_005', style: 'office', xM: 17200, widthM: 32, heightM: 58 },
+  { id: 'building_hollywood_depot_001', style: 'brick', xM: 23400, widthM: 44, heightM: 12 },
+  { id: 'building_hollywood_bungalow_001', style: 'stucco', xM: 33000, widthM: 18, heightM: 5 },
+  { id: 'building_hollywood_lodge_001', style: 'moderne', xM: 45600, widthM: 22, heightM: 9 },
+  { id: 'building_hollywood_marquee_004', style: 'marquee', xM: 60200, widthM: 28, heightM: 12 },
 ];
 
 function buildingFrom(frontage: Frontage): AreaDefinition['buildings'][number] {
@@ -215,8 +248,30 @@ function buildingFrom(frontage: Frontage): AreaDefinition['buildings'][number] {
   };
 }
 
-/** Where the two zebra crossings are, metres. */
-const CROSSINGS: readonly number[] = [128, 512];
+/**
+ * Where the zebra crossings are, metres.
+ *
+ * Computed rather than listed, and still **authored** for it: this runs once in the
+ * area source and its output is authored data in the baked skeleton, which is a
+ * different thing from the runtime generator. That distinction matters — a crossing
+ * carries gameplay meaning (it is the one place vehicles and pedestrians legitimately
+ * meet, and it names the lanes it crosses), so a generator may never place one
+ * (CLAUDE.md invariant 15). Writing 56 of them out by hand for 64 km would be 56
+ * chances to fat-finger a lane id.
+ *
+ * Dense where the player walks and sparse where they drive: every 400 m through the
+ * theatre district and the Walk of Fame, every 1,600 m after that. A crossing every
+ * 400 m for 64 km would be 160 of them, most never seen by anybody.
+ */
+function crossingPositions(): readonly number[] {
+  const WALKABLE_UNTIL_M = 8000;
+  const positions: number[] = [];
+  for (let xM = 400; xM < WALKABLE_UNTIL_M; xM += 400) positions.push(xM);
+  for (let xM = 9600; xM < WIDTH_M - 400; xM += 1600) positions.push(xM);
+  return positions;
+}
+
+const CROSSINGS: readonly number[] = crossingPositions();
 
 /** The prototype corridor, now the `hollywood` area. */
 export function hollywoodArea(): AreaDefinition {
@@ -231,36 +286,89 @@ export function hollywoodArea(): AreaDefinition {
     schemaVersion: 1,
     area: AREA,
     /*
-     * The six-layer structure from SRS §30A.3. The gameplay layer at exactly 1.0 is the
-     * anchor every other factor is defined against; `buildings_mid` and `buildings_main`
-     * carry placed objects rather than tiled artwork, which is why they declare no asset.
+     * The layer structure from SRS §30A.3, extended for the environment pass.
+     *
+     * The gameplay layer at exactly 1.0 is the anchor every other factor is defined
+     * against; `buildings_main` carries placed objects rather than tiled artwork, which
+     * is why it declares no asset. Depth must ascend with factor (the schema validates
+     * it), so inserting a layer means renumbering the ones in front of it.
+     *
+     * Two are new. `clouds` is the first thing in the renderer that moves on its own —
+     * a tile sprite whose texture drifts three pixels a second, independent of the
+     * camera, so the sky is alive while the car is parked. `skyline_canyon` is a third
+     * hillside distance between the sign's ridge and the boulevard's roofs; the
+     * background had one hill layer and read as a painted flat.
+     *
+     * Every background panel bottoms out on the facade line (`FACADE_SCREEN_Y`), so the
+     * city stands behind the street rather than through it: each `yOffsetPx` is that
+     * row minus the panel's own height. The heights are the forged canvases'
+     * (`HOLLYWOOD_PARALLAX` in `tools/asset-forge/src/environment/hollywood-parallax.ts`)
+     * and are written out here because the builder does not depend on the forge — if a
+     * panel's height changes there, these four numbers change with it or the skyline
+     * floats above the pavement.
+     *
+     * The factors are chosen so no two layers' repeat periods are multiples of one
+     * another: 1,024 px at 0.04, 1,536 at 0.1, 1,280 at 0.18 and 2,048 at 0.3 come
+     * round after 1,600 m, 960 m, 444 m and 427 m of driving respectively. Layers whose
+     * periods are close but unequal only realign after their least common multiple, so
+     * the composite background effectively never repeats.
      */
     parallaxLayers: [
-      { id: 'sky', depth: 0, factor: 0 },
-      /*
-       * Both distance panels bottom out on the facade line (`FACADE_SCREEN_Y`), so the
-       * city stands behind the street rather than through it. The offsets are the panel
-       * heights (160 and 96, from the forged asset canvases) subtracted from that row.
-       */
+      {
+        id: 'sky',
+        depth: 0,
+        factor: 0,
+        /*
+         * The row the sky gradient's brightest step lands on — the crest of the hills,
+         * a little under a quarter of the way down the frame. Emphatically not the
+         * ground row: the sky ends where the most distant silhouette begins, and
+         * running the ramp all the way to the facade line buries five of its six steps
+         * behind the hillside (see `gradientHorizonPx` in `region-schema`'s parallax
+         * module). There is no `assetId` — the sky is built at runtime from
+         * `palette.json`'s own sky ramps, because a baked sky would be a dawn copy, a
+         * noon copy and a dusk copy of one asset.
+         */
+        gradientHorizonPx: 60,
+      },
+      {
+        id: 'clouds',
+        depth: 1,
+        factor: 0.04,
+        assetId: 'env_hollywood_cloud_01',
+        tile: true,
+        yOffsetPx: 4,
+        // Negative: the bank slides left, the way wind reads in a side view. The
+        // renderer snaps the accumulated offset to whole pixels, so this steps rather
+        // than smears (CLAUDE.md invariant 8).
+        driftPxPerSecond: -3,
+      },
       {
         id: 'skyline_far',
-        depth: 1,
+        depth: 2,
         factor: 0.1,
         assetId: 'env_hollywood_skyline_far_01',
         tile: true,
-        yOffsetPx: FACADE_SCREEN_Y - 160,
+        yOffsetPx: FACADE_SCREEN_Y - 128,
       },
       {
-        id: 'buildings_mid',
-        depth: 2,
-        factor: 0.3,
-        assetId: 'env_hollywood_skyline_mid_01',
+        id: 'skyline_canyon',
+        depth: 3,
+        factor: 0.18,
+        assetId: 'env_hollywood_skyline_canyon_01',
         tile: true,
         yOffsetPx: FACADE_SCREEN_Y - 96,
       },
-      { id: 'buildings_main', depth: 3, factor: 0.7 },
-      { id: 'gameplay', depth: 4, factor: 1 },
-      { id: 'foreground', depth: 5, factor: 1.15 },
+      {
+        id: 'buildings_mid',
+        depth: 4,
+        factor: 0.3,
+        assetId: 'env_hollywood_skyline_mid_01',
+        tile: true,
+        yOffsetPx: FACADE_SCREEN_Y - 88,
+      },
+      { id: 'buildings_main', depth: 5, factor: 0.7 },
+      { id: 'gameplay', depth: 6, factor: 1 },
+      { id: 'foreground', depth: 7, factor: 1.15 },
     ],
 
     roads: [
@@ -361,13 +469,21 @@ export function hollywoodArea(): AreaDefinition {
         laneId: laneIds[3] as string,
         facing: 1,
       },
-      {
-        id: 'spawn_hollywood_park_02',
-        kind: 'vehicle_parking',
-        xM: 480,
+      /*
+       * Somewhere to find a car along the first few kilometres. Deliberately only a
+       * handful and deliberately near the start: every parking spawn becomes a live
+       * vehicle simulation at scene create and is stepped every tick whether or not it
+       * is on screen, so this list is a running cost rather than scenery. Populating
+       * 64 km with parked cars needs the spawner to be streamed like everything else,
+       * which belongs with the traffic work in P10-T7.
+       */
+      ...[480, 1120, 2240, 3600, 5200, 7400].map((xM, index) => ({
+        id: `spawn_hollywood_park_${String(index + 2).padStart(2, '0')}`,
+        kind: 'vehicle_parking' as const,
+        xM,
         laneId: laneIds[3] as string,
-        facing: 1,
-      },
+        facing: 1 as const,
+      })),
       {
         id: 'spawn_hollywood_garage_exit',
         kind: 'interior_exit',
@@ -394,17 +510,17 @@ export function hollywoodArea(): AreaDefinition {
       },
     ],
 
+    /*
+     * Zones are authored, always — each one carries meaning a generator may not invent
+     * (invariant 15). Placed to land inside the district whose character they belong to
+     * (`losangeles_boulevard` in `packages/game-data/src/generation-profiles.ts`): the
+     * plaza and the theatre district, the underpass reverb and the industrial stretch
+     * under the freeway, the unmade ground and the canyon.
+     */
     zones: [
       {
-        id: 'zone_hollywood_underpass',
-        kind: 'acoustic',
-        startM: 640,
-        endM: 700,
-        acousticZone: 'underpass',
-        reverbMix: 0.45,
-      },
-      {
-        // A pedestrianised plaza. Vehicles are barred by data, not by a wall.
+        // A pedestrianised plaza outside the theatres. Vehicles are barred by data,
+        // not by a wall.
         id: 'zone_hollywood_plaza',
         kind: 'no_vehicles',
         startM: 264,
@@ -413,10 +529,39 @@ export function hollywoodArea(): AreaDefinition {
         bottomY: FAR_WALK_Y + 1,
       },
       {
+        // Under the 101, in the `underpass_industrial` district.
+        id: 'zone_hollywood_underpass',
+        kind: 'acoustic',
+        startM: 23040,
+        endM: 24320,
+        acousticZone: 'underpass',
+        reverbMix: 0.45,
+      },
+      {
+        // A second, longer tunnel where the boulevard cuts into the hillside.
+        id: 'zone_hollywood_canyon_tunnel',
+        kind: 'acoustic',
+        startM: 47100,
+        endM: 47900,
+        acousticZone: 'tunnel',
+        reverbMix: 0.6,
+      },
+      {
         id: 'zone_hollywood_lot',
         kind: 'surface',
         startM: 900,
         endM: 940,
+        surface: 'dirt',
+        topY: FAR_WALK_Y - 2,
+        bottomY: FAR_WALK_Y + 1,
+      },
+      {
+        // Unmade shoulder up the canyon: the surface change is what the grip model
+        // reads, so it is data and not the dirt paving the district happens to draw.
+        id: 'zone_hollywood_canyon_shoulder',
+        kind: 'surface',
+        startM: 43000,
+        endM: 44600,
         surface: 'dirt',
         topY: FAR_WALK_Y - 2,
         bottomY: FAR_WALK_Y + 1,
@@ -535,4 +680,6 @@ export const HOLLYWOOD_LAYOUT = Object.freeze({
   nearWalkY: NEAR_WALK_Y,
   crossings: CROSSINGS,
   frontageCount: FRONTAGES.length,
+  /** The facade row the background panels' offsets are derived from. */
+  facadeScreenY: FACADE_SCREEN_Y,
 });

@@ -59,12 +59,27 @@ export class BootScene extends Phaser.Scene {
     const requestedArea = new URLSearchParams(globalThis.location?.search ?? '').get('area');
 
     void loadBakedRegion(DEFAULT_REGION_ID)
-      .then(async (region) =>
-        loadBakedArea(DEFAULT_REGION_ID, requestedArea ?? region.region.defaultAreaId),
-      )
-      .then((baked) => {
+      .then(async (region) => ({
+        region,
+        baked: await loadBakedArea(DEFAULT_REGION_ID, requestedArea ?? region.region.defaultAreaId),
+      }))
+      .then(({ region, baked }) => {
         status.destroy();
-        this.scene.start(WORLD_SCENE_KEY, { regionId: DEFAULT_REGION_ID, baked });
+        /*
+         * The region goes through too, not just the area. It was fetched and discarded
+         * here before; the world scene needs its timezone and latitude to know what
+         * time it is *in Los Angeles*, which is what decides the sky (SRS §18.1, §63.1
+         * — never the player's own clock or location).
+         */
+        this.scene.start(WORLD_SCENE_KEY, {
+          regionId: DEFAULT_REGION_ID,
+          baked,
+          region: {
+            timezone: region.region.timezone,
+            latitude: region.region.latitude,
+            longitude: region.region.longitude,
+          },
+        });
       })
       .catch((cause: unknown) => {
         // Failing visibly beats a black screen: the usual cause is that the region has

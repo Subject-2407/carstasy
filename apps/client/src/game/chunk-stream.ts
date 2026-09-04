@@ -181,6 +181,17 @@ export class ChunkStreamer<TContent> {
     return [...this.loaded.keys()].sort((a, b) => a - b);
   }
 
+  /**
+   * The content of every resident chunk.
+   *
+   * For a caller that has to touch all of it each frame — animating the street
+   * furniture inside the loaded chunks, say. Returns the live values rather than
+   * copies, so a consumer may read them and must not hold them past an unload.
+   */
+  get residentContents(): Iterable<TContent> {
+    return this.loaded.values();
+  }
+
   contentOf(index: number): TContent | null {
     return this.loaded.get(index) ?? null;
   }

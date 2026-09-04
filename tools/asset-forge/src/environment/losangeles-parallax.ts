@@ -27,6 +27,7 @@
 import { createRng } from '@carstasy/utilities';
 import type { Rng } from '@carstasy/utilities';
 import { PixelCanvas } from '../canvas.js';
+import { forgePalmCanvas } from './palm.js';
 
 /** Width of a distance panel, native pixels. */
 export const PANEL_PX = 512;
@@ -260,65 +261,22 @@ export function forgeSkylineMid(seedLabel = 'skyline_mid'): PixelCanvas {
 /**
  * A palm, which is the one object that says Los Angeles on its own.
  *
- * Drawn tall and bare-trunked with the crown near the top of the canvas, so on the
- * foreground layer it runs off the top of the screen the way a real one does — a palm
- * whose whole height fits on screen reads as a pot plant.
+ * The frond geometry lives in `palm.ts` and is shared with the area-specific variants
+ * (Hollywood's boulevard palm) rather than copied into each: an area wanting its own
+ * palm re-tunes the parameters and never re-derives the drawing. The numbers below are
+ * the region set's own, and they are the numbers this asset has always been drawn with
+ * — the extraction changed where the code lives and not one pixel of its output.
  */
 function forgePalm(variant: number): PixelCanvas {
-  const width = 56;
-  const height = 200;
-  const canvas = new PixelCanvas(width, height);
-  const rng = streamFor(`palm_${variant}`);
-
-  const lean = variant === 1 ? 0 : 1;
-  const baseX = Math.floor(width / 2);
-  const crownY = 30;
-
-  // Trunk: five pixels at the base tapering to three, with the ring texture palms have.
-  for (let y = height - 1; y >= crownY; y--) {
-    const through = (height - 1 - y) / (height - 1 - crownY);
-    const x = baseX + Math.round(Math.sin(through * 2.2) * lean * 5);
-    const thickness = through < 0.15 ? 5 : through < 0.6 ? 4 : 3;
-    const left = x - Math.floor(thickness / 2);
-    canvas.fillRect(left, y, thickness, 1, 'wood_02');
-    canvas.plot(left, y, 'wood_03');
-    canvas.plot(left + thickness - 1, y, 'wood_01');
-    if ((height - 1 - y) % 5 === 0) canvas.fillRect(left, y, thickness, 1, 'wood_01');
-  }
-
-  const topX = baseX + Math.round(Math.sin(2.2) * lean * 5);
-
-  /*
-   * Fronds. The first version drew seven thin arcs that drooped hard, and the result
-   * was a weeping willow — a palm's fronds are *stiff*: they radiate outward first and
-   * only fall away at the tip, and there are a dozen of them, not seven. Both fixes
-   * matter; a dense crown that still droops is a fern.
-   */
-  const frondCount = 13;
-  for (let index = 0; index < frondCount; index++) {
-    const spread = (index / (frondCount - 1)) * 2 - 1;
-    const reach = 18 + rng.int(-2, 4);
-    // Fronds pointing sideways stay up; only the outermost ones fall.
-    const droop = 4 + Math.round(Math.abs(spread) * 12) + rng.int(-1, 2);
-    const rise = 7 - Math.round(Math.abs(spread) * 5);
-
-    for (let step = 0; step <= reach; step++) {
-      const through = step / reach;
-      const x = topX + Math.round(spread * reach * through);
-      const y =
-        crownY - Math.round(Math.sin(through * Math.PI * 0.7) * rise) + Math.round(droop * through * through);
-      // Two rows thick along most of its length, tapering to one at the tip.
-      canvas.plot(x, y, through < 0.75 ? 'foliage_04' : 'foliage_03');
-      if (through < 0.8) canvas.plot(x, y + 1, 'foliage_02');
-      if (through < 0.35) canvas.plot(x, y - 1, 'dry_grass_02');
-    }
-  }
-
-  // The crown itself, where the fronds meet, and the dead skirt under it.
-  canvas.fillRect(topX - 3, crownY - 1, 7, 5, 'wood_01');
-  canvas.fillRect(topX - 2, crownY + 4, 5, 3, 'dry_grass_00');
-  canvas.outline('ink');
-  return canvas;
+  return forgePalmCanvas(streamFor(`palm_${variant}`), {
+    widthPx: 56,
+    heightPx: 200,
+    crownYPx: 30,
+    // Variant 1 stands straight, variant 2 leans, so a row of them is not a comb.
+    leanPx: variant === 1 ? 0 : 5,
+    frondCount: 13,
+    reachPx: 18,
+  });
 }
 
 /** A utility pole with crossarms — the other thing that lines every LA street. */

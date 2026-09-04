@@ -27,7 +27,12 @@ const AREA: Area = {
   defaultSpawnM: 60,
   interiorIds: ['interior_sunset_strip_whisky_001'],
   links: [
-    { toAreaId: 'hollywood', kind: 'boulevard', atM: 0, arrivalM: 1260 },
+    /*
+     * 20 m short of Hollywood's far end. It was 1,260 — 20 m short of the corridor's old
+     * 1,280 m width — and the number has to move with that width or crossing west out of
+     * the Strip drops the player 64 km from the link they just came through.
+     */
+    { toAreaId: 'hollywood', kind: 'boulevard', atM: 0, arrivalM: 65516 },
     { toAreaId: 'beverly_hills', kind: 'boulevard', atM: WIDTH_M, arrivalM: 20 },
   ],
   weatherModifiers: { fogBias: 0, windShelter: 0 },

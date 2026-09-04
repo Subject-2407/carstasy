@@ -13,17 +13,44 @@
  *
  * Everything is borrowed from a pool and given back on unload, so driving a kilometre
  * of boulevard allocates roughly one chunk's worth of objects and then stops (SRS §45).
+ * That pooling is what makes a 64 km area cost the same as a 1 km one.
+ *
+ * **A chunk's content is authored data plus generated fill.** The area definition holds
+ * the skeleton — the roads, the lanes, the paths, the landmark frontages, the doors —
+ * and `generateChunkFill` supplies the facades, furniture and surface materials for
+ * this particular 128 m of it, computed on demand and thrown away on unload
+ * (`packages/region-schema/src/generation.ts`). The two are drawn by the same code
+ * paths here and are indistinguishable on screen, which is the point: an author who
+ * likes a generated facade copies it into the skeleton and nothing about how it renders
+ * changes.
  */
 
 import Phaser from 'phaser';
 import {
+  BUILDING_PIECES,
   DEFAULT_PEDESTRIAN_PATH_WIDTH_M,
   LANE_SPACING_M,
+  buildingStyleFromAssetId as canonicalBuildingStyle,
   metresToPixels,
 } from '@carstasy/game-data';
 import { laneBand, laneCentreY, pathBand, propInBounds } from '@carstasy/region-schema';
-import type { AreaDefinition, Building, PedestrianPath, Road } from '@carstasy/region-schema';
+import type {
+  AreaDefinition,
+  Building,
+  ChunkFill,
+  ChunkSurfaces,
+  PedestrianPath,
+  Prop,
+  Road,
+} from '@carstasy/region-schema';
 import { DEPTH_BIAS, depthFor, localY } from './world-geometry.js';
+import {
+  glowAlpha,
+  glowKeyFor,
+  phaseOf,
+  swayFrameIndex,
+  swayFrameKeys,
+} from './prop-motion.js';
 import type { ObjectPool } from '../game/object-pool.js';
 
 /** Texture keys the street needs. Loaded as individual images, not from an atlas. */
@@ -41,21 +68,41 @@ export const STREET_TEXTURES = Object.freeze({
   billboard: 'env_losangeles_billboard_01',
 });
 
-/** The five asset pieces every building style ships: ground, door, two floors, a roof. */
-export const BUILDING_PIECES = ['ground_01', 'door_01', 'floor_01', 'floor_02', 'roof_01'] as const;
+/*
+ * The piece list and the style parser are `@carstasy/game-data`'s
+ * (`buildings.ts`) — three copies of that contract had grown, and two of them
+ * disagreed about multi-word styles. Re-exported here so the rest of the client keeps
+ * one import.
+ */
+export { BUILDING_PIECES };
 
 /**
- * Recover a building's style token from one of its own asset ids
- * (`building_<style>_<piece>`, e.g. `building_capitol_records_ground_01`).
+ * A building's style token, falling back to `stucco`.
  *
- * The piece suffix is always exactly two underscore-joined segments (`BUILDING_PIECES`),
- * so slicing those off the end — rather than reading a fixed second segment — is what
- * lets a style contain underscores of its own (`capitol_records`, `chinese_theatre`)
- * without being cut short at the first one.
+ * The fallback is this renderer's own policy rather than the parser's: an asset id it
+ * cannot read still has to draw *something*, and a generic frontage is a better
+ * failure than a missing building. The canonical parser returns `null` instead, which
+ * is what a manifest or a validator wants.
  */
 export function buildingStyleFromAssetId(assetId: string): string {
-  const parts = assetId.split('_');
-  return parts.slice(1, -2).join('_') || 'stucco';
+  return canonicalBuildingStyle(assetId) ?? 'stucco';
+}
+
+/** A prop that swaps between baked frames each step of a sway cycle. */
+interface SwayingImage {
+  image: Phaser.GameObjects.Image;
+  /** Loaded frame keys, base frame first. */
+  frames: readonly string[];
+  phase: number;
+  /** Which frame is currently set, so an unchanged frame costs no texture swap. */
+  shown: number;
+}
+
+/** An emissive overlay whose alpha steps down a short ladder. */
+interface GlowingImage {
+  image: Phaser.GameObjects.Image;
+  phase: number;
+  shown: number;
 }
 
 /** Everything one chunk borrowed, so unloading can give all of it back. */
@@ -63,6 +110,13 @@ export interface ChunkContent {
   index: number;
   tiles: Phaser.GameObjects.TileSprite[];
   images: Phaser.GameObjects.Image[];
+  /*
+   * Subsets of `images`, not separate objects. The pool still owns every image and
+   * still gets all of them back through `images`; these are the ones something has to
+   * be told each frame.
+   */
+  swaying: SwayingImage[];
+  glowing: GlowingImage[];
 }
 
 export interface StreetViewPools {
@@ -79,6 +133,14 @@ export interface StreetViewOptions {
   /** Container every chunk's objects are added to — the gameplay parallax layer. */
   container: Phaser.GameObjects.Container;
   pools: StreetViewPools;
+  /**
+   * The generated fill for a chunk.
+   *
+   * Injected rather than called directly so this class needs no opinion about seeds or
+   * profiles, and so a test can hand it an empty fill and check the authored skeleton
+   * in isolation.
+   */
+  fill: (index: number) => ChunkFill;
 }
 
 /**
@@ -93,12 +155,14 @@ export class StreetView {
   private readonly definition: AreaDefinition;
   private readonly container: Phaser.GameObjects.Container;
   private readonly pools: StreetViewPools;
+  private readonly fill: (index: number) => ChunkFill;
 
   constructor(options: StreetViewOptions) {
     this.scene = options.scene;
     this.definition = options.definition;
     this.container = options.container;
     this.pools = options.pools;
+    this.fill = options.fill;
   }
 
   private tile(
@@ -160,27 +224,36 @@ export class StreetView {
 
   /** Build everything visible in one chunk. */
   load(index: number, bounds: { startM: number; endM: number }): ChunkContent {
-    const content: ChunkContent = { index, tiles: [], images: [] };
+    const content: ChunkContent = { index, tiles: [], images: [], swaying: [], glowing: [] };
     const startPx = metresToPixels(bounds.startM);
     const widthPx = metresToPixels(bounds.endM - bounds.startM);
+    const fill = this.fill(index);
 
     for (const road of this.definition.roads) {
       if (road.endM < bounds.startM || road.startM > bounds.endM) continue;
-      this.drawRoad(content, road, bounds, startPx, widthPx);
+      this.drawRoad(content, road, bounds, startPx, widthPx, fill.surfaces);
       this.drawBarriers(content, road, bounds);
     }
 
     for (const path of this.definition.pedestrianPaths) {
       if (path.endM < bounds.startM || path.startM > bounds.endM) continue;
-      this.drawPath(content, path, bounds);
+      this.drawPath(content, path, bounds, fill.surfaces);
     }
 
     for (const building of this.definition.buildings) {
       if (building.xM + building.widthM < bounds.startM || building.xM > bounds.endM) continue;
       this.drawBuilding(content, building);
     }
+    for (const building of fill.buildings) this.drawBuilding(content, building);
 
-    this.drawProps(content, bounds);
+    for (const prop of this.definition.props) {
+      if (!propInBounds(prop, bounds.startM, bounds.endM)) continue;
+      this.drawProp(content, prop);
+    }
+    // Generated props are already scoped to this chunk by the generator, so there is
+    // nothing to filter — the whole area's props are never in hand at once.
+    for (const prop of fill.props) this.drawProp(content, prop);
+
     return content;
   }
 
@@ -190,13 +263,22 @@ export class StreetView {
     bounds: { startM: number; endM: number },
     startPx: number,
     widthPx: number,
+    surfaces: ChunkSurfaces,
   ): void {
     const lanes = [...road.lanes].sort((a, b) => a.index - b.index);
+    /*
+     * Which carriageway material this stretch is paved with comes from the district
+     * (`DistrictSurfaces`), falling back to the default asphalt set. That is how the
+     * boulevard changes from asphalt to 1930s concrete slab to freeway chipseal along
+     * its length without any of it being new artwork *here* — a district names tiles and
+     * this loop uses them.
+     */
+    const laneKeys = surfaces.laneAssetIds ?? STREET_TEXTURES.lane;
 
     lanes.forEach((lane, order) => {
       const band = laneBand(road, lane);
       const top = localY({ lateralM: band.topY });
-      const laneKey = STREET_TEXTURES.lane[order % STREET_TEXTURES.lane.length] as string;
+      const laneKey = laneKeys[order % laneKeys.length] as string;
 
       this.tile(
         content,
@@ -324,6 +406,7 @@ export class StreetView {
     content: ChunkContent,
     path: PedestrianPath,
     bounds: { startM: number; endM: number },
+    surfaces: ChunkSurfaces,
   ): void {
     // A crossing is painted on the road, not paved; `drawRoad` handles it.
     if (path.kind === 'crossing') return;
@@ -337,7 +420,7 @@ export class StreetView {
     // property of the region rather than of this renderer.
     this.tile(
       content,
-      STREET_TEXTURES.paving,
+      surfaces.pavingAssetId ?? STREET_TEXTURES.paving,
       metresToPixels(from),
       localY({ lateralM: band.topY }),
       metresToPixels(to - from),
@@ -407,29 +490,84 @@ export class StreetView {
   }
 
   /**
-   * Street furniture — streetlights, vegetation, signage — drawn straight from the
-   * area's `props` (P2A-T7/T9). These are baked, not computed here: generation runs
-   * once at build time and every prop already carries its own position and asset id,
-   * so this is exactly the same read-the-data-and-paint-it pattern `drawBuilding` and
-   * `drawRoad` already follow.
+   * One piece of street furniture — a streetlight, a palm, a sign, a decal.
+   *
+   * The same read-the-data-and-paint-it pattern `drawBuilding` and `drawRoad` follow,
+   * and it does not care whether the prop was authored into the skeleton or generated
+   * for this chunk a moment ago: a `Prop` is a position and a picture either way.
    */
-  private drawProps(content: ChunkContent, bounds: { startM: number; endM: number }): void {
-    for (const prop of this.definition.props) {
-      if (!propInBounds(prop, bounds.startM, bounds.endM)) continue;
+  private drawProp(content: ChunkContent, prop: Prop): void {
+    // A decal lies flat on the pavement — centred on its own position rather than
+    // standing on it, and drawn at the paving's own depth tier rather than the prop
+    // tier above it, or a terrazzo star would render as a sign floating over the
+    // sidewalk instead of a mark in it.
+    const isDecal = prop.kind === 'decal';
+    const x = metresToPixels(prop.xM);
+    const y = localY({ lateralM: prop.yM });
+    const depth = depthFor(prop.yM, isDecal ? DEPTH_BIAS.kerb : DEPTH_BIAS.prop);
 
-      // A decal lies flat on the pavement — centred on its own position rather than
-      // standing on it, and drawn at the paving's own depth tier rather than the prop
-      // tier above it, or a terrazzo star would render as a sign floating over the
-      // sidewalk instead of a mark in it.
-      const isDecal = prop.kind === 'decal';
-      this.image(
-        content,
-        prop.assetId,
-        metresToPixels(prop.xM),
-        localY({ lateralM: prop.yM }),
-        depthFor(prop.yM, isDecal ? DEPTH_BIAS.kerb : DEPTH_BIAS.prop),
-        isDecal ? { x: 0.5, y: 0.5 } : undefined,
-      );
+    const image = this.image(
+      content,
+      prop.assetId,
+      x,
+      y,
+      depth,
+      isDecal ? { x: 0.5, y: 0.5 } : undefined,
+    );
+    if (image === null) return;
+
+    /*
+     * Sway and glow are opt-in *by artwork*, not by prop kind or by a table: a prop
+     * sways if its sway frames exist on disk and glows if its overlay does
+     * (`prop-motion.ts` derives both key sets from the asset id). So the Content track
+     * can give one palm a sway and leave the rest still, with no engine change
+     * (CLAUDE.md invariant 10).
+     */
+    const frames = swayFrameKeys(prop.assetId).filter((key) => this.scene.textures.exists(key));
+    if (frames.length > 1) {
+      content.swaying.push({
+        image,
+        frames,
+        phase: phaseOf(prop.id, frames.length + 1),
+        shown: 0,
+      });
+    }
+
+    const glowKey = glowKeyFor(prop.assetId);
+    if (glowKey !== null && this.scene.textures.exists(glowKey)) {
+      // Just above the fitting it lights, and additive so it reads as emission rather
+      // than as a sticker over the lamp.
+      const glow = this.image(content, glowKey, x, y, depth + 1, isDecal ? { x: 0.5, y: 0.5 } : undefined);
+      if (glow !== null) {
+        glow.setBlendMode(Phaser.BlendModes.ADD);
+        content.glowing.push({ image: glow, phase: phaseOf(prop.id, 4), shown: -1 });
+      }
+    }
+  }
+
+  /**
+   * Advance every animated prop in every resident chunk.
+   *
+   * Called once a frame with the scene's own clock. Both effects are pure functions of
+   * elapsed time and a per-prop phase, so this only ever *reads* the clock — there is
+   * no accumulator to drift and no per-prop timer to keep. The `shown` guards make an
+   * unchanged frame free, which matters: most frames change nothing, because the whole
+   * point is that these step a few times a second rather than every frame.
+   */
+  animate(chunks: Iterable<ChunkContent>, elapsedSeconds: number): void {
+    for (const content of chunks) {
+      for (const swaying of content.swaying) {
+        const frame = Math.min(swayFrameIndex(elapsedSeconds, swaying.phase), swaying.frames.length - 1);
+        if (frame === swaying.shown) continue;
+        swaying.shown = frame;
+        swaying.image.setTexture(swaying.frames[frame] as string);
+      }
+      for (const glowing of content.glowing) {
+        const alpha = glowAlpha(elapsedSeconds, glowing.phase);
+        if (alpha === glowing.shown) continue;
+        glowing.shown = alpha;
+        glowing.image.setAlpha(alpha);
+      }
     }
   }
 
@@ -445,6 +583,10 @@ export class StreetView {
     }
     content.tiles.length = 0;
     content.images.length = 0;
+    // These held references to images the pool has just taken back; leaving them would
+    // animate a sprite that now belongs to a different chunk.
+    content.swaying.length = 0;
+    content.glowing.length = 0;
   }
 
   /** Hide a chunk that is resident but off screen. */

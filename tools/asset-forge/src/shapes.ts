@@ -187,20 +187,38 @@ const GLYPHS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   D: ['11 ', '1 1', '1 1', '1 1', '11 '],
 });
 
-/** Draw one glyph's top-left corner at `(x, y)`. Each glyph is 3 wide, 5 tall. */
-export function drawGlyph(canvas: PixelCanvas, letter: string, x: number, y: number, colourId: string): void {
+/**
+ * Draw one glyph's top-left corner at `(x, y)`. Each glyph is 3 wide and 5 tall, times
+ * `scale`.
+ *
+ * `scale` multiplies whole cells into whole squares of pixels, so a scaled glyph is
+ * still hard-edged and still lands on the pixel grid — this is nearest-neighbour
+ * upscaling done at generation time, not a resampled bitmap (CLAUDE.md invariant 8).
+ * The sign on Hollywood's ridge is drawn at 2, which is roughly the angular size the
+ * real one subtends from the boulevard; at 1 it was legible only if you knew it was
+ * there.
+ */
+export function drawGlyph(
+  canvas: PixelCanvas,
+  letter: string,
+  x: number,
+  y: number,
+  colourId: string,
+  scale = 1,
+): void {
   const rows = GLYPHS[letter];
   if (rows === undefined) throw new Error(`drawGlyph: no glyph for "${letter}"`);
   rows.forEach((row, rowIndex) => {
     [...row].forEach((cell, columnIndex) => {
-      if (cell === '1') canvas.plot(x + columnIndex, y + rowIndex, colourId);
+      if (cell !== '1') return;
+      canvas.fillRect(x + columnIndex * scale, y + rowIndex * scale, scale, scale, colourId);
     });
   });
 }
 
-/** Total pixel width of a word drawn with `drawGlyph`, one column of spacing between letters. */
-export function glyphWordWidth(word: string): number {
-  return word.length * 3 + (word.length - 1) * 1;
+/** Total pixel width of a word drawn with `drawGlyph`, one cell of spacing between letters. */
+export function glyphWordWidth(word: string, scale = 1): number {
+  return (word.length * 3 + (word.length - 1) * 1) * scale;
 }
 
 /**

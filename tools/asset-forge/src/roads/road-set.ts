@@ -123,6 +123,166 @@ function forgeAsphaltLane(variant: number): PixelCanvas {
 }
 
 /**
+ * A concrete-slab carriageway, `TILE_PX` by `LANE_PX`.
+ *
+ * Not a recolour of the asphalt tile. Los Angeles genuinely has stretches of poured
+ * concrete boulevard from the 1930s, and what identifies them is the *transverse
+ * expansion joint* every few metres — so the joint is the asset. Its period is the tile
+ * width itself, which is how it stays seamless: one joint per tile, at the tile's left
+ * edge, means a run of them is evenly spaced however the run is assembled.
+ *
+ * Added for the district surfaces (`packages/game-data/src/generation-profiles.ts`).
+ * Nothing that existed before this pass references it, and the asphalt tiles every
+ * other area in the ring uses are untouched.
+ */
+function forgeConcreteLane(variant: number): PixelCanvas {
+  const canvas = new PixelCanvas(TILE_PX, LANE_PX);
+  const rng = streamFor(`concrete_lane_${variant}`);
+
+  // Paler than asphalt and flatter across its depth: concrete does not fade toward the
+  // kerb the way a bitumen surface does.
+  for (let y = 0; y < LANE_PX; y++) {
+    const depth = y / (LANE_PX - 1);
+    canvas.hLine(
+      0,
+      y,
+      TILE_PX,
+      depth < 0.3 ? 'concrete_02' : depth < 0.8 ? 'concrete_01' : 'concrete_00',
+    );
+  }
+
+  // The expansion joint, with a lighter lip on the near side of it.
+  canvas.vLine(0, 0, LANE_PX, 'concrete_00');
+  canvas.vLine(1, 0, LANE_PX, 'concrete_03');
+
+  // A longitudinal joint down the middle of the second variant, so two lanes of it are
+  // not the same tile twice.
+  if (variant === 2) canvas.hLine(0, Math.floor(LANE_PX / 2), TILE_PX, 'concrete_00');
+
+  speckle(
+    canvas,
+    rng,
+    { x: 0, y: 0, width: TILE_PX, height: LANE_PX },
+    ['concrete_00', 'concrete_03'],
+    0.07,
+  );
+  return canvas;
+}
+
+/**
+ * A chipseal carriageway: coarse aggregate rolled into tar, which is what a road nobody
+ * has resurfaced since the seventies looks like.
+ *
+ * The difference from asphalt is *grain size*, not colour. Asphalt's speckle is single
+ * pixels at 6-10%; this is two-pixel clusters at nearly a third coverage, which reads
+ * as gravel rather than as noise. Uncorrelated, so it tiles at any offset already.
+ */
+function forgeChipsealLane(variant: number): PixelCanvas {
+  const canvas = new PixelCanvas(TILE_PX, LANE_PX);
+  const rng = streamFor(`chipseal_lane_${variant}`);
+
+  canvas.fillRect(0, 0, TILE_PX, LANE_PX, 'asphalt_01');
+  for (let y = 0; y < LANE_PX; y++) {
+    for (let x = 0; x < TILE_PX; x++) {
+      if (!rng.chance(0.16 + variant * 0.03)) continue;
+      const colour = rng.pick(['asphalt_00', 'asphalt_03', 'asphalt_04', 'neutral_00']);
+      // Two-pixel clusters: the aggregate, not the tar between it.
+      canvas.plot(x, y, colour);
+      if (rng.chance(0.5)) canvas.plot((x + 1) % TILE_PX, y, colour);
+    }
+  }
+  return canvas;
+}
+
+/**
+ * Terrazzo paving: the Walk of Fame's own surface.
+ *
+ * Pinkish aggregate terrazzo divided by brass scoring strips into a grid of squares.
+ * The strips are the identity, and their periods (16 px across, 12 down) divide the
+ * tile exactly, so the grid runs unbroken along a whole block.
+ */
+function forgeTerrazzoSidewalk(): PixelCanvas {
+  const canvas = new PixelCanvas(TILE_PX, SIDEWALK_PX);
+  const rng = streamFor('sidewalk_terrazzo');
+
+  canvas.fillRect(0, 0, TILE_PX, SIDEWALK_PX, 'stucco_03');
+  for (let y = 0; y < SIDEWALK_PX; y++) {
+    if (y < 2) canvas.hLine(0, y, TILE_PX, 'stucco_04');
+    else if (y > SIDEWALK_PX - 3) canvas.hLine(0, y, TILE_PX, 'stucco_02');
+  }
+
+  for (let x = 0; x < TILE_PX; x += 16) canvas.vLine(x, 0, SIDEWALK_PX, 'light_amber_01');
+  for (let y = 0; y < SIDEWALK_PX; y += 12) canvas.hLine(0, y, TILE_PX, 'light_amber_01');
+
+  // The aggregate itself: dense fine chips, which is what terrazzo *is*.
+  speckle(
+    canvas,
+    rng,
+    { x: 0, y: 0, width: TILE_PX, height: SIDEWALK_PX },
+    ['stucco_02', 'stucco_04', 'white_00'],
+    0.16,
+  );
+  return canvas;
+}
+
+/** Plain scored concrete paving: cooler and greyer than the sand-toned default. */
+function forgeConcreteSidewalk(): PixelCanvas {
+  const canvas = new PixelCanvas(TILE_PX, SIDEWALK_PX);
+  const rng = streamFor('sidewalk_concrete');
+
+  canvas.fillRect(0, 0, TILE_PX, SIDEWALK_PX, 'concrete_03');
+  for (let y = 0; y < SIDEWALK_PX; y++) {
+    if (y < 3) canvas.hLine(0, y, TILE_PX, 'concrete_04');
+    else if (y > SIDEWALK_PX - 4) canvas.hLine(0, y, TILE_PX, 'concrete_02');
+  }
+  // Scored joints, on the same periods the default paving uses so the two can meet.
+  for (let x = 0; x < TILE_PX; x += 16) canvas.vLine(x, 0, SIDEWALK_PX, 'concrete_01');
+  for (let y = 8; y < SIDEWALK_PX; y += 8) canvas.hLine(0, y, TILE_PX, 'concrete_01');
+
+  speckle(
+    canvas,
+    rng,
+    { x: 0, y: 0, width: TILE_PX, height: SIDEWALK_PX },
+    ['concrete_01', 'concrete_05'],
+    0.06,
+  );
+  return canvas;
+}
+
+/**
+ * Unpaved verge: what a pavement becomes once the boulevard climbs into the canyon.
+ *
+ * No joints at all — the absence of a grid is the whole read, and it is why this cannot
+ * be a tint of the paving tile.
+ */
+function forgeDirtSidewalk(): PixelCanvas {
+  const canvas = new PixelCanvas(TILE_PX, SIDEWALK_PX);
+  const rng = streamFor('sidewalk_dirt');
+
+  canvas.fillRect(0, 0, TILE_PX, SIDEWALK_PX, 'dirt_02');
+  for (let y = 0; y < SIDEWALK_PX; y++) {
+    const depth = y / (SIDEWALK_PX - 1);
+    if (depth < 0.25) canvas.hLine(0, y, TILE_PX, 'dirt_03');
+    else if (depth > 0.8) canvas.hLine(0, y, TILE_PX, 'dirt_01');
+  }
+  speckle(
+    canvas,
+    rng,
+    { x: 0, y: 0, width: TILE_PX, height: SIDEWALK_PX },
+    ['dirt_00', 'dirt_04'],
+    0.18,
+  );
+  // Dry grass pushing through, which is the other half of why this is not paving.
+  for (let x = 0; x < TILE_PX; x++) {
+    if (!rng.chance(0.06)) continue;
+    const y = rng.int(2, SIDEWALK_PX - 3);
+    canvas.plot(x, y, 'dry_grass_01');
+    canvas.plot(x, y - 1, 'dry_grass_02');
+  }
+  return canvas;
+}
+
+/**
  * A surface decal: a repair patch or a crack, on its own transparent canvas.
  *
  * Placed sparsely by the renderer rather than tiled, so wear appears where a region
@@ -388,6 +548,12 @@ export function forgeRoadSet(): Map<string, PixelCanvas> {
     ['asphalt/lane_01.png', forgeAsphaltLane(1)],
     ['asphalt/lane_02.png', forgeAsphaltLane(2)],
     ['asphalt/lane_03.png', forgeAsphaltLane(3)],
+
+    // Alternative carriageway materials, named by a district's `surfaces`.
+    ['concrete/lane_01.png', forgeConcreteLane(1)],
+    ['concrete/lane_02.png', forgeConcreteLane(2)],
+    ['chipseal/lane_01.png', forgeChipsealLane(1)],
+    ['chipseal/lane_02.png', forgeChipsealLane(2)],
     ['asphalt/patch_01.png', forgeAsphaltDecal('patch')],
     ['asphalt/crack_01.png', forgeAsphaltDecal('crack')],
 
@@ -401,6 +567,9 @@ export function forgeRoadSet(): Map<string, PixelCanvas> {
     ['kerb/far_01.png', forgeKerb('far')],
     ['kerb/near_01.png', forgeKerb('near')],
     ['sidewalk/paving_01.png', forgeSidewalk()],
+    ['sidewalk/terrazzo_01.png', forgeTerrazzoSidewalk()],
+    ['sidewalk/concrete_01.png', forgeConcreteSidewalk()],
+    ['sidewalk/dirt_01.png', forgeDirtSidewalk()],
 
     ['barrier/guardrail_01.png', forgeGuardrail()],
     ['barrier/concrete_01.png', forgeConcreteBarrier()],

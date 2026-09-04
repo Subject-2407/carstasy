@@ -164,12 +164,17 @@ export class ParallaxRenderer {
    *
    * Takes the camera's already-snapped scroll, so the only rounding in the chain is
    * the one inside `placeLayer`, applied to each layer's own multiplied offset.
+   *
+   * `elapsedSeconds` is the scene's own clock, and it only reaches layers that declare
+   * a `driftPxPerSecond` — the cloud bank, so far. Passing total elapsed time rather
+   * than a frame delta is what keeps the drift an exact function of time instead of an
+   * accumulating float (see `layerDriftPx`).
    */
-  update(cameraScrollXPx: number, cameraScrollYPx: number): void {
+  update(cameraScrollXPx: number, cameraScrollYPx: number, elapsedSeconds = 0): void {
     for (const layer of this.order) {
       const view = this.views.get(layer.id);
       if (view === undefined) continue;
-      const placement = placeLayer(layer, cameraScrollXPx, cameraScrollYPx);
+      const placement = placeLayer(layer, cameraScrollXPx, cameraScrollYPx, elapsedSeconds);
       const baseY = this.baseY.get(layer.id) ?? 0;
       view.container.setPosition(placement.offsetX, placement.offsetY + baseY);
       if (view.tile !== null) {

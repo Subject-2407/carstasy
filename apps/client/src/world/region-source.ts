@@ -18,6 +18,7 @@
  * texture-bind optimisation and belongs with the rest of the performance pass (P9-T6).
  */
 
+import { buildingStyleFromAssetId } from '@carstasy/game-data';
 import type { BakedArea, BakedRegion, InteriorDefinition } from '@carstasy/region-schema';
 
 /** Where the asset tree is served from. Vite serves the repository's `assets/` at root. */
@@ -86,17 +87,17 @@ export function spritePathFor(assetId: string, vehicleBrandId?: string): string 
   if (token === 'building') {
     /*
      * `building_<style>_<piece>` -> `buildings/<style>/<piece>.png`. Needs its own
-     * branch rather than the generic one below because a building's grouping
-     * directory is its *style*, and a style can contain underscores of its own
+     * branch rather than the generic one below because a building's grouping directory
+     * is its *style*, and a style can contain underscores of its own
      * (`capitol_records`, `chinese_theatre`) — the generic branch's "first segment is
      * the group" assumption would split those into `capitol/records_ground_01.png`.
-     * The piece suffix is always exactly two segments (ground_01/door_01/floor_01/
-     * floor_02/roof_01, see `BUILDING_PIECES` in `street-view.ts`), so peeling those
-     * off the end — rather than reading a fixed second segment — is what recovers a
-     * multi-word style correctly.
+     *
+     * The style comes from `@carstasy/game-data`'s canonical parser rather than from a
+     * local slice. This branch used to do its own, and it and the client renderer's
+     * copy had already drifted apart once on exactly the multi-word case above.
      */
-    if (rest.length < 3) return null;
-    const style = rest.slice(0, -2).join('_');
+    const style = buildingStyleFromAssetId(assetId);
+    if (style === null) return null;
     const piece = rest.slice(-2).join('_');
     return `${ASSET_BASE}/${root}/${style}/${piece}.png`;
   }

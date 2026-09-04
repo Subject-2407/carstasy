@@ -32,6 +32,10 @@ describe('the road set', () => {
       'asphalt/patch_01.png',
       'barrier/concrete_01.png',
       'barrier/guardrail_01.png',
+      'chipseal/lane_01.png',
+      'chipseal/lane_02.png',
+      'concrete/lane_01.png',
+      'concrete/lane_02.png',
       'crossing/zebra_01.png',
       'kerb/far_01.png',
       'kerb/near_01.png',
@@ -40,10 +44,61 @@ describe('the road set', () => {
       'marking/double_01.png',
       'marking/solid_01.png',
       'marking/stop_01.png',
+      'sidewalk/concrete_01.png',
+      'sidewalk/dirt_01.png',
       'sidewalk/paving_01.png',
+      'sidewalk/terrazzo_01.png',
       'sign/speed_01.png',
       'sign/stop_01.png',
     ]);
+  });
+
+  it('gives every alternative surface the same tile geometry as the one it replaces', () => {
+    /*
+     * A district names a lane or paving tile and `StreetView` drops it into the same
+     * band the default went in (`DistrictSurfaces`). A tile of a different size would
+     * be stretched to fit, which on pixel art is the one thing that must never happen —
+     * so this is the contract that lets surface variety be pure data.
+     */
+    for (const name of ['concrete/lane_01.png', 'concrete/lane_02.png', 'chipseal/lane_01.png', 'chipseal/lane_02.png']) {
+      const tile = set.get(name) as PixelCanvas;
+      expect(tile.width, name).toBe(ROAD_GEOMETRY.tilePx);
+      expect(tile.height, name).toBe(ROAD_GEOMETRY.lanePx);
+    }
+    for (const name of ['sidewalk/terrazzo_01.png', 'sidewalk/concrete_01.png', 'sidewalk/dirt_01.png']) {
+      const tile = set.get(name) as PixelCanvas;
+      expect(tile.width, name).toBe(ROAD_GEOMETRY.tilePx);
+      expect(tile.height, name).toBe(ROAD_GEOMETRY.sidewalkPx);
+    }
+  });
+
+  it('makes the alternative surfaces genuinely different art, not a re-tint', () => {
+    // The whole reason they exist. Three variants of one speckle would not read as a
+    // different road, which is why the road set draws wear as scattered decals instead.
+    const asphalt = (set.get('asphalt/lane_01.png') as PixelCanvas).toRgba();
+    for (const name of ['concrete/lane_01.png', 'chipseal/lane_01.png']) {
+      expect((set.get(name) as PixelCanvas).toRgba(), name).not.toEqual(asphalt);
+    }
+    const paving = (set.get('sidewalk/paving_01.png') as PixelCanvas).toRgba();
+    for (const name of ['sidewalk/terrazzo_01.png', 'sidewalk/concrete_01.png', 'sidewalk/dirt_01.png']) {
+      expect((set.get(name) as PixelCanvas).toRgba(), name).not.toEqual(paving);
+    }
+  });
+
+  it('fills every alternative surface tile completely, leaving no transparent gap', () => {
+    // A surface tile with a hole in it shows the sky through the road.
+    for (const name of [
+      'concrete/lane_01.png',
+      'concrete/lane_02.png',
+      'chipseal/lane_01.png',
+      'chipseal/lane_02.png',
+      'sidewalk/terrazzo_01.png',
+      'sidewalk/concrete_01.png',
+      'sidewalk/dirt_01.png',
+    ]) {
+      const tile = set.get(name) as PixelCanvas;
+      expect(tile.opaqueCount(), name).toBe(tile.width * tile.height);
+    }
   });
 
   it('draws only palette colours', () => {

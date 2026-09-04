@@ -1,37 +1,129 @@
-import { describe, expect, it } from 'vitest';
-import { generateFill } from '../src/index.js';
+import { describe, expect, it, beforeEach } from 'vitest';
+import type { GenerationProfile } from '@carstasy/game-data';
+import { CHUNK_WIDTH_M } from '@carstasy/game-data';
+import type { Building, Prop } from '../src/index.js';
+import { chunkCountOf, clearGenerationCache, generateChunkFill, propLines } from '../src/index.js';
 import { areaWith, validArea } from './fixture.js';
 
-const PROFILE = {
+/** One district covering everything: the shape a reusable profile has. */
+const PROFILE: GenerationProfile = {
   id: 'test_profile',
-  building: {
-    styleWeights: { stucco: 0.5, brick: 0.2, office: 0.3 },
-    heightM: { min: 6, max: 28 },
-    frontageM: { min: 12, max: 34 },
-    gapM: { min: 0, max: 6 },
-  },
-  props: {
-    streetlightSpacingM: 32,
-    vegetation: 'palm',
-  },
+  districts: [
+    {
+      id: 'only',
+      untilM: Number.POSITIVE_INFINITY,
+      building: {
+        styleWeights: { stucco: 0.5, brick: 0.2, office: 0.3 },
+        heightM: { min: 6, max: 28 },
+        frontageM: { min: 12, max: 34 },
+        gapM: { min: 0, max: 6 },
+      },
+      props: [
+        { kind: 'streetlight', assetIds: ['road_light_street_01'], line: 'far_kerb', spacingM: 32 },
+        {
+          kind: 'vegetation',
+          assetIds: ['env_testville_palm_01', 'env_testville_palm_02'],
+          line: 'near_kerb',
+          spacingM: 32,
+        },
+      ],
+    },
+  ],
 };
 
-describe('generateFill', () => {
-  it('is deterministic: the same area, profile and seed produce identical output', () => {
-    const area = validArea();
-    const first = generateFill(area, PROFILE, 42);
-    const second = generateFill(area, PROFILE, 42);
+/** Two districts, so the boundary behaviour has something to be checked against. */
+const DISTRICTED: GenerationProfile = {
+  id: 'test_districted',
+  districts: [
+    {
+      id: 'first',
+      untilM: 200,
+      building: {
+        styleWeights: { stucco: 1 },
+        heightM: { min: 5, max: 6 },
+        frontageM: { min: 10, max: 12 },
+        gapM: { min: 1, max: 2 },
+      },
+      surfaces: { laneAssetIds: ['road_asphalt_lane_01'], pavingAssetId: 'road_sidewalk_terrazzo_01' },
+      props: [{ kind: 'decal', assetIds: ['env_testville_star_01'], line: 'far_walk', spacingM: 20 }],
+    },
+    {
+      id: 'second',
+      untilM: Number.POSITIVE_INFINITY,
+      building: {
+        styleWeights: { office: 1 },
+        heightM: { min: 40, max: 44 },
+        frontageM: { min: 8, max: 9 },
+        gapM: { min: 0, max: 1 },
+      },
+      surfaces: { laneAssetIds: ['road_chipseal_lane_01'], pavingAssetId: 'road_sidewalk_dirt_01' },
+      props: [{ kind: 'bench', assetIds: ['env_testville_bench_01'], line: 'near_walk', spacingM: 25 }],
+    },
+  ],
+};
+
+/** Every chunk of an area, flattened. The tests' stand-in for the old whole-area call. */
+function sweep(
+  area: ReturnType<typeof validArea>,
+  profile: GenerationProfile,
+): { buildings: Building[]; props: Prop[] } {
+  const buildings: Building[] = [];
+  const props: Prop[] = [];
+  for (let index = 0; index < chunkCountOf(area); index++) {
+    const fill = generateChunkFill(area, profile, index);
+    props.push(...fill.props);
+    // A building overlapping a seam is produced by both chunks, deliberately; the
+    // streamer de-duplicates. A sweep has to as well or every count is inflated.
+    for (const building of fill.buildings) {
+      if (!buildings.some((seen) => seen.id === building.id)) buildings.push(building);
+    }
+  }
+  return { buildings, props };
+}
+
+function seededArea(seed: number): ReturnType<typeof validArea> {
+  const area = validArea();
+  return { ...area, area: { ...area.area, generation: { ...area.area.generation, seed } } };
+}
+
+// The march memo is keyed by area, seed and profile, so it cannot leak between these
+// cases — but clearing it keeps a failure honest about being reproducible from cold.
+beforeEach(() => {
+  clearGenerationCache();
+});
+
+describe('generateChunkFill', () => {
+  it('is deterministic: the same area, profile and chunk produce identical output', () => {
+    const area = seededArea(42);
+    const first = generateChunkFill(area, PROFILE, 1);
+    clearGenerationCache();
+    const second = generateChunkFill(area, PROFILE, 1);
     expect(first).toEqual(second);
   });
 
+  it('generates a chunk identically whether or not its neighbours were generated first', () => {
+    /*
+     * The property the whole per-chunk formulation rests on. A player who drives to
+     * chunk 3 and a player who spawns there must see the same street, so a chunk's
+     * content cannot depend on a running stream its neighbours advanced.
+     */
+    const area = seededArea(7);
+    const cold = generateChunkFill(area, PROFILE, 3);
+
+    clearGenerationCache();
+    for (let index = 0; index < 3; index++) generateChunkFill(area, PROFILE, index);
+    const warm = generateChunkFill(area, PROFILE, 3);
+
+    expect(warm).toEqual(cold);
+  });
+
   it('a different seed changes the generated buildings but never the authored ones', () => {
-    const area = validArea();
-    const a = generateFill(area, PROFILE, 1);
-    const b = generateFill(area, PROFILE, 2);
+    const a = sweep(seededArea(1), PROFILE);
+    const b = sweep(seededArea(2), PROFILE);
     expect(a.buildings).not.toEqual(b.buildings);
     // Authored content is untouched by construction — the generator never sees it as
     // anything but a span to avoid, so the area's own `buildings` array is unaffected.
-    expect(area.buildings.map((building) => building.id)).toEqual([
+    expect(validArea().buildings.map((building) => building.id)).toEqual([
       'building_garage',
       'building_shop',
       'building_block',
@@ -39,7 +131,7 @@ describe('generateFill', () => {
   });
 
   it('never produces a building with gameplay semantics', () => {
-    const { buildings } = generateFill(validArea(), PROFILE, 7);
+    const { buildings } = sweep(seededArea(7), PROFILE);
     expect(buildings.length).toBeGreaterThan(0);
     for (const building of buildings) {
       expect(building.kind).toBe('decorative');
@@ -49,94 +141,155 @@ describe('generateFill', () => {
   });
 
   it('never overlaps an authored building', () => {
-    const area = validArea();
-    const { buildings } = generateFill(area, PROFILE, 7);
+    const area = seededArea(7);
+    const { buildings } = sweep(area, PROFILE);
     for (const generated of buildings) {
-      const genStart = generated.xM;
       const genEnd = generated.xM + generated.widthM;
       for (const authored of area.buildings) {
-        const authStart = authored.xM;
         const authEnd = authored.xM + authored.widthM;
-        const overlaps = genStart < authEnd && authStart < genEnd;
+        const overlaps = generated.xM < authEnd && authored.xM < genEnd;
         expect(overlaps, `${generated.id} overlaps ${authored.id}`).toBe(false);
       }
     }
   });
 
   it('places generated facades within the area extent', () => {
-    const area = validArea();
-    const { buildings } = generateFill(area, PROFILE, 3);
+    const area = seededArea(3);
+    const { buildings } = sweep(area, PROFILE);
     for (const building of buildings) {
       expect(building.xM).toBeGreaterThanOrEqual(0);
       expect(building.xM + building.widthM).toBeLessThanOrEqual(area.area.widthM);
     }
   });
 
-  it('draws building heights and frontages from the profile ranges', () => {
-    const { buildings } = generateFill(validArea(), PROFILE, 11);
+  it('draws building heights and frontages from the district ranges', () => {
+    const district = PROFILE.districts[0]!;
+    const { buildings } = sweep(seededArea(11), PROFILE);
     for (const building of buildings) {
-      expect(building.heightM).toBeGreaterThanOrEqual(PROFILE.building.heightM.min);
-      expect(building.heightM).toBeLessThanOrEqual(PROFILE.building.heightM.max);
-      expect(building.widthM).toBeGreaterThanOrEqual(PROFILE.building.frontageM.min);
-      expect(building.widthM).toBeLessThanOrEqual(PROFILE.building.frontageM.max);
-      expect(Object.keys(PROFILE.building.styleWeights)).toContain(
-        building.assetId.split('_')[1],
-      );
+      expect(building.heightM).toBeGreaterThanOrEqual(district.building.heightM.min);
+      expect(building.heightM).toBeLessThanOrEqual(district.building.heightM.max);
+      expect(building.widthM).toBeGreaterThanOrEqual(district.building.frontageM.min);
+      expect(building.widthM).toBeLessThanOrEqual(district.building.frontageM.max);
+      expect(Object.keys(district.building.styleWeights)).toContain(building.assetId.split('_')[1]);
     }
   });
 
-  it('leaves no gap to fill when the area has no roads and never crashes', () => {
+  it('produces a seam-straddling building identically from both of its chunks', () => {
+    const area = seededArea(23);
+    const straddlers = new Map<string, Building[]>();
+    for (let index = 0; index < chunkCountOf(area); index++) {
+      for (const building of generateChunkFill(area, PROFILE, index).buildings) {
+        const seen = straddlers.get(building.id) ?? [];
+        seen.push(building);
+        straddlers.set(building.id, seen);
+      }
+    }
+    const shared = [...straddlers.values()].filter((copies) => copies.length > 1);
+    expect(shared.length, 'the fixture should produce at least one seam-straddling facade').toBeGreaterThan(0);
+    for (const copies of shared) {
+      for (const copy of copies) expect(copy).toEqual(copies[0]);
+    }
+  });
+
+  it('places no street furniture when the area has no roads, and never crashes', () => {
     const area = areaWith({ roads: [] });
-    const { props } = generateFill(area, PROFILE, 1);
+    expect(propLines(area)).toBeNull();
+    const { props } = sweep(area, PROFILE);
     // No road means no kerb line to place street furniture along.
     expect(props).toEqual([]);
   });
 
-  it('scatters streetlights and vegetation along the kerb lines at the profile spacing', () => {
-    const { props } = generateFill(validArea(), PROFILE, 1);
+  it('scatters props on the lattice the district declares, at exactly its spacing', () => {
+    const { props } = sweep(seededArea(1), PROFILE);
     const lights = props.filter((prop) => prop.kind === 'streetlight');
     const vegetation = props.filter((prop) => prop.kind === 'vegetation');
     expect(lights.length).toBeGreaterThan(0);
     expect(vegetation.length).toBeGreaterThan(0);
     for (const light of lights) expect(light.parallaxLayerId).toBe('gameplay');
-    // Regularly spaced, one profile-spacing apart.
+
     const sorted = lights.map((light) => light.xM).sort((a, b) => a - b);
     for (let i = 1; i < sorted.length; i++) {
-      expect((sorted[i] as number) - (sorted[i - 1] as number)).toBeCloseTo(
-        PROFILE.props.streetlightSpacingM,
-        6,
+      expect(sorted[i]! - sorted[i - 1]!).toBeCloseTo(32, 6);
+    }
+    // Half a spacing in, so nothing stands on the area's own origin, which is where an
+    // `AreaLink` is.
+    expect(sorted[0]).toBeCloseTo(16, 6);
+  });
+
+  it('cycles a scatter through its asset list rather than repeating one id', () => {
+    const { props } = sweep(seededArea(1), PROFILE);
+    const ids = new Set(props.filter((prop) => prop.kind === 'vegetation').map((prop) => prop.assetId));
+    expect([...ids].sort()).toEqual(['env_testville_palm_01', 'env_testville_palm_02']);
+  });
+
+  it('gives every generated prop a unique id', () => {
+    const { props } = sweep(seededArea(5), DISTRICTED);
+    expect(new Set(props.map((prop) => prop.id)).size).toBe(props.length);
+  });
+
+  it('stands each scatter on the line it names', () => {
+    const area = seededArea(1);
+    const lines = propLines(area);
+    expect(lines).not.toBeNull();
+    const { props } = sweep(area, PROFILE);
+    for (const light of props.filter((prop) => prop.kind === 'streetlight')) {
+      expect(light.yM).toBe(lines?.far_kerb);
+    }
+    for (const palm of props.filter((prop) => prop.kind === 'vegetation')) {
+      expect(palm.yM).toBe(lines?.near_kerb);
+    }
+  });
+
+  it('switches character at a district boundary, not at a chunk boundary', () => {
+    const area = seededArea(9);
+    const { buildings } = sweep(area, DISTRICTED);
+    for (const building of buildings) {
+      const expected = building.xM < 200 ? 'stucco' : 'office';
+      expect(building.assetId, `${building.id} at ${building.xM}m`).toBe(
+        `building_${expected}_ground_01`,
       );
     }
   });
 
-  it('names generated prop assets after the area\'s own region and the profile vegetation style', () => {
-    const { props } = generateFill(validArea(), PROFILE, 1);
-    const vegetation = props.find((prop) => prop.kind === 'vegetation');
-    expect(vegetation?.assetId).toMatch(/^env_testville_palm_0[12]$/);
+  it('scatters only the props of the district a chunk falls in', () => {
+    const area = seededArea(9);
+    // Chunk 0 is 0-128 m, entirely inside the first district; chunk 3 is 384-512 m,
+    // entirely inside the second.
+    const first = generateChunkFill(area, DISTRICTED, 0);
+    const second = generateChunkFill(area, DISTRICTED, 3);
+    expect(new Set(first.props.map((prop) => prop.kind))).toEqual(new Set(['decal']));
+    expect(new Set(second.props.map((prop) => prop.kind))).toEqual(new Set(['bench']));
   });
 
-  it('scatters no decal when the profile declares none', () => {
-    const { props } = generateFill(validArea(), PROFILE, 1);
-    expect(props.some((prop) => prop.kind === 'decal')).toBe(false);
+  it('carries the district surfaces on the chunk that dominates it', () => {
+    const area = seededArea(9);
+    expect(generateChunkFill(area, DISTRICTED, 0).surfaces).toEqual({
+      laneAssetIds: ['road_asphalt_lane_01'],
+      pavingAssetId: 'road_sidewalk_terrazzo_01',
+    });
+    expect(generateChunkFill(area, DISTRICTED, 3).surfaces).toEqual({
+      laneAssetIds: ['road_chipseal_lane_01'],
+      pavingAssetId: 'road_sidewalk_dirt_01',
+    });
+    // Chunk 1 spans 128-256 m and straddles the 200 m boundary; 72 m of it belongs to
+    // the first district and 56 m to the second, so the first wins.
+    expect(generateChunkFill(area, DISTRICTED, 1).surfaces.pavingAssetId).toBe(
+      'road_sidewalk_terrazzo_01',
+    );
   });
 
-  it('scatters a decal along the pavement when the profile declares one', () => {
-    const withDecal = {
-      ...PROFILE,
-      props: { ...PROFILE.props, decal: { assetId: 'env_testville_star_01', spacingM: 20 } },
-    };
-    const { props } = generateFill(validArea(), withDecal, 1);
-    const decals = props.filter((prop) => prop.kind === 'decal');
-    expect(decals.length).toBeGreaterThan(0);
-    for (const decal of decals) {
-      expect(decal.assetId).toBe('env_testville_star_01');
-      // Flat on the ground, not standing at a kerb line like a streetlight or a palm.
-      expect(decal.yM).toBe(-3);
-    }
-    // Spaced by the profile, not coinciding with the streetlight rhythm.
-    const sorted = decals.map((decal) => decal.xM).sort((a, b) => a - b);
-    for (let i = 1; i < sorted.length; i++) {
-      expect((sorted[i] as number) - (sorted[i - 1] as number)).toBeCloseTo(20, 6);
-    }
+  it('reports null surfaces for a district that names none', () => {
+    expect(generateChunkFill(seededArea(1), PROFILE, 0).surfaces).toEqual({
+      laneAssetIds: null,
+      pavingAssetId: null,
+    });
+  });
+
+  it('generates nothing past the area extent', () => {
+    const area = seededArea(1);
+    const past = Math.ceil(area.area.widthM / CHUNK_WIDTH_M) + 2;
+    const fill = generateChunkFill(area, PROFILE, past);
+    expect(fill.buildings).toEqual([]);
+    expect(fill.props).toEqual([]);
   });
 });

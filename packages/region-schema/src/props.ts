@@ -10,17 +10,15 @@
  * a `Building`, all of which stay authored.
  */
 
-import type { ParallaxLayerId, PropId } from '@carstasy/shared-types';
+import type { ParallaxLayerId, PropId, PropKind } from '@carstasy/shared-types';
 
-export type PropKind =
-  | 'streetlight'
-  | 'sign'
-  | 'bench'
-  | 'bin'
-  | 'hydrant'
-  | 'pole'
-  | 'vegetation'
-  | 'decal';
+/*
+ * `PropKind` itself lives in `@carstasy/shared-types` (see its `enums.ts`), because
+ * `game-data`'s generation profiles declare which kinds a district scatters and this
+ * package's `Prop` consumes the same union. Re-exported here so a consumer that thinks
+ * in terms of region data has one import rather than two.
+ */
+export type { PropKind };
 
 export interface Prop {
   id: PropId;
