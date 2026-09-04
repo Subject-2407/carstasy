@@ -4,20 +4,19 @@
  * Runs as its own always-on-top scene so it survives gameplay scene restarts and
  * never participates in world camera transforms. Toggled with F3.
  *
- * One bar, not a corner overlay plus a separate HUD: full width, opaque, its top edge
- * pinned to wherever the world's near pavement ends so the two meet exactly. `center`
- * carries the always-on driving HUD (car identity, speed, gear, or the avatar's own
- * state on foot) and is visible regardless of F3. `left` and `right` spread the nerdier
- * telemetry — world state, tyre and steering detail — either side of it, and only show
- * while F3 debug is on.
+ * One bar, not a corner overlay plus a separate HUD: full width, opaque, a fixed
+ * height regardless of area (`hud-layout.ts`). `center` carries the always-on driving
+ * HUD (car identity, speed, gear, or the avatar's own state on foot) and is visible
+ * regardless of F3. `left` and `right` spread the nerdier telemetry — world state,
+ * tyre and steering detail — either side of it, and only show while F3 debug is on.
  */
 
 import Phaser from 'phaser';
-import { NATIVE_HEIGHT, NATIVE_WIDTH, getPaletteColour } from '@carstasy/game-data';
+import { NATIVE_WIDTH, getPaletteColour } from '@carstasy/game-data';
 import { LINE_ADVANCE, createPixelText, drawable, measureText } from '../ui/pixel-font.js';
 import type { DebugAnchor } from '../ui/debug-hud.js';
 import { collectDebugLines, labelled, registerDebugSection } from '../ui/debug-hud.js';
-import { getHudFloorPx } from '../ui/hud-floor.js';
+import { HUD_HEIGHT_PX, HUD_TOP_PX } from '../ui/hud-layout.js';
 
 export const DEBUG_OVERLAY_SCENE_KEY = 'debug-overlay';
 
@@ -86,11 +85,13 @@ export class DebugOverlayScene extends Phaser.Scene {
   /**
    * Lay out the whole bar in one pass.
    *
-   * The bar's own height comes from `getHudFloorPx` — fixed by the world's near
-   * pavement, not by what any column wants to say — so every column clamps its line
-   * count to whatever that leaves rather than spilling text past the frame's bottom
-   * edge. All three share one row grid, aligned from the tallest column's top, so a
-   * short column simply runs out of rows instead of drifting to its own centre.
+   * The bar's own position and height are fixed (`hud-layout.ts`), not derived from
+   * any column's content or the world's geometry — every column still clamps its line
+   * count to what that fixed height leaves room for, a safety net against a future
+   * column growing past the space `hud-layout.ts` was sized for rather than a normal-
+   * case necessity. All three share one row grid, aligned from the tallest column's
+   * top, so a short column simply runs out of rows instead of drifting to its own
+   * centre.
    */
   private refresh(): void {
     const colour = getPaletteColour('ui_05').hex;
@@ -101,11 +102,9 @@ export class DebugOverlayScene extends Phaser.Scene {
     };
 
     const requestedLines = Math.max(...ANCHORS.map((anchor) => text[anchor].length));
-    const top = getHudFloorPx(NATIVE_HEIGHT - (requestedLines * LINE_ADVANCE + MARGIN * 2));
-    const panelHeight = Math.max(0, NATIVE_HEIGHT - top);
-    const maxLines = Math.max(0, Math.floor(panelHeight / LINE_ADVANCE));
+    const maxLines = Math.max(0, Math.floor(HUD_HEIGHT_PX / LINE_ADVANCE));
     const contentHeight = Math.min(requestedLines, maxLines) * LINE_ADVANCE;
-    const verticalStart = top + (panelHeight - contentHeight) / 2;
+    const verticalStart = HUD_TOP_PX + (HUD_HEIGHT_PX - contentHeight) / 2;
 
     let anyVisible = false;
     for (const anchor of ANCHORS) {
@@ -114,7 +113,7 @@ export class DebugOverlayScene extends Phaser.Scene {
       this.renderColumn(anchor, shown, colour, verticalStart);
     }
 
-    this.backdrop.setPosition(0, top).setSize(NATIVE_WIDTH, panelHeight).setVisible(anyVisible);
+    this.backdrop.setPosition(0, HUD_TOP_PX).setSize(NATIVE_WIDTH, HUD_HEIGHT_PX).setVisible(anyVisible);
   }
 
   /** Lay out one column's lines against the shared row grid. */
