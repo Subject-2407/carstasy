@@ -688,8 +688,14 @@ export class WorldScene extends Phaser.Scene {
       this.boardableVehicles(),
     );
 
-    // Beside whichever car is actually being left, not just any parked one.
-    const beside = disembarkPosition(this.describedVehicle().state);
+    // Beside whichever car is actually being left, not just any parked one — or,
+    // when the area has no vehicle to describe at all (i10), nowhere to disembark
+    // *to*, so the avatar's own position stands in.
+    const described = this.describedVehicle();
+    const beside =
+      described === null
+        ? { positionM: this.avatar.positionM, lateralM: this.avatar.lateralM }
+        : disembarkPosition(described.state);
     // Put the player down on a pavement beside the car, not in the lane it is parked in.
     const pavement = pathAt(this.definition, beside.positionM, beside.lateralM);
 
@@ -827,10 +833,15 @@ export class WorldScene extends Phaser.Scene {
    * The ridden car, or an arbitrary parked one when the avatar is on foot — for
    * readouts that need *some* vehicle to describe and are correct either way: the
    * on-foot HUD fallback compares this id against the (null) ridden id and loses, and
-   * disembarking lands beside whichever car was actually left.
+   * disembarking lands beside whichever car was actually left. `null` when the area
+   * has no vehicles at all to fall back on (i10: no `vehicle_parking` spawns) — a real
+   * case, not a defensive-for-no-reason check: this used to read `.state` off
+   * `undefined` there and throw on the very first tick, which is what "the HUD
+   * disappears in i10" actually was — an uncaught exception halting the whole scene's
+   * update loop, not a HUD-sizing issue.
    */
-  private describedVehicle(): VehicleInstance {
-    return this.riddenVehicle() ?? (this.vehicles[0] as VehicleInstance);
+  private describedVehicle(): VehicleInstance | null {
+    return this.riddenVehicle() ?? this.vehicles[0] ?? null;
   }
 
   // -------------------------------------------------------------------------
@@ -1385,9 +1396,9 @@ export class WorldScene extends Phaser.Scene {
     // Centre column: the always-on driving HUD, gated on which vehicle (if any) the
     // avatar is actually in rather than on the F3 toggle.
     const disposeVehicleHud = registerVehicleHudSection({
-      getState: () => this.describedVehicle().state,
+      getState: () => this.describedVehicle()?.state ?? null,
       getModel: () => VEHICLE_SEDAN_001,
-      getVehicleId: () => this.describedVehicle().id,
+      getVehicleId: () => this.describedVehicle()?.id ?? null,
       getRiddenVehicleId: () => this.avatar.vehicleId,
       getAvatarState: () => this.avatar.state,
       getAvatarPositionM: () => this.avatar.positionM,
@@ -1398,8 +1409,8 @@ export class WorldScene extends Phaser.Scene {
 
     // Right column: tyre and steering detail, the same "which vehicle" gate as centre.
     const disposeVehicleTelemetry = registerVehicleTelemetrySection({
-      getState: () => this.describedVehicle().state,
-      getVehicleId: () => this.describedVehicle().id,
+      getState: () => this.describedVehicle()?.state ?? null,
+      getVehicleId: () => this.describedVehicle()?.id ?? null,
       getRiddenVehicleId: () => this.avatar.vehicleId,
       getSteerAxis: () => this.controls.axes.steer,
       getGripUtilisation: () => this.vehicleTelemetry?.gripUtilisation ?? 0,

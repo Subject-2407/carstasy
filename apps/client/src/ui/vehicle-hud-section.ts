@@ -21,10 +21,11 @@ import { labelled, registerDebugSection } from './debug-hud.js';
 import { gauge, gearLabel, signed } from './vehicle-debug-section.js';
 
 export interface VehicleHudSources {
-  getState: () => VehicleSimState;
+  /** `null` when there is no vehicle to describe at all — an area with none parked. */
+  getState: () => VehicleSimState | null;
   getModel: () => VehicleModel;
-  /** The specific vehicle this HUD describes — compared against the avatar's own. */
-  getVehicleId: () => VehicleId;
+  /** The specific vehicle this HUD describes, or `null` alongside a `null` state. */
+  getVehicleId: () => VehicleId | null;
   /** The vehicle the avatar is actually in, or `null` when on foot. */
   getRiddenVehicleId: () => VehicleId | null;
   getAvatarState: () => PlayerState;
@@ -59,8 +60,8 @@ export function registerVehicleHudSection(sources: VehicleHudSources): () => voi
 }
 
 function buildLines(sources: VehicleHudSources): string[] {
-  if (sources.getRiddenVehicleId() === sources.getVehicleId()) {
-    const state = sources.getState();
+  const state = sources.getState();
+  if (state !== null && sources.getRiddenVehicleId() === sources.getVehicleId()) {
     const model = sources.getModel();
     const brand = getVehicleBrand(model.manufacturer);
 
@@ -102,9 +103,10 @@ function buildLines(sources: VehicleHudSources): string[] {
  * lines, because it belongs to a different column with a different visibility rule.
  */
 export interface VehicleTelemetrySources {
-  getState: () => VehicleSimState;
-  /** The specific vehicle this reads — compared against the avatar's own. */
-  getVehicleId: () => VehicleId;
+  /** `null` when there is no vehicle to describe at all — an area with none parked. */
+  getState: () => VehicleSimState | null;
+  /** The specific vehicle this reads, or `null` alongside a `null` state. */
+  getVehicleId: () => VehicleId | null;
   /** The vehicle the avatar is actually in, or `null` when on foot. */
   getRiddenVehicleId: () => VehicleId | null;
   /** Current steering axis, `-1..1`, un-quantized — for display, not for the sim. */
@@ -128,9 +130,9 @@ export function registerVehicleTelemetrySection(sources: VehicleTelemetrySources
 }
 
 function buildTelemetryLines(sources: VehicleTelemetrySources): string[] {
-  if (sources.getRiddenVehicleId() !== sources.getVehicleId()) return [];
-
   const state = sources.getState();
+  if (state === null || sources.getRiddenVehicleId() !== sources.getVehicleId()) return [];
+
   return [
     labelled('STEER', signed(sources.getSteerAxis(), 2), 8),
     labelled('TURN', `${sources.getLateralSpeedMs().toFixed(2)} M/S`, 8),
