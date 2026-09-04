@@ -20,16 +20,21 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TimeState } from '@carstasy/shared-types';
+import type { LightingProfileEntry } from '@carstasy/shared-types';
 import { decodePng } from '@carstasy/asset-validator';
 import {
   NATIVE_HEIGHT,
   NATIVE_WIDTH,
   PIXELS_PER_METER,
   SKY_DITHER_PX,
+  ambientTintFor,
   findPaletteColourByHex,
   getPaletteColour,
+  nearestPaletteColour,
   rgbToHex,
   skyGradientTile,
+  skyStopsFor,
 } from '@carstasy/game-data';
 import { PixelCanvas } from './canvas.js';
 import { encodePng } from './png.js';
@@ -59,19 +64,40 @@ interface PreviewLayer {
   factor: number;
   yOffsetPx: number;
   driftPx?: number;
+  /** Emissive companion, blitted over the panel when the lights are on. */
+  glow?: string;
 }
 
 /** Hollywood's background layers, in draw order, matching its area definition. */
 const LAYERS: readonly PreviewLayer[] = [
   { panel: 'hollywood/cloud_01.png', factor: 0.04, yOffsetPx: 4, driftPx: -40 },
-  { panel: 'hollywood/skyline_far_01.png', factor: 0.1, yOffsetPx: FACADE_SCREEN_Y - 128 },
-  { panel: 'hollywood/skyline_canyon_01.png', factor: 0.18, yOffsetPx: FACADE_SCREEN_Y - 96 },
-  { panel: 'hollywood/skyline_mid_01.png', factor: 0.3, yOffsetPx: FACADE_SCREEN_Y - 88 },
+  {
+    panel: 'hollywood/skyline_far_01.png',
+    factor: 0.1,
+    yOffsetPx: FACADE_SCREEN_Y - 128,
+    glow: 'hollywood/skyline_far_glow_01.png',
+  },
+  {
+    panel: 'hollywood/skyline_canyon_01.png',
+    factor: 0.18,
+    yOffsetPx: FACADE_SCREEN_Y - 96,
+    glow: 'hollywood/skyline_canyon_glow_01.png',
+  },
+  {
+    panel: 'hollywood/skyline_mid_01.png',
+    factor: 0.3,
+    yOffsetPx: FACADE_SCREEN_Y - 88,
+    glow: 'hollywood/skyline_mid_glow_01.png',
+  },
 ];
 
-/** Paint the runtime sky gradient across the frame. */
-function drawSky(frame: PixelCanvas, ramp: string): void {
-  const tile = skyGradientTile({ ramp, heightPx: NATIVE_HEIGHT, horizonPx: SKY_HORIZON_Y });
+/** Paint the runtime sky gradient across the frame, for a region time state. */
+function drawSky(frame: PixelCanvas, state: TimeState): void {
+  const tile = skyGradientTile({
+    stops: skyStopsFor(state),
+    heightPx: NATIVE_HEIGHT,
+    horizonPx: SKY_HORIZON_Y,
+  });
   for (let y = 0; y < NATIVE_HEIGHT; y++) {
     const row = tile[y] as readonly string[];
     for (let x = 0; x < NATIVE_WIDTH; x++) {
@@ -80,8 +106,23 @@ function drawSky(frame: PixelCanvas, ramp: string): void {
   }
 }
 
-/** Blit a tiled panel at its parallax offset, skipping its transparent pixels. */
-function drawPanel(frame: PixelCanvas, panel: PixelCanvas, layer: PreviewLayer, cameraPx: number): void {
+/**
+ * Blit a tiled panel at its parallax offset, skipping its transparent pixels.
+ *
+ * `tint` multiplies, exactly as Phaser's `setTint` does at runtime, and the result is
+ * snapped back onto the palette by nearest colour. That last step is what the real
+ * renderer does *not* do — a GPU tint lands wherever it lands — so the preview is
+ * slightly more quantised than the game. It is worth it: the alternative is a preview
+ * that can show off-palette colours, and then the palette assertion in the tests and
+ * the thing on screen disagree.
+ */
+function drawPanel(
+  frame: PixelCanvas,
+  panel: PixelCanvas,
+  layer: PreviewLayer,
+  cameraPx: number,
+  tint?: { r: number; g: number; b: number },
+): void {
   const offset = Math.round(-cameraPx * layer.factor) + (layer.driftPx ?? 0);
   for (let y = 0; y < panel.height; y++) {
     const row = layer.yOffsetPx + y;
@@ -90,8 +131,15 @@ function drawPanel(frame: PixelCanvas, panel: PixelCanvas, layer: PreviewLayer, 
       const source = (((x - offset) % panel.width) + panel.width) % panel.width;
       const pixel = panel.get(source, y);
       if (pixel === null) continue;
-      const colour = findPaletteColourByHex(rgbToHex(pixel));
-      if (colour !== undefined) frame.set(x, row, colour);
+      const shaded =
+        tint === undefined
+          ? pixel
+          : {
+              r: Math.round((pixel.r * tint.r) / 255),
+              g: Math.round((pixel.g * tint.g) / 255),
+              b: Math.round((pixel.b * tint.b) / 255),
+            };
+      frame.set(x, row, nearestPaletteColour(shaded));
     }
   }
 }
@@ -139,6 +187,17 @@ async function loadPanel(path: string): Promise<PixelCanvas> {
 }
 
 /** The layer stack as it was before the environment pass: two panels, no clouds. */
+/** The region's own lighting profile for a time state, read from the baked package. */
+async function loadRegionLighting(state: TimeState): Promise<LightingProfileEntry> {
+  const path = resolve(here, '..', '..', '..', 'assets', 'regions', 'losangeles', 'region.json');
+  const baked = JSON.parse(await readFile(path, 'utf8')) as {
+    region: { lightingProfile: Record<string, LightingProfileEntry> };
+  };
+  const entry = baked.region.lightingProfile[state];
+  if (entry === undefined) throw new Error(`preview: region has no lighting for "${state}"`);
+  return entry;
+}
+
 const BEFORE_LAYERS: readonly PreviewLayer[] = [
   { panel: 'skyline_far_01.png', factor: 0.1, yOffsetPx: FACADE_SCREEN_Y - 160 },
   { panel: 'skyline_mid_01.png', factor: 0.3, yOffsetPx: FACADE_SCREEN_Y - 96 },
@@ -147,7 +206,20 @@ const BEFORE_LAYERS: readonly PreviewLayer[] = [
 async function main(): Promise<number> {
   const out = resolve(process.argv[2] ?? 'preview.png');
   const cameraM = Number(process.argv[3] ?? 40);
-  const ramp = process.argv[4] ?? 'sky_warm';
+  /*
+   * A region time state rather than a ramp name: the sky is a profile per state now,
+   * because night is not a ramp — it is `ink` overhead, purple through the middle and
+   * sodium orange along the horizon where the city lights its own sky.
+   */
+  const state = (process.argv[4] ?? 'sunset') as TimeState;
+  /*
+   * The lighting profile comes from the *baked region package*, which is the same file
+   * the client fetches. A local copy of the eight entries would be a second
+   * representation of region data living in a preview tool, and it would be wrong the
+   * first time anybody retuned dusk.
+   */
+  const lighting = await loadRegionLighting(state);
+  const ambient = ambientTintFor(lighting);
   /*
    * `--before <dir>` composes the previous background instead: the flat single-colour
    * sky (`sky_day_02`, which is what `world-scene.ts` painted the whole camera with)
@@ -162,11 +234,17 @@ async function main(): Promise<number> {
   const frame = new PixelCanvas(NATIVE_WIDTH, NATIVE_HEIGHT);
 
   if (beforeDir === undefined) {
-    drawSky(frame, ramp);
+    drawSky(frame, state);
     for (const layer of LAYERS) {
       const panel = panels.get(layer.panel);
       if (panel === undefined) throw new Error(`preview: no panel "${layer.panel}"`);
-      drawPanel(frame, panel, layer, cameraPx);
+      drawPanel(frame, panel, layer, cameraPx, ambient);
+      // The emissive companion, when the region says the lights are on. Additive at
+      // runtime; here it simply overwrites, which is close enough to judge by.
+      const glow = layer.glow === undefined ? undefined : panels.get(layer.glow);
+      if (glow !== undefined && lighting.artificialLightsOn) {
+        drawPanel(frame, glow, layer, cameraPx);
+      }
     }
   } else {
     frame.fillRect(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT, 'sky_day_02');
@@ -209,6 +287,36 @@ async function main(): Promise<number> {
     if (sprite !== undefined) drawProp(frame, sprite, x, groundRow + 4);
   }
 
+  /*
+   * Ambient over the stand-in street, then the props' own emissive overlays on top.
+   * Without the first, a night frame is judged against a noon-bright pavement; without
+   * the second, the streetlights are the only thing in the picture that is not lit.
+   */
+  if (beforeDir === undefined) {
+    for (let y = FACADE_SCREEN_Y; y < NATIVE_HEIGHT; y++) {
+      for (let x = 0; x < NATIVE_WIDTH; x++) {
+        const pixel = frame.get(x, y);
+        if (pixel === null) continue;
+        frame.set(
+          x,
+          y,
+          nearestPaletteColour({
+            r: Math.round((pixel.r * ambient.r) / 255),
+            g: Math.round((pixel.g * ambient.g) / 255),
+            b: Math.round((pixel.b * ambient.b) / 255),
+          }),
+        );
+      }
+    }
+
+    if (lighting.artificialLightsOn) {
+      for (const [key, x] of furniture) {
+        const glow = props.get(key.replace(/_(\d+)\.png$/, '_glow_$1.png'));
+        if (glow !== undefined) drawProp(frame, glow, x, groundRow + 4);
+      }
+    }
+  }
+
   if (beforeDir !== undefined) {
     for (const [name, x] of [
       ['light/street_01.png', 90],
@@ -227,7 +335,7 @@ async function main(): Promise<number> {
 
   await mkdir(dirname(out), { recursive: true });
   await writeFile(out, encodePng(frame.width, frame.height, frame.toRgba()));
-  process.stdout.write(`preview: wrote ${out} (camera ${cameraM} m, ramp ${ramp})\n`);
+  process.stdout.write(`preview: wrote ${out} (camera ${cameraM} m, ${state})\n`);
   return 0;
 }
 

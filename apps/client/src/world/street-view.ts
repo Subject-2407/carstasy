@@ -127,6 +127,30 @@ export interface StreetViewPools {
 /** Height of the kerb face, native pixels. Matches the forged art. */
 const KERB_PX = 4;
 
+/**
+ * How lit the street is, and whether the lamps are on.
+ *
+ * Standing in for P4-T4's runtime lighting: `ambient` is a multiply tint over the
+ * artwork and `lightsOn` decides whether the emissive overlays are drawn at all. Both
+ * come from the *region's* own lighting profile for the current time state (SRS §51,
+ * invariant 6) — this class does not resolve either of them, it applies them.
+ */
+export interface StreetLighting {
+  /** Packed `0xrrggbb` multiply tint. `0xffffff` is full daylight. */
+  ambient: number;
+  /**
+   * Whether artificial lights are on, from the region profile's own
+   * `artificialLightsOn` rather than from a guess about the hour.
+   *
+   * This is what stops a streetlight glowing at noon. The glow overlays are still
+   * *created* when lights are off — they are pooled images either way, and keeping them
+   * means a time-of-day change is a visibility flip rather than a full restream.
+   */
+  lightsOn: boolean;
+}
+
+const DAYLIGHT: StreetLighting = { ambient: 0xffffff, lightsOn: false };
+
 export interface StreetViewOptions {
   scene: Phaser.Scene;
   definition: AreaDefinition;
@@ -156,6 +180,7 @@ export class StreetView {
   private readonly container: Phaser.GameObjects.Container;
   private readonly pools: StreetViewPools;
   private readonly fill: (index: number) => ChunkFill;
+  private lighting: StreetLighting = DAYLIGHT;
 
   constructor(options: StreetViewOptions) {
     this.scene = options.scene;
@@ -188,6 +213,7 @@ export class StreetView {
       .setPosition(Math.round(x), Math.round(y))
       .setSize(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)))
       .setDepth(depth)
+      .setTint(this.lighting.ambient)
       .setVisible(true);
     /*
      * The texture scrolls with world position rather than starting at zero for every
@@ -216,6 +242,7 @@ export class StreetView {
       .setOrigin(origin.x, origin.y)
       .setPosition(Math.round(x), Math.round(y))
       .setDepth(depth)
+      .setTint(this.lighting.ambient)
       .setVisible(true);
     this.container.add(image);
     content.images.push(image);
@@ -539,7 +566,12 @@ export class StreetView {
       // than as a sticker over the lamp.
       const glow = this.image(content, glowKey, x, y, depth + 1, isDecal ? { x: 0.5, y: 0.5 } : undefined);
       if (glow !== null) {
-        glow.setBlendMode(Phaser.BlendModes.ADD);
+        /*
+         * Untinted, deliberately. The ambient tint darkens the world; a lamp is what
+         * pushes back against it, and multiplying the glow by the darkness would make a
+         * streetlight dimmest at midnight.
+         */
+        glow.setBlendMode(Phaser.BlendModes.ADD).clearTint().setVisible(this.lighting.lightsOn);
         content.glowing.push({ image: glow, phase: phaseOf(prop.id, 4), shown: -1 });
       }
     }
@@ -562,11 +594,37 @@ export class StreetView {
         swaying.shown = frame;
         swaying.image.setTexture(swaying.frames[frame] as string);
       }
+      if (!this.lighting.lightsOn) continue;
       for (const glowing of content.glowing) {
         const alpha = glowAlpha(elapsedSeconds, glowing.phase);
         if (alpha === glowing.shown) continue;
         glowing.shown = alpha;
         glowing.image.setAlpha(alpha);
+      }
+    }
+  }
+
+  /**
+   * Set the lighting new chunks are built under, and re-light the ones already built.
+   *
+   * Called once when the time state changes rather than every frame: a tint that has
+   * not changed costs nothing to leave alone, and walking every object in every resident
+   * chunk sixty times a second to set it to the value it already has is the kind of
+   * thing that quietly eats a frame budget.
+   */
+  setLighting(chunks: Iterable<ChunkContent>, lighting: StreetLighting): void {
+    this.lighting = lighting;
+    for (const content of chunks) {
+      const glows = new Set(content.glowing.map((glowing) => glowing.image));
+      for (const tile of content.tiles) tile.setTint(lighting.ambient);
+      for (const image of content.images) {
+        if (glows.has(image)) continue;
+        image.setTint(lighting.ambient);
+      }
+      for (const glowing of content.glowing) {
+        glowing.image.clearTint().setVisible(lighting.lightsOn);
+        // Force the next `animate` to write an alpha, since the visibility just changed.
+        glowing.shown = -1;
       }
     }
   }

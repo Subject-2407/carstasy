@@ -40,6 +40,16 @@ export interface ParallaxLayerView {
   readonly container: Phaser.GameObjects.Container;
   /** Tiling artwork, when the layer declares a tileable asset and it has loaded. */
   readonly tile: Phaser.GameObjects.TileSprite | null;
+  /**
+   * Emissive companion artwork, when the layer declares one and it has loaded.
+   *
+   * The same texture geometry as `tile` and moved in lockstep with it, drawn additively
+   * on top: the Hollywood Sign floodlit, the lit windows of the boulevard. A scene turns
+   * it on when the region's lighting profile says the artificial lights are on, and
+   * that is the only difference between this layer by day and by night — there is no
+   * second hillside asset (CLAUDE.md invariant 7).
+   */
+  readonly emissive: Phaser.GameObjects.TileSprite | null;
   readonly depth: number;
 }
 
@@ -82,31 +92,38 @@ export class ParallaxRenderer {
 
       const container = scene.add.container(0, 0).setScrollFactor(0).setDepth(depth);
 
-      let tile: Phaser.GameObjects.TileSprite | null = null;
-      const key = options.textureFor?.(layer) ?? layer.assetId ?? null;
       /*
        * A layer with an asset that has not loaded gets a container and no tile rather
        * than an error. Missing art must never stop the engine: the Content track is
        * allowed to trail the Engine track, and a region whose skyline has not been
        * drawn yet should still be drivable.
        */
-      if (key !== null && scene.textures.exists(key)) {
-        const texture = scene.textures.get(key);
+      const makeTile = (key: string | null, depthOffset: number): Phaser.GameObjects.TileSprite | null => {
+        if (key === null || !scene.textures.exists(key)) return null;
         /*
          * Sized to the source image's height rather than the viewport's. A tile sprite
          * stretched to full height repeats its texture vertically as well, and a
          * skyline stacked three deep up the screen is not a skyline.
          */
-        const sourceHeight = texture.getSourceImage().height;
-        tile = scene.add
+        const sourceHeight = scene.textures.get(key).getSourceImage().height;
+        return scene.add
           .tileSprite(0, 0, this.viewportWidthPx, sourceHeight, key)
           .setOrigin(0, 0)
           .setScrollFactor(0)
           // Behind the layer's own placed objects, but within the same layer.
-          .setDepth(depth - 1);
+          .setDepth(depth - 1 + depthOffset);
+      };
+
+      const key = options.textureFor?.(layer) ?? layer.assetId ?? null;
+      const tile = makeTile(key, 0);
+      const emissive = makeTile(layer.emissiveAssetId ?? null, 0.5);
+      if (emissive !== null) {
+        // Additive, so it reads as light coming *out* of the panel rather than as a
+        // decal stuck on it, and off until a scene says otherwise.
+        emissive.setBlendMode(Phaser.BlendModes.ADD).setVisible(false);
       }
 
-      this.views.set(layer.id, { layer, container, tile, depth });
+      this.views.set(layer.id, { layer, container, tile, emissive, depth });
     }
   }
 
@@ -177,19 +194,39 @@ export class ParallaxRenderer {
       const placement = placeLayer(layer, cameraScrollXPx, cameraScrollYPx, elapsedSeconds);
       const baseY = this.baseY.get(layer.id) ?? 0;
       view.container.setPosition(placement.offsetX, placement.offsetY + baseY);
-      if (view.tile !== null) {
-        // The tile is pinned and its texture slides; the container moves and its
-        // children do not. Both take the same base row so they cannot disagree.
-        view.tile.setY(placement.offsetY + baseY);
-        view.tile.tilePositionX = placement.tileOffsetX;
-        view.tile.tilePositionY = placement.tileOffsetY;
+      // The tile is pinned and its texture slides; the container moves and its children
+      // do not. All three take the same base row so they cannot disagree — and the
+      // emissive companion takes the identical offsets as its own panel, which is what
+      // keeps a lit window on its window.
+      for (const tile of [view.tile, view.emissive]) {
+        if (tile === null) continue;
+        tile.setY(placement.offsetY + baseY);
+        tile.tilePositionX = placement.tileOffsetX;
+        tile.tilePositionY = placement.tileOffsetY;
       }
     }
+  }
+
+  /**
+   * Tint one layer's base artwork, leaving its emissive companion alone.
+   *
+   * Standing in for P4-T4's ambient light. The companion must never be tinted: it is the
+   * light source, and multiplying a light by the darkness it is supposed to be pushing
+   * back is how a lit sign ends up dimmer at midnight than at noon.
+   */
+  setLayerTint(id: ParallaxLayerId, tint: number): void {
+    this.views.get(id)?.tile?.setTint(tint);
+  }
+
+  /** Show or hide one layer's emissive companion. */
+  setLayerEmissive(id: ParallaxLayerId, visible: boolean): void {
+    this.views.get(id)?.emissive?.setVisible(visible);
   }
 
   destroy(): void {
     for (const view of this.views.values()) {
       view.tile?.destroy();
+      view.emissive?.destroy();
       view.container.destroy(true);
     }
     this.views.clear();

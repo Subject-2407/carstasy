@@ -1,13 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { PALETTE_HEX_SET, getRamp, rgbToHex } from '../src/palette.js';
+import { TIME_STATES, TimeState } from '@carstasy/shared-types';
+import { PALETTE_HEX_SET, getPaletteColour, luminance, rgbToHex } from '../src/palette.js';
 import { NATIVE_HEIGHT } from '../src/constants.js';
-import { SKY_DITHER_PX, skyGradientStopRows, skyGradientTile } from '../src/sky-gradient.js';
+import {
+  SKY_DITHER_PX,
+  ambientTintFor,
+  cloudTintFor,
+  rampStops,
+  skyGradientStopRows,
+  skyGradientTile,
+  skyStopsFor,
+} from '../src/sky-gradient.js';
 
 const HORIZON = 84;
-const tile = skyGradientTile({ ramp: 'sky_warm', heightPx: NATIVE_HEIGHT, horizonPx: HORIZON });
+const SUNSET = skyStopsFor(TimeState.Sunset);
+const tile = skyGradientTile({ stops: SUNSET, heightPx: NATIVE_HEIGHT, horizonPx: HORIZON });
 
-/** The ramp index of a colour id, e.g. `sky_warm_03` -> 3. */
-const stepOf = (colourId: string): number => Number(colourId.slice(colourId.lastIndexOf('_') + 1));
+/** Where a colour id sits in a stop list. The gradient's own coordinate. */
+const indexIn = (stops: readonly string[], colourId: string): number => stops.indexOf(colourId);
 
 describe('skyGradientTile', () => {
   it('is exactly one dither period wide and the height it was asked for', () => {
@@ -18,35 +28,36 @@ describe('skyGradientTile', () => {
     for (const row of tile) expect(row.length).toBe(SKY_DITHER_PX);
   });
 
-  it('draws only colours from the ramp it was given', () => {
-    const ids = new Set(getRamp('sky_warm').colours.map((colour) => colour.id));
+  it('draws only the stops it was given', () => {
+    const allowed = new Set(SUNSET);
     for (const row of tile) {
-      for (const id of row) expect(ids.has(id), id).toBe(true);
+      for (const id of row) expect(allowed.has(id), id).toBe(true);
     }
   });
 
-  it('is on-palette by construction, whichever ramp it draws from', () => {
-    for (const ramp of ['sky_day', 'sky_warm', 'ink']) {
-      const other = skyGradientTile({ ramp, heightPx: 64, horizonPx: 48 });
+  it('is on-palette by construction, for every time state', () => {
+    for (const state of TIME_STATES) {
+      const stops = skyStopsFor(state);
+      const other = skyGradientTile({ stops, heightPx: 64, horizonPx: 48 });
       for (const row of other) {
         for (const id of row) {
-          expect(PALETTE_HEX_SET.has(getRamp(ramp).colours[stepOf(id)]!.hex), id).toBe(true);
+          expect(PALETTE_HEX_SET.has(rgbToHex(getPaletteColour(id))), `${state} ${id}`).toBe(true);
         }
       }
     }
   });
 
-  it('runs dark at the top to light at the horizon', () => {
+  it('runs the first stop at the top and the last at the horizon', () => {
     /*
-     * The ramps run dark to light and a sky is darkest overhead. Reading the ramp the
-     * other way up produces a sunset with the sun in the wrong half of the sky, which
-     * looks merely "off" for a long time before anyone works out why.
+     * A sky is darkest overhead and brightest at the horizon, and the profiles are
+     * written in that order. Reading a profile the other way up produces a sunset with
+     * the sun in the wrong half of the sky, which looks merely "off" for a long time
+     * before anyone works out why.
      */
-    const meanStep = (y: number): number =>
-      (tile[y] as readonly string[]).reduce((sum, id) => sum + stepOf(id), 0) / SKY_DITHER_PX;
-    expect(meanStep(0)).toBe(0);
-    expect(meanStep(HORIZON - 1)).toBeGreaterThan(meanStep(Math.floor(HORIZON / 2)));
-    expect(meanStep(Math.floor(HORIZON / 2))).toBeGreaterThan(meanStep(4));
+    for (const id of tile[0] as readonly string[]) expect(indexIn(SUNSET, id)).toBe(0);
+    for (const id of tile[HORIZON] as readonly string[]) {
+      expect(indexIn(SUNSET, id)).toBe(SUNSET.length - 1);
+    }
   });
 
   it('never steps backwards down the frame', () => {
@@ -64,7 +75,7 @@ describe('skyGradientTile', () => {
     const blockMean = (block: number): number => {
       let sum = 0;
       for (let y = block * SKY_DITHER_PX; y < (block + 1) * SKY_DITHER_PX; y++) {
-        for (const id of tile[y] as readonly string[]) sum += stepOf(id);
+        for (const id of tile[y] as readonly string[]) sum += indexIn(SUNSET, id);
       }
       return sum / (SKY_DITHER_PX * SKY_DITHER_PX);
     };
@@ -74,25 +85,26 @@ describe('skyGradientTile', () => {
     }
   });
 
-  it('holds the brightest step from the horizon down', () => {
+  it('holds the last stop from the horizon down', () => {
     // Everything below the horizon is behind the skyline and the street anyway; what
     // matters is that the bright rim meets the silhouette rather than stopping short.
-    const last = getRamp('sky_warm').colours.length - 1;
     for (let y = HORIZON; y < NATIVE_HEIGHT; y++) {
-      for (const id of tile[y] as readonly string[]) expect(stepOf(id)).toBe(last);
+      for (const id of tile[y] as readonly string[]) {
+        expect(indexIn(SUNSET, id)).toBe(SUNSET.length - 1);
+      }
     }
   });
 
   it('dithers between neighbouring stops rather than blending them', () => {
     /*
-     * The whole technique. Any row must contain at most two *adjacent* ramp steps —
-     * that is an ordered dither. A row containing a third colour would mean something
-     * had interpolated, which on pixel art invents off-palette values and soft edges
+     * The whole technique. Any row must contain at most two *adjacent* stops — that is
+     * an ordered dither. A row containing a third colour would mean something had
+     * interpolated, which on pixel art invents off-palette values and soft edges
      * (CLAUDE.md invariant 8).
      */
     let dithered = 0;
     for (const row of tile) {
-      const steps = [...new Set(row.map(stepOf))].sort((a, b) => a - b);
+      const steps = [...new Set(row.map((id) => indexIn(SUNSET, id)))].sort((a, b) => a - b);
       expect(steps.length).toBeLessThanOrEqual(2);
       if (steps.length === 2) {
         expect((steps[1] as number) - (steps[0] as number)).toBe(1);
@@ -104,13 +116,14 @@ describe('skyGradientTile', () => {
   });
 
   it('is deterministic, with no random source at all', () => {
-    const again = skyGradientTile({ ramp: 'sky_warm', heightPx: NATIVE_HEIGHT, horizonPx: HORIZON });
-    expect(again).toEqual(tile);
+    expect(skyGradientTile({ stops: SUNSET, heightPx: NATIVE_HEIGHT, horizonPx: HORIZON })).toEqual(
+      tile,
+    );
   });
 
-  it('compresses the bright stops toward the horizon, the way a sunset does', () => {
+  it('compresses the later stops toward the horizon, the way a sunset does', () => {
     /*
-     * Stops are biased rather than evenly spaced: the darkest step gets the largest band
+     * Stops are biased rather than evenly spaced: the first stop gets the largest band
      * of sky and the bright ones compress into a rim above the skyline. Six equal bands
      * is what makes a gradient read as a colour chart.
      */
@@ -125,18 +138,171 @@ describe('skyGradientTile', () => {
 
   it('survives a degenerate horizon without dividing by zero', () => {
     for (const horizonPx of [0, 1]) {
-      const small = skyGradientTile({ ramp: 'sky_day', heightPx: 8, horizonPx });
+      const small = skyGradientTile({ stops: rampStops('sky_day'), heightPx: 8, horizonPx });
       expect(small.length).toBe(8);
       for (const row of small) expect(row.length).toBe(SKY_DITHER_PX);
     }
   });
 
-  it('never yields a colour id the palette cannot resolve', () => {
-    for (const row of tile) {
-      for (const id of row) {
-        const colour = getRamp('sky_warm').colours[stepOf(id)];
-        expect(colour, id).toBeDefined();
-        expect(PALETTE_HEX_SET.has(rgbToHex(colour!))).toBe(true);
+  it('refuses a profile with fewer than two stops rather than drawing nonsense', () => {
+    expect(() => skyGradientTile({ stops: ['ink_00'], horizonPx: 40 })).toThrow();
+  });
+});
+
+describe('the sky profiles', () => {
+  it('names a profile for every region time state', () => {
+    for (const state of TIME_STATES) {
+      expect(skyStopsFor(state).length, state).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('gives the daylight states their ramp verbatim', () => {
+    expect(skyStopsFor(TimeState.Noon)).toEqual(rampStops('sky_day'));
+    expect(skyStopsFor(TimeState.Sunset)).toEqual(rampStops('sky_warm'));
+  });
+
+  it('makes night dark overhead and warm at the horizon — the city lighting its own sky', () => {
+    /*
+     * The point of the whole per-state profile. A night sky drawn from one ramp is a
+     * flat grey gradient; Los Angeles' is near-black overhead with a sodium glow along
+     * the bottom, thrown back down by the streetlights. Which is why the bottom stop is
+     * from `light_amber` — the ramp the streetlights themselves are drawn in.
+     */
+    for (const state of [TimeState.Night, TimeState.Midnight]) {
+      const stops = skyStopsFor(state);
+      const top = getPaletteColour(stops[0] as string);
+      const bottom = getPaletteColour(stops[stops.length - 1] as string);
+
+      // Nearly black at the top.
+      expect(top.r + top.g + top.b, state).toBeLessThan(60);
+      // Warm at the horizon: more red than blue, which no `ink` step is.
+      expect(bottom.r, state).toBeGreaterThan(bottom.b);
+      expect((stops[stops.length - 1] as string).startsWith('light_amber'), state).toBe(true);
+    }
+  });
+
+  it('never puts three hue families in the middle of a night sky', () => {
+    /*
+     * The banding regression. An explicit purple stop between `ink` and `light_amber`
+     * gave three hues in twenty rows and read as a rainbow — the purple is produced by
+     * dithering the blue-grey against the brown, and naming it as well is what made it
+     * a stripe. So the dark profiles may draw from `ink` and `light_amber` and nothing
+     * in between.
+     */
+    for (const state of [TimeState.Night, TimeState.Midnight]) {
+      for (const id of skyStopsFor(state)) {
+        const family = id.slice(0, id.lastIndexOf('_'));
+        expect(['ink', 'light_amber'], `${state} uses ${id}`).toContain(family);
+      }
+    }
+  });
+
+  it('progresses monotonically in brightness within every profile', () => {
+    /*
+     * Not strictly — a profile may repeat a stop to hold a band flat — but it must never
+     * get darker on the way down, or the sky grows a second horizon.
+     *
+     * Measured with the palette's weighted `luminance` and not with summed RGB, because
+     * the dark profiles change hue as well as brightness. `light_amber_00` (#4a2a06)
+     * sums lower than `ink_03` (#212936) while being visibly the brighter of the two:
+     * almost all of the amber's energy is in the red channel, which the eye weights at
+     * a third of green. Summed RGB called that a step backwards; it is not one.
+     */
+    for (const state of TIME_STATES) {
+      const stops = skyStopsFor(state);
+      let previous = -1;
+      for (const id of stops) {
+        const luma = luminance(getPaletteColour(id));
+        expect(luma, `${state} ${id}`).toBeGreaterThanOrEqual(previous);
+        previous = luma;
+      }
+    }
+  });
+});
+
+describe('cloudTintFor', () => {
+  it('names a palette colour for every time state', () => {
+    for (const state of TIME_STATES) {
+      expect(() => getPaletteColour(cloudTintFor(state)), state).not.toThrow();
+    }
+  });
+
+  it('is near-white at midday and warm at both ends of the day', () => {
+    /*
+     * One neutral cloud panel serves every hour by runtime tint (invariant 10). Midday
+     * has to be nearly white or the tint darkens artwork that should be untouched; dawn
+     * and sunset have to be warm, because that is what the user sees when a cloud base
+     * catches the sun from underneath.
+     */
+    const noon = getPaletteColour(cloudTintFor(TimeState.Noon));
+    expect(Math.min(noon.r, noon.g, noon.b)).toBeGreaterThan(200);
+
+    for (const state of [TimeState.Dawn, TimeState.Sunset, TimeState.Night]) {
+      const tint = getPaletteColour(cloudTintFor(state));
+      expect(tint.r, state).toBeGreaterThan(tint.b);
+    }
+  });
+
+  it('darkens the clouds after dark rather than leaving them white', () => {
+    const noon = getPaletteColour(cloudTintFor(TimeState.Noon));
+    for (const state of [TimeState.Night, TimeState.Midnight]) {
+      const tint = getPaletteColour(cloudTintFor(state));
+      expect(tint.r + tint.g + tint.b, state).toBeLessThan(noon.r + noon.g + noon.b);
+    }
+  });
+});
+
+describe('ambientTintFor', () => {
+  const NOON = {
+    ambientColour: '#d6e2f0',
+    ambientIntensity: 1,
+    worldLightColour: '#fff6e2',
+    worldLightIntensity: 1,
+    artificialLightsOn: false,
+  };
+  const MIDNIGHT = {
+    ambientColour: '#1e2838',
+    ambientIntensity: 0.16,
+    worldLightColour: '#38455e',
+    worldLightIntensity: 0.08,
+    artificialLightsOn: true,
+  };
+
+  it('leaves full daylight essentially untouched', () => {
+    /*
+     * The colour is normalised to its own brightest channel before scaling, so the
+     * profile's *hue* survives and its brightness comes entirely from the intensity.
+     * Using the colour unnormalised would darken noon too, because no ambient colour in
+     * the profile is pure white — and artwork authored to be read at noon must be.
+     */
+    const tint = ambientTintFor(NOON);
+    expect(Math.max(tint.r, tint.g, tint.b)).toBe(255);
+    expect(Math.min(tint.r, tint.g, tint.b)).toBeGreaterThan(200);
+  });
+
+  it('darkens midnight substantially but never to black', () => {
+    const tint = ambientTintFor(MIDNIGHT);
+    const noon = ambientTintFor(NOON);
+    expect(tint.r + tint.g + tint.b).toBeLessThan((noon.r + noon.g + noon.b) / 2);
+    // The floor: at the region's own 0.16 intensity the world would be nearly invisible,
+    // which is right as physics and unplayable as a game.
+    expect(Math.max(tint.r, tint.g, tint.b)).toBeGreaterThan(60);
+  });
+
+  it('keeps the profile’s hue, so night reads cool and dusk reads warm', () => {
+    const night = ambientTintFor(MIDNIGHT);
+    expect(night.b).toBeGreaterThan(night.r);
+
+    const dusk = ambientTintFor({ ...MIDNIGHT, ambientColour: '#c4906a', ambientIntensity: 0.7 });
+    expect(dusk.r).toBeGreaterThan(dusk.b);
+  });
+
+  it('clamps an intensity outside 0..1 rather than producing an invalid channel', () => {
+    for (const ambientIntensity of [-1, 0, 1, 4]) {
+      const tint = ambientTintFor({ ...NOON, ambientIntensity });
+      for (const channel of [tint.r, tint.g, tint.b]) {
+        expect(channel).toBeGreaterThanOrEqual(0);
+        expect(channel).toBeLessThanOrEqual(255);
       }
     }
   });

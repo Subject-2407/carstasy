@@ -45,6 +45,21 @@ export interface ParallaxLayer {
   /** Whether `assetId` repeats horizontally to fill the region. */
   tile?: boolean;
   /**
+   * Emissive companion artwork for this layer: everything on it that lights up after
+   * dark, on the same canvas at the same offset.
+   *
+   * Drawn additively over `assetId` when the region's lighting profile says artificial
+   * lights are on — the Hollywood Sign floodlit, the lit windows of the boulevard, the
+   * warning lamp on the Mt Lee mast. One panel and one overlay rather than a day
+   * version and a night version of a hillside (CLAUDE.md invariant 7).
+   *
+   * Declared rather than derived, even though the forge names it predictably: the
+   * client would otherwise have to speculatively request a companion for every layer
+   * and take a 404 on the ones that have none, and the bake could not list it in the
+   * manifest at all.
+   */
+  emissiveAssetId?: string;
+  /**
    * Texture drift for a tiled layer, native pixels per second, independent of the
    * camera (SRS §30A.9).
    *

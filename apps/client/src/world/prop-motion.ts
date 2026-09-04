@@ -26,6 +26,7 @@
  * twice.
  */
 
+import { glowAssetId } from '@carstasy/game-data';
 import { hashStringToSeed } from '@carstasy/utilities';
 
 /** Seconds each sway frame is held. */
@@ -91,9 +92,9 @@ export function swayFrameKeys(assetId: string): readonly string[] {
  * authored on the same canvas at the same origin as the fitting, so it is drawn at the
  * identical position and only its alpha and blend mode differ. Two files rather than a
  * lit copy and an unlit copy of every lamp (invariant 7).
+ *
+ * The rule itself is `@carstasy/game-data`'s, because the bake needs it too — a profile
+ * declaring that a scatter glows has to be able to put the companion's id in the area
+ * manifest. This is the renderer's name for the same thing.
  */
-export function glowKeyFor(assetId: string): string | null {
-  const match = /^(.*)_(\d+)$/.exec(assetId);
-  if (match === null) return null;
-  return `${match[1] as string}_glow_${match[2] as string}`;
-}
+export const glowKeyFor = glowAssetId;

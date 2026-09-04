@@ -22,6 +22,14 @@
  * hills, a fire road switchbacking up to the sign, water tanks and roof plant and
  * blade signs and fire escapes on the low-rise, catenary wires strung between poles.
  *
+ * **The hills are green.** They were drawn in the `neutral` grey ramp on the theory
+ * that haze desaturates a distant hillside, which is true of a mountain range forty
+ * miles off and false of the Hollywood Hills, which start about two kilometres from the
+ * boulevard and are covered in chaparral. They are drawn in `foliage` and `dry_grass`
+ * now, dark and saturated on the near shoulder and paler further back, with the haze
+ * pass in `neutral` mixing grey *into* the green rather than replacing it — which is
+ * what atmospheric perspective actually does to a colour.
+ *
  * **Loop length.** A 512 px panel at factor 0.3 comes round every 107 m of driving —
  * roughly seven seconds, near enough to read as repeating wallpaper, which is exactly
  * what it looked like. The panels are 1024-2048 px now and, more importantly, the
@@ -47,6 +55,7 @@
 import { createRng } from '@carstasy/utilities';
 import type { Rng } from '@carstasy/utilities';
 import { PixelCanvas } from '../canvas.js';
+import { getRamp, rampColour, rgbToHex } from '@carstasy/game-data';
 import { drawGlyph, drawStarDecal, glyphWordWidth } from '../shapes.js';
 
 const HOLLYWOOD_SEED = 'carstasy.hollywood.parallax.v1';
@@ -218,65 +227,167 @@ function drawRidge(
 // ---------------------------------------------------------------------------
 
 /**
- * One cloud: rows of runs under a domed silhouette, lit along the top edge and
- * shadowed along the flat bottom.
+ * Tones for a cloud, by depth band.
  *
- * Rows of runs rather than a stack of discs. A cumulus read at this scale is a flat
- * base with a lumpy top, and stacking discs gives a cauliflower — the flat base is
- * most of what makes it a cloud rather than a blob. Every pixel goes through `wrapX`,
- * so a cloud straddling the seam is whole from both sides.
+ * Neutral and white only. Cloud *colour* is a runtime tint driven by the region clock
+ * (`cloudTintFor` in `@carstasy/game-data`), because a cloud is white at midday, orange
+ * at either end of the day and lit from beneath by the city at night — four assets if
+ * it were baked, one asset and a tint if it is not (invariant 7, SRS §43.1). The
+ * shading *within* the cloud is what has to be baked, and that is all this is.
  */
-function drawCloud(
-  canvas: PixelCanvas,
-  rng: Rng,
-  options: { x: number; y: number; width: number; height: number; tone: 0 | 1 | 2 },
-): void {
-  const { x, y, width, height } = options;
-  // Nearer clouds are whiter; the hazy ones behind them stay in the neutral ramp.
-  const body = (['neutral_05', 'neutral_06', 'white_01'] as const)[options.tone];
-  const lit = (['neutral_06', 'white_00', 'white_02'] as const)[options.tone];
-  const shade = (['neutral_04', 'neutral_05', 'neutral_06'] as const)[options.tone];
+const CLOUD_TONES: readonly { body: string; lit: string; shade: string }[] = [
+  { body: 'neutral_05', lit: 'neutral_06', shade: 'neutral_04' },
+  { body: 'neutral_06', lit: 'white_00', shade: 'neutral_05' },
+  { body: 'white_01', lit: 'white_02', shade: 'neutral_06' },
+];
 
+/** Cloud form. The three shapes a sky actually has, rather than one shape at three sizes. */
+type CloudKind = 'cirrus' | 'cumulus' | 'stratus';
+
+interface CloudOptions {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  tone: 0 | 1 | 2;
+}
+
+/**
+ * A cumulus: several overlapping lobes on one flat base.
+ *
+ * The first version drew a single dome with per-row jitter and the result was a
+ * lozenge — a pill shape, the same silhouette every time, which is what "the clouds
+ * look like flat pills" is. A cumulus is *lumpy*: three to five lobes of different
+ * radius and height sharing a base, which is why the silhouette here is built from a
+ * height map rather than from row widths. Columns no lobe reaches stay transparent, so
+ * the ends are ragged instead of tapering symmetrically.
+ *
+ * The flat base is most of what makes it a cloud rather than a blob, and the lit crown
+ * follows the lumps rather than running straight across.
+ */
+function drawCumulus(canvas: PixelCanvas, rng: Rng, options: CloudOptions): void {
+  const { x, y, width, height } = options;
+  const tones = CLOUD_TONES[options.tone] as (typeof CLOUD_TONES)[number];
   const plot = (px: number, py: number, colourId: string): void => {
     canvas.plot(wrapX(px, canvas.width), py, colourId);
   };
 
-  /*
-   * Row widths from a biased half-sine, with a jitter that only ever *shortens* a row.
-   * Jitter that lengthens rows as well produces spurs sticking out of the cloud's side.
-   */
-  const rowWidths: number[] = [];
-  for (let row = 0; row < height; row++) {
-    const through = (row + 0.5) / height;
-    const dome = Math.sin(Math.pow(1 - through, 0.7) * Math.PI * 0.5);
-    rowWidths.push(Math.max(2, Math.round(width * dome) - rng.int(0, 3)));
-  }
-  // The flat base: the widest row is the last one, whatever the jitter did to it.
-  rowWidths[height - 1] = Math.max(rowWidths[height - 1] as number, Math.round(width * 0.92));
-
-  for (let row = 0; row < height; row++) {
-    const rowWidth = rowWidths[row] as number;
-    const left = x + Math.round((width - rowWidth) / 2) + rng.int(-1, 1);
-    for (let column = 0; column < rowWidth; column++) plot(left + column, y + row, body);
-
-    // A lit lip wherever this row is wider than the one above it — the top of a lump.
-    const above = row === 0 ? 0 : (rowWidths[row - 1] as number);
-    if (rowWidth > above && row < height - 1) {
-      for (let column = 0; column < rowWidth; column++) plot(left + column, y + row, lit);
+  // Height above the base for each column, as a row index within the cloud's box.
+  const top: number[] = new Array<number>(width).fill(height);
+  const lobes = rng.int(3, 5);
+  for (let lobe = 0; lobe < lobes; lobe++) {
+    const centre = Math.round(((lobe + 0.5) / lobes) * width) + rng.int(-4, 4);
+    const radius = Math.max(3, Math.round((width / lobes) * rng.range(0.6, 1.05)));
+    const lobeHeight = Math.max(2, Math.round(height * rng.range(0.45, 1)));
+    for (let dx = -radius; dx <= radius; dx++) {
+      const column = centre + dx;
+      if (column < 0 || column >= width) continue;
+      const through = dx / radius;
+      // A circular cap, so lobes read as round rather than as triangles.
+      const rise = Math.round(lobeHeight * Math.sqrt(Math.max(0, 1 - through * through)));
+      top[column] = Math.min(top[column] as number, height - rise);
     }
-    if (row === height - 1) {
-      for (let column = 0; column < rowWidth; column++) plot(left + column, y + row, shade);
+  }
+
+  /*
+   * A base slab across the cloud's whole span, two rows deep. Without it a gap between
+   * two lobes cuts the cloud in half, because a lobe's cap can fall short of its
+   * neighbour's — and a cumulus is one cloud sitting on one shelf of air, not a row of
+   * separate puffs.
+   */
+  let first = width;
+  let last = -1;
+  for (let column = 0; column < width; column++) {
+    if ((top[column] as number) < height) {
+      first = Math.min(first, column);
+      last = Math.max(last, column);
+    }
+  }
+  for (let column = first; column <= last; column++) {
+    top[column] = Math.min(top[column] as number, height - 2);
+  }
+
+  for (let column = first; column <= last; column++) {
+    const from = top[column] as number;
+    for (let row = from; row < height; row++) plot(x + column, y + row, tones.body);
+    plot(x + column, y + from, tones.lit);
+    plot(x + column, y + height - 1, tones.shade);
+  }
+}
+
+/**
+ * A stratus bank: broad, shallow, flat-bottomed, with a ragged top edge.
+ *
+ * What most of a Los Angeles sky is actually made of — the marine layer. Wide and only
+ * a few rows deep, so it reads as a sheet seen edge-on rather than as a puff.
+ */
+function drawStratus(canvas: PixelCanvas, rng: Rng, options: CloudOptions): void {
+  const { x, y, width, height } = options;
+  const tones = CLOUD_TONES[options.tone] as (typeof CLOUD_TONES)[number];
+  const plot = (px: number, py: number, colourId: string): void => {
+    canvas.plot(wrapX(px, canvas.width), py, colourId);
+  };
+
+  for (let row = 0; row < height; row++) {
+    // Tapered ends, so the sheet fades out sideways instead of stopping square.
+    const inset = Math.round(((height - 1 - row) / Math.max(1, height - 1)) * width * 0.18);
+    for (let column = inset; column < width - inset; column++) {
+      // The top row is broken up, which is the whole read of a ragged cloud edge.
+      if (row === 0 && !rng.chance(0.65)) continue;
+      const colourId = row === 0 ? tones.lit : row === height - 1 ? tones.shade : tones.body;
+      plot(x + column, y + row, colourId);
     }
   }
 }
 
 /**
- * The cloud bank: three depth bands of cumulus over an otherwise empty panel.
+ * Cirrus: high thin strands, feathered at both ends.
+ *
+ * A couple of pixels deep and mostly gaps. Drawn with a probability that peaks in the
+ * middle of the strand, so the ends dissolve rather than being cut — which is the only
+ * way to feather anything under a binary-alpha contract.
+ */
+function drawCirrus(canvas: PixelCanvas, rng: Rng, options: CloudOptions): void {
+  const { x, y, width } = options;
+  const tones = CLOUD_TONES[options.tone] as (typeof CLOUD_TONES)[number];
+  const plot = (px: number, py: number, colourId: string): void => {
+    canvas.plot(wrapX(px, canvas.width), py, colourId);
+  };
+
+  const strands = rng.int(2, 4);
+  for (let strand = 0; strand < strands; strand++) {
+    const strandY = y + strand * rng.int(1, 3);
+    const strandX = x + rng.int(0, 14);
+    const length = Math.max(8, Math.round(width * rng.range(0.5, 1)));
+    // A shallow drift across the strand's length, so it is not a ruled line.
+    const bow = rng.int(0, 2);
+    for (let step = 0; step < length; step++) {
+      const through = step / length;
+      if (!rng.chance(0.25 + Math.sin(through * Math.PI) * 0.7)) continue;
+      const row = strandY + Math.round(Math.sin(through * Math.PI) * bow);
+      plot(strandX + step, row, rng.chance(0.7) ? tones.lit : tones.body);
+    }
+  }
+}
+
+function drawCloud(canvas: PixelCanvas, rng: Rng, kind: CloudKind, options: CloudOptions): void {
+  if (kind === 'cirrus') drawCirrus(canvas, rng, options);
+  else if (kind === 'stratus') drawStratus(canvas, rng, options);
+  else drawCumulus(canvas, rng, options);
+}
+
+/**
+ * The cloud bank: three depth bands over an otherwise empty panel.
  *
  * Mostly empty on purpose — the sky gradient behind it is the point, and a panel packed
  * with cloud would replace one flat field with another. Positions come from marching a
  * cursor with a gap after each cloud rather than from rolling coordinates, so no two
  * clouds land on top of each other and the spacing still varies.
+ *
+ * Each band mixes forms rather than repeating one. The highest is cirrus with the
+ * occasional small cumulus, the middle is mostly cumulus, and the lowest mixes cumulus
+ * with the wide stratus sheets that the ridge in front then cuts into — which is what
+ * puts the hills *in front of* weather rather than pasted over a backdrop.
  */
 function forgeClouds(): PixelCanvas {
   const canvas = new PixelCanvas(CLOUD_PX, CLOUD_HEIGHT_PX);
@@ -284,30 +395,32 @@ function forgeClouds(): PixelCanvas {
   const bands: readonly {
     tone: 0 | 1 | 2;
     y: number;
+    kinds: readonly CloudKind[];
     height: readonly [number, number];
     width: readonly [number, number];
     gap: readonly [number, number];
   }[] = [
-    // Highest and haziest: small, sparse, barely there.
-    { tone: 0, y: 6, height: [5, 9], width: [40, 90], gap: [90, 200] },
-    // The main deck.
-    { tone: 1, y: 26, height: [9, 16], width: [70, 150], gap: [110, 240] },
-    // Low and bright, the biggest of the three, sitting low enough that the ridge in
-    // front will cut into them — which is what puts the hills *in front of* weather
-    // rather than pasted over a backdrop.
-    { tone: 2, y: 52, height: [12, 22], width: [110, 220], gap: [140, 300] },
+    { tone: 0, y: 4, kinds: ['cirrus', 'cirrus', 'cumulus'], height: [4, 8], width: [50, 130], gap: [70, 170] },
+    { tone: 1, y: 24, kinds: ['cumulus', 'cumulus', 'stratus'], height: [9, 17], width: [70, 160], gap: [90, 220] },
+    { tone: 2, y: 50, kinds: ['cumulus', 'stratus', 'stratus'], height: [10, 22], width: [120, 260], gap: [120, 280] },
   ];
 
   for (const [index, band] of bands.entries()) {
     const rng = streamFor(`cloud_band_${index}`);
     let cursor = rng.int(0, 120);
     while (cursor < CLOUD_PX) {
+      const kind = rng.pick(band.kinds);
       const width = rng.int(band.width[0], band.width[1]);
-      drawCloud(canvas, rng, {
+      // A stratus sheet is wider and shallower than a cumulus of the same slot.
+      const height =
+        kind === 'stratus'
+          ? Math.max(3, Math.round(rng.int(band.height[0], band.height[1]) * 0.55))
+          : rng.int(band.height[0], band.height[1]);
+      drawCloud(canvas, rng, kind, {
         x: cursor,
         y: band.y + rng.int(-3, 3),
-        width,
-        height: rng.int(band.height[0], band.height[1]),
+        width: kind === 'stratus' ? Math.round(width * 1.5) : width,
+        height,
         tone: band.tone,
       });
       cursor += width + rng.int(band.gap[0], band.gap[1]);
@@ -321,42 +434,135 @@ function forgeClouds(): PixelCanvas {
 // The hillside: three tiers and the sign
 // ---------------------------------------------------------------------------
 
-/** The pale range on the horizon, with the Mt Lee radio mast on its summit. */
-function drawFarRange(canvas: PixelCanvas, rng: Rng): void {
-  const heightAt = ridgeProfile(
-    RIDGE_FAR_PX,
-    [
-      { period: 1, amplitude: 6, phase: 0.4 },
-      { period: 3, amplitude: 3, phase: 1.9 },
-      { period: 7, amplitude: 2, phase: 0.2 },
-    ],
-    /*
-     * The base is 102 and not 113 because the *mast* has to fit above the summit. At
-     * 113 the tallest crest reached row 2 of a 128 px panel and the mast on top of it
-     * was clipped clean off — the panel was full to the top and the summit's one piece
-     * of detail was the part that got cut. A ridge has to leave headroom for whatever
-     * stands on it.
-     */
-    102,
-    88,
-  );
-  drawRidge(canvas, heightAt, { body: 'neutral_04', crest: 'neutral_05', rim: 'neutral_05' });
+/*
+ * The ridge profiles, hoisted to module scope.
+ *
+ * They used to be built inside the function that drew each tier, which was fine while
+ * one function drew each. The emissive night panel has to put the lit sign on exactly
+ * the crest the base panel put the unlit sign on, and the mast lamp on exactly the
+ * summit — so the profile has to be one shared object rather than two identical
+ * constructions that could drift apart by a pixel and only show it after dark.
+ *
+ * They are pure functions of x with no random source, which is what makes sharing them
+ * safe: neither panel's noise can shift the other's geometry.
+ */
 
-  /*
-   * The mast, placed on the profile's own maximum rather than at a hardcoded x, so it
-   * stands on the summit however the harmonics above are retuned later.
-   */
+/** The pale range on the horizon. Base 102 and not higher because the *mast* has to
+ *  fit above the summit — at 113 the crest reached row 2 of a 128 px panel and the one
+ *  piece of detail on the summit was the part that got clipped. */
+const FAR_RANGE_HEIGHT_AT = ridgeProfile(
+  RIDGE_FAR_PX,
+  [
+    { period: 1, amplitude: 6, phase: 0.4 },
+    { period: 3, amplitude: 3, phase: 1.9 },
+    { period: 7, amplitude: 2, phase: 0.2 },
+  ],
+  102,
+  88,
+);
+
+/** The sign's own ridge. Amplitudes kept small enough that this tier's tallest crest
+ *  stays below the pale range's shallowest one: two ridges in one panel that can cross
+ *  each other stop reading as two distances and start reading as one lumpy hill. */
+const SIGN_RIDGE_HEIGHT_AT = ridgeProfile(
+  RIDGE_FAR_PX,
+  [
+    { period: 2, amplitude: 5, phase: 0.6 },
+    { period: 5, amplitude: 3, phase: 1.3 },
+    { period: 9, amplitude: 2, phase: 0 },
+  ],
+  78,
+  64,
+);
+
+/** The nearer canyon shoulder. Same headroom rule: houses and cypresses stand on it. */
+const CANYON_HEIGHT_AT = ridgeProfile(
+  CANYON_PX,
+  [
+    { period: 1, amplitude: 8, phase: 1.1 },
+    { period: 3, amplitude: 4, phase: 2.7 },
+    { period: 8, amplitude: 2, phase: 0.5 },
+  ],
+  62,
+  48,
+);
+
+/** The word on the hillside, and the scale it is drawn at. */
+const SIGN_WORD = 'HOLLYWOOD';
+
+/**
+ * 2x. The real sign's letters are 45 ft tall and stand about four kilometres from the
+ * boulevard, which works out at roughly ten native pixels in a 640 px frame showing
+ * 40 m of world — so 1x was under half its true angular size, and legible only if you
+ * already knew it was there.
+ */
+const SIGN_SCALE = 2;
+
+interface SignLayout {
+  /** Column the sign is centred on: the highest crest near where it belongs. */
+  signX: number;
+  /** Row of that crest, within the far panel. */
+  crestY: number;
+  /** Row the letters start on. */
+  signTop: number;
+  left: number;
+  wordWidth: number;
+}
+
+/**
+ * Where the sign goes. Pure, so the base panel and the emissive panel agree exactly.
+ *
+ * The crest is searched for rather than hardcoded, so the sign keeps standing on the
+ * highest ground near its position however the harmonics above are retuned.
+ */
+function signLayout(): SignLayout {
+  const wordWidth = glyphWordWidth(SIGN_WORD, SIGN_SCALE);
+  let signX = Math.round(RIDGE_FAR_PX * 0.34);
+  for (let x = signX - 90; x <= signX + 90; x += 4) {
+    const at = wrapX(x, RIDGE_FAR_PX);
+    if (SIGN_RIDGE_HEIGHT_AT(at) > SIGN_RIDGE_HEIGHT_AT(signX)) signX = at;
+  }
+  const crestY = RIDGE_FAR_HEIGHT_PX - SIGN_RIDGE_HEIGHT_AT(signX);
+  const signTop = crestY - 5 * SIGN_SCALE - 3;
+  return { signX, crestY, signTop, left: signX - Math.floor(wordWidth / 2), wordWidth };
+}
+
+/** Where the Mt Lee mast stands: the far range's own summit. Pure, for the same reason. */
+function mastLayout(): { summitX: number; summitY: number } {
   let summitX = 0;
   for (let x = 1; x < RIDGE_FAR_PX; x++) {
-    if (heightAt(x) > heightAt(summitX)) summitX = x;
+    if (FAR_RANGE_HEIGHT_AT(x) > FAR_RANGE_HEIGHT_AT(summitX)) summitX = x;
   }
-  const summitY = canvas.height - heightAt(summitX);
-  canvas.vLine(summitX, summitY - 10, 10, 'neutral_05');
-  for (const armY of [summitY - 9, summitY - 6]) canvas.hLine(summitX - 2, armY, 5, 'neutral_05');
+  return { summitX, summitY: RIDGE_FAR_HEIGHT_PX - FAR_RANGE_HEIGHT_AT(summitX) };
+}
+
+/** The pale range on the horizon, with the Mt Lee radio mast on its summit. */
+function drawFarRange(canvas: PixelCanvas, rng: Rng): void {
+  const heightAt = FAR_RANGE_HEIGHT_AT;
+  /*
+   * The palest and least saturated of the three tiers. The first green cut drew this and
+   * the sign's ridge two steps apart on the same ramp, and the two merged into one green
+   * mass — tonal separation is what made them read as two distances when they were grey,
+   * and going green does not excuse losing it.
+   */
+  drawRidge(canvas, heightAt, { body: 'foliage_04', crest: 'foliage_05', rim: 'foliage_05' });
+
+  const { summitX, summitY } = mastLayout();
+  canvas.vLine(summitX, summitY - 10, 10, 'neutral_04');
+  for (const armY of [summitY - 9, summitY - 6]) canvas.hLine(summitX - 2, armY, 5, 'neutral_04');
   // The aircraft warning lamp: drawn in the unlit end of the amber ramp, lit at runtime.
   canvas.plot(summitX, summitY - 11, 'light_amber_00');
 
-  scrub(canvas, rng, { colourIds: ['neutral_04', 'neutral_05'], density: 0.012, spreadPx: 2 });
+  /*
+   * Sun-bleached patches, heavily weighted to dry grass. These are the Hollywood Hills
+   * in August: chaparral, which is olive and tan and only green in the gullies — not
+   * the lawn the first green cut produced. The haze grey keeps the tier receding.
+   */
+  scrub(canvas, rng, {
+    colourIds: ['dry_grass_02', 'dry_grass_03', 'sand_00', 'neutral_04'],
+    density: 0.09,
+    spreadPx: 3,
+  });
 }
 
 /**
@@ -368,22 +574,8 @@ function drawFarRange(canvas: PixelCanvas, rng: Rng): void {
  * the sign it serves is a fire road going somewhere else.
  */
 function drawSignRidge(canvas: PixelCanvas, rng: Rng): void {
-  const heightAt = ridgeProfile(
-    RIDGE_FAR_PX,
-    [
-      /*
-       * Amplitudes kept small enough that this tier's tallest crest stays below the
-       * pale range's shallowest one. Two ridges in one panel that can cross each other
-       * stop reading as two distances and start reading as one lumpy hill.
-       */
-      { period: 2, amplitude: 5, phase: 0.6 },
-      { period: 5, amplitude: 3, phase: 1.3 },
-      { period: 9, amplitude: 2, phase: 0 },
-    ],
-    78,
-    64,
-  );
-  drawRidge(canvas, heightAt, { body: 'neutral_02', crest: 'neutral_04', rim: 'neutral_05' });
+  const heightAt = SIGN_RIDGE_HEIGHT_AT;
+  drawRidge(canvas, heightAt, { body: 'foliage_02', crest: 'foliage_03', rim: 'foliage_04' });
 
   /*
    * Rock outcrops on the steeper stretches, where a hillside actually shows its bones.
@@ -410,7 +602,11 @@ function drawSignRidge(canvas: PixelCanvas, rng: Rng): void {
    * saturated green onto pale grey does not read as chaparral — it reads as confetti,
    * which is precisely what the first cut of this panel looked like.
    */
-  scrub(canvas, rng, { colourIds: ['neutral_01', 'dry_grass_00'], density: 0.03, spreadPx: 2 });
+  scrub(canvas, rng, {
+    colourIds: ['dry_grass_01', 'dry_grass_02', 'foliage_01', 'foliage_03'],
+    density: 0.08,
+    spreadPx: 2,
+  });
 
   /*
    * The sign itself, on the highest crest within reach of where the old version put it
@@ -419,23 +615,7 @@ function drawSignRidge(canvas: PixelCanvas, rng: Rng): void {
    * under the letters and the scraped-bare shelf behind them are what stop nine white
    * glyphs reading as a caption printed over the artwork.
    */
-  const word = 'HOLLYWOOD';
-  /*
-   * Drawn at 2x. The real sign's letters are 45 ft tall and stand about four kilometres
-   * from the boulevard, which works out at roughly ten native pixels in a 640 px frame
-   * showing 40 m of world — so 1x was under half its true angular size, and legible
-   * only if you already knew it was there.
-   */
-  const SIGN_SCALE = 2;
-  const wordWidth = glyphWordWidth(word, SIGN_SCALE);
-  let signX = Math.round(RIDGE_FAR_PX * 0.34);
-  for (let x = signX - 90; x <= signX + 90; x += 4) {
-    const at = wrapX(x, RIDGE_FAR_PX);
-    if (heightAt(at) > heightAt(signX)) signX = at;
-  }
-  const crestY = canvas.height - heightAt(signX);
-  const signTop = crestY - 5 * SIGN_SCALE - 3;
-  const left = signX - Math.floor(wordWidth / 2);
+  const { signX, crestY, signTop, left, wordWidth } = signLayout();
 
   for (let x = left - 5; x < left + wordWidth + 5; x++) {
     const at = wrapX(x, RIDGE_FAR_PX);
@@ -446,7 +626,7 @@ function drawSignRidge(canvas: PixelCanvas, rng: Rng): void {
   }
 
   let cursor = left;
-  for (const letter of word) {
+  for (const letter of SIGN_WORD) {
     // Posts first, so the letter faces sit over them.
     for (const postX of [cursor + 1, cursor + 4]) {
       canvas.vLine(wrapX(postX, RIDGE_FAR_PX), signTop + 5 * SIGN_SCALE, 4, 'neutral_00');
@@ -490,9 +670,57 @@ function forgeRidgeFar(): PixelCanvas {
   const canvas = new PixelCanvas(RIDGE_FAR_PX, RIDGE_FAR_HEIGHT_PX);
 
   drawFarRange(canvas, streamFor('ridge_far_range'));
-  hazeFoot(canvas, streamFor('ridge_far_haze_back'), 20, 'neutral_05');
+  hazeFoot(canvas, streamFor('ridge_far_haze_back'), 20, 'neutral_04');
   drawSignRidge(canvas, streamFor('ridge_far_sign'));
   hazeFoot(canvas, streamFor('ridge_far_haze_front'), 8, 'neutral_03');
+
+  return canvas;
+}
+
+/**
+ * The far layer's emissive companion: the sign lit, and the mast's warning lamp.
+ *
+ * Everything the runtime turns on after dark, on the same canvas at the same origin as
+ * the base panel, so it is drawn at the identical position and only its alpha and blend
+ * mode differ. Two files rather than a day panel and a night panel of the same
+ * hillside (CLAUDE.md invariant 7) — and the reason the sign's position is computed by
+ * `signLayout` rather than repeated here is that a glow one pixel off its letters would
+ * only be visible after dark, which is the worst possible time to find out.
+ *
+ * The real sign has floodlights on it and is visible from the boulevard at night, which
+ * is what this draws: the letter faces in the lit end of the `glass_lit` ramp with a
+ * halo around them, rather than the sun-bleached `white` the base panel uses.
+ */
+function forgeRidgeFarGlow(): PixelCanvas {
+  const canvas = new PixelCanvas(RIDGE_FAR_PX, RIDGE_FAR_HEIGHT_PX);
+  const { signTop, left } = signLayout();
+
+  /*
+   * A halo pass first, then the faces over it. Drawn as two hard-edged rings rather
+   * than a soft falloff, because a soft one needs partial alpha and partial alpha is
+   * what the pixel contract forbids — the floodlit spill around lettering is a couple
+   * of discrete steps or it is nothing.
+   */
+  let cursor = left;
+  for (const letter of SIGN_WORD) {
+    drawGlyph(canvas, letter, cursor - 1, signTop - 1, 'glass_lit_00', SIGN_SCALE + 1);
+    cursor += 4 * SIGN_SCALE;
+  }
+  cursor = left;
+  for (const letter of SIGN_WORD) {
+    drawGlyph(canvas, letter, cursor, signTop, 'glass_lit_01', SIGN_SCALE);
+    cursor += 4 * SIGN_SCALE;
+  }
+  cursor = left;
+  for (const letter of SIGN_WORD) {
+    drawGlyph(canvas, letter, cursor, signTop, 'glass_lit_02', SIGN_SCALE);
+    cursor += 4 * SIGN_SCALE;
+  }
+
+  // The aircraft warning lamp on Mt Lee, lit.
+  const { summitX, summitY } = mastLayout();
+  canvas.fillCircle(summitX, summitY - 11, 2, 'light_amber_02');
+  canvas.plot(summitX, summitY - 11, 'light_amber_03');
 
   return canvas;
 }
@@ -561,26 +789,12 @@ function drawCypress(canvas: PixelCanvas, rng: Rng, x: number, groundY: number, 
 function forgeCanyon(): PixelCanvas {
   const canvas = new PixelCanvas(CANYON_PX, CANYON_HEIGHT_PX);
   const rng = streamFor('canyon');
-  const heightAt = ridgeProfile(
-    CANYON_PX,
-    [
-      { period: 1, amplitude: 8, phase: 1.1 },
-      { period: 3, amplitude: 4, phase: 2.7 },
-      { period: 8, amplitude: 2, phase: 0.5 },
-    ],
-    /*
-     * Same headroom rule as the range above, and for the same reason: this shoulder has
-     * houses and cypresses standing on it, and a crest at the top of the panel clipped
-     * the roofs off the houses. The ridge is what the things on it are measured from.
-     */
-    62,
-    48,
-  );
-  drawRidge(canvas, heightAt, { body: 'neutral_01', crest: 'neutral_03', rim: 'neutral_04' });
-  // Nearer than the far tiers, so a little real green is earned here.
+  const heightAt = CANYON_HEIGHT_AT;
+  drawRidge(canvas, heightAt, { body: 'foliage_01', crest: 'foliage_02', rim: 'foliage_03' });
+  // The nearest tier, so the least hazed and the darkest: a hillside in its own shadow.
   scrub(canvas, rng, {
-    colourIds: ['dry_grass_00', 'foliage_01', 'neutral_00'],
-    density: 0.03,
+    colourIds: ['foliage_00', 'foliage_02', 'dry_grass_00', 'dry_grass_01'],
+    density: 0.09,
     spreadPx: 2,
   });
 
@@ -970,15 +1184,100 @@ function forgeLowRise(): PixelCanvas {
 }
 
 // ---------------------------------------------------------------------------
+// Emissive companions
+// ---------------------------------------------------------------------------
+
+/**
+ * Turn a finished panel into its emissive companion by lighting the pixels that are
+ * *already* the lit-able parts of it.
+ *
+ * The obvious way to build a night panel is to run the generator again in a "glow mode"
+ * that draws only the bright bits. That requires every random draw in the generator to
+ * happen identically in both modes, so a lit window lands on a window rather than on a
+ * wall — which couples the two passes through the RNG stream and breaks quietly the
+ * next time anyone adds a `chance` call.
+ *
+ * This reads the base panel instead. A window is drawn in the `glass` ramp and a lamp in
+ * the unlit end of `light_head`/`light_amber`, throughout the whole asset pipeline and
+ * by convention rather than by accident (it is the same convention that lets the
+ * building kit light a window by ramp remap). So the emissive panel is a *recolour of
+ * those pixels*: perfectly registered by construction, with no shared stream at all.
+ *
+ * The result is drawn additively over the base at an alpha the region clock drives, so
+ * there is still exactly one hillside asset and one city asset — no day/night pair of
+ * either (invariant 7).
+ */
+function forgeEmissiveFrom(
+  base: PixelCanvas,
+  options: { seedLabel: string; litWindowChance: number },
+): PixelCanvas {
+  const canvas = new PixelCanvas(base.width, base.height);
+  const rng = streamFor(options.seedLabel);
+
+  const GLASS = new Set(getRamp('glass').colours.map((colour) => colour.hex));
+  const LAMPS = new Set([
+    rampColour('light_head', 0).hex,
+    rampColour('light_amber', 0).hex,
+  ]);
+
+  for (let y = 0; y < base.height; y++) {
+    for (let x = 0; x < base.width; x++) {
+      const pixel = base.get(x, y);
+      if (pixel === null) continue;
+      const hex = rgbToHex(pixel);
+
+      if (LAMPS.has(hex)) {
+        // A lamp is on whenever the lights are on; no coin flip.
+        canvas.plot(x, y, 'light_amber_03');
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          if (canvas.isOpaque(x + dx, y + dy)) continue;
+          canvas.plot(x + dx, y + dy, 'light_amber_01');
+        }
+        continue;
+      }
+
+      if (!GLASS.has(hex)) continue;
+      /*
+       * Windows light sparsely. A building at nine in the evening is mostly dark, and a
+       * fully lit grid reads as graph paper — the same reason the base panel scatters
+       * its windows rather than drawing every one.
+       */
+      if (!rng.chance(options.litWindowChance)) continue;
+      canvas.plot(x, y, rng.chance(0.3) ? 'glass_lit_02' : 'glass_lit_01');
+    }
+  }
+
+  return canvas;
+}
+
+// ---------------------------------------------------------------------------
 
 /** Everything this generator produces, keyed by path under `assets/environment/`. */
 export function forgeHollywoodParallax(): Map<string, PixelCanvas> {
+  const canyon = forgeCanyon();
+  const lowRise = forgeLowRise();
+
   return new Map<string, PixelCanvas>([
     ['hollywood/cloud_01.png', forgeClouds()],
     ['hollywood/skyline_far_01.png', forgeRidgeFar()],
-    ['hollywood/skyline_canyon_01.png', forgeCanyon()],
-    ['hollywood/skyline_mid_01.png', forgeLowRise()],
+    ['hollywood/skyline_canyon_01.png', canyon],
+    ['hollywood/skyline_mid_01.png', lowRise],
     ['hollywood/terrazzo_star_01.png', drawStarDecal()],
+
+    /*
+     * The emissive companions, named `<panel>_glow_01` so the client can derive the key
+     * from the layer's own `assetId` rather than being told about them. Drawn additively
+     * over their panel at an alpha the region clock drives.
+     *
+     * The hillside's is bespoke because the sign is painted in `white` — sun-bleached
+     * paint, not glass — so the generic pass below would not see it, and the sign is
+     * the one thing on that panel that has to be lit at night.
+     */
+    ['hollywood/skyline_far_glow_01.png', forgeRidgeFarGlow()],
+    // Hillside houses: a handful of windows on, scattered up a dark canyon.
+    ['hollywood/skyline_canyon_glow_01.png', forgeEmissiveFrom(canyon, { seedLabel: 'canyon_lit', litWindowChance: 0.55 })],
+    // The boulevard's own buildings, and the lamps on their rooftop signage.
+    ['hollywood/skyline_mid_glow_01.png', forgeEmissiveFrom(lowRise, { seedLabel: 'lowrise_lit', litWindowChance: 0.32 })],
   ]);
 }
 

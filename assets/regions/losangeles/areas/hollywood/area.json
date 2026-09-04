@@ -8721,6 +8721,7 @@
       {
         "assetId": "env_hollywood_skyline_far_01",
         "depth": 2,
+        "emissiveAssetId": "env_hollywood_skyline_far_glow_01",
         "factor": 0.1,
         "id": "skyline_far",
         "tile": true,
@@ -8729,6 +8730,7 @@
       {
         "assetId": "env_hollywood_skyline_canyon_01",
         "depth": 3,
+        "emissiveAssetId": "env_hollywood_skyline_canyon_glow_01",
         "factor": 0.18,
         "id": "skyline_canyon",
         "tile": true,
@@ -8737,6 +8739,7 @@
       {
         "assetId": "env_hollywood_skyline_mid_01",
         "depth": 4,
+        "emissiveAssetId": "env_hollywood_skyline_mid_glow_01",
         "factor": 0.3,
         "id": "buildings_mid",
         "tile": true,
@@ -10137,8 +10140,11 @@
       "env_hollywood_scrub_01",
       "env_hollywood_sidewalk_crack_01",
       "env_hollywood_skyline_canyon_01",
+      "env_hollywood_skyline_canyon_glow_01",
       "env_hollywood_skyline_far_01",
+      "env_hollywood_skyline_far_glow_01",
       "env_hollywood_skyline_mid_01",
+      "env_hollywood_skyline_mid_glow_01",
       "env_hollywood_streetlight_01",
       "env_hollywood_streetlight_glow_01",
       "env_hollywood_tar_seam_01",
