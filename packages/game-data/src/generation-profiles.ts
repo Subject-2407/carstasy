@@ -29,6 +29,21 @@
  * journey is that area's profile, and the five single-district profiles below stay
  * genuinely reusable.
  *
+ * ## Both sides of the street
+ *
+ * A street has two pavements and they carry the same kinds of thing. Every scatter
+ * below therefore takes the line it stands on as an argument, and the districts call
+ * most of them twice — once for the far pavement, once for the near — at *different*
+ * spacings, so the two sides have the same vocabulary without lock-stepping into a
+ * mirror image of each other.
+ *
+ * The exceptions are deliberate. Kerb-mounted fittings that are *installed to a spec*
+ * rather than accumulated — streetlights, traffic signals, utility poles — use
+ * `mirror` instead, which puts the twin at the same position across the road, because
+ * that is what a lighting contractor actually does. And the largest signage stays on
+ * the far side only: the near pavement is in front of the car, so a billboard there is
+ * a wall between the camera and the player.
+ *
  * ## What a profile may not say
  *
  * Nothing here carries gameplay meaning. A district may weight building styles, set
@@ -51,6 +66,30 @@ import type { PropKind, PropLine } from '@carstasy/shared-types';
 export interface Range {
   readonly min: number;
   readonly max: number;
+}
+
+/**
+ * The same fitting, at the same position, on the other side of the street.
+ *
+ * For furniture that is *installed* rather than accumulated. A streetlight run is laid
+ * out by somebody with a drawing, and the drawing puts one opposite the other; a
+ * boulevard lit down one side only reads as a back alley. Anything that merely
+ * collected on a pavement over the years — bins, benches, news boxes, litter — should
+ * be a second scatter on the other line at its own spacing instead, because those
+ * genuinely do not line up.
+ */
+export interface PropMirror {
+  /** The line the twin stands on. Must not be the scatter's own line. */
+  readonly line: PropLine;
+  /**
+   * Chance that a filled slot stands on *both* lines, `0..1`. Defaults to 1.
+   *
+   * When it does not, exactly one of the two sides stands — never neither, because the
+   * scatter's own `chance` has already decided whether the slot is filled at all.
+   * Below 1 is what keeps a paired run from looking stamped: a real street loses one
+   * side of a pair to a driveway, a corner or a junction every so often.
+   */
+  readonly chance?: number;
 }
 
 /**
@@ -85,6 +124,24 @@ export interface PropScatter {
   /** Metres of random slop either side of the exact slot. Defaults to 0. */
   readonly jitterM?: number;
   /**
+   * Metres of pavement this prop needs to itself. Defaults from `kind`.
+   *
+   * Two props on the same line whose footprints overlap cannot both stand, and the
+   * generator drops the lower-priority one (`packages/region-schema/src/generation.ts`).
+   * The numbers are the sprite widths in metres — a 40 px streetlight is 2.5 m at
+   * `PIXELS_PER_METER` — which is why they are stated per scatter rather than guessed
+   * from the kind: a parking meter and a billboard are both `sign` and are twelve and
+   * eighty-eight pixels wide.
+   *
+   * **Zero means "may overlap"**, and it is a real answer rather than a missing one.
+   * Hedges, scrub and chain-link are scattered at four to nine metres precisely so
+   * their sections run together into a continuous hedge or fence, and decals lie flat
+   * — an oil stain over a tar seam is not a collision, it is a road.
+   */
+  readonly footprintM?: number;
+  /** The same fitting opposite, for furniture that is installed in pairs. */
+  readonly mirror?: PropMirror;
+  /**
    * Whether this prop's artwork has baked sway frames beside it, and whether it has an
    * emissive overlay.
    *
@@ -100,6 +157,31 @@ export interface PropScatter {
    */
   readonly sways?: boolean;
   readonly glows?: boolean;
+}
+
+/**
+ * How much room a prop of each kind needs when its scatter does not say.
+ *
+ * A fallback, not a specification: every scatter that stands something wider than its
+ * kind's typical post states its own `footprintM`. Decals and barriers default to zero
+ * because overlapping is what they are *for* — see `PropScatter.footprintM`.
+ */
+export const DEFAULT_PROP_FOOTPRINT_M: Readonly<Record<PropKind, number>> = Object.freeze({
+  streetlight: 2.5,
+  sign: 2,
+  bench: 2.75,
+  bin: 1.25,
+  hydrant: 1,
+  pole: 1.75,
+  vegetation: 3,
+  structure: 4,
+  decal: 0,
+  barrier: 0,
+});
+
+/** How much room a scatter's props need to themselves, metres. */
+export function propFootprintM(scatter: PropScatter): number {
+  return scatter.footprintM ?? DEFAULT_PROP_FOOTPRINT_M[scatter.kind];
 }
 
 /** Surface artwork for a stretch of street. Absent parts fall back to the defaults. */
@@ -136,6 +218,14 @@ export interface District {
     /** Gap left between one generated facade and the next, metres. */
     readonly gapM: Range;
   };
+  /**
+   * The runs of furniture along this stretch, **in priority order**.
+   *
+   * The order is load-bearing rather than cosmetic: where two props on one line would
+   * overlap, the one from the earlier scatter stands and the other is dropped. So the
+   * lists below start with what a street cannot do without — lighting, signals, the
+   * trees — and end with the litter, which is what should give way.
+   */
   readonly props: readonly PropScatter[];
   readonly surfaces?: DistrictSurfaces;
 }
@@ -183,6 +273,8 @@ export function profileAssetIds(profile: GenerationProfile): readonly string[] {
   const ids = new Set<string>();
   for (const district of profile.districts) {
     for (const scatter of district.props) {
+      // A mirrored scatter stands the same artwork on the other line, so there is
+      // nothing extra to preload for it.
       for (const id of scatter.assetIds) {
         ids.add(id);
         if (scatter.sways === true) for (const frame of swayAssetIds(id)) ids.add(frame);
@@ -212,42 +304,256 @@ export function profileBuildingStyles(profile: GenerationProfile): readonly stri
 // ---------------------------------------------------------------------------
 
 /*
- * Reused across districts so a change of mind about, say, how often a hydrant appears
- * is one edit. Each is a factory rather than a constant because the spacing usually
- * wants tuning per district even when the rest does not.
+ * One factory per object, so a change of mind about how often a hydrant appears — or
+ * how wide one is — is one edit rather than eleven. Each takes the line it stands on,
+ * because the districts call most of them twice, once per pavement.
+ *
+ * The footprints are the sprites' own widths at `PIXELS_PER_METER`, noted beside each
+ * so the number is checkable rather than felt: `hydrant_01.png` is 14 px, so a hydrant
+ * needs about a metre.
  */
 
+/**
+ * The pairing every kerb-mounted fitting uses: the twin stands opposite, usually.
+ *
+ * Not always, because a real street loses one side of a pair to a driveway, a corner
+ * or a junction every so often, and the occasional single is what stops a lit
+ * boulevard from reading as a corridor of stamps.
+ */
+const OPPOSITE_KERB: PropMirror = { line: 'near_kerb', chance: 0.85 };
+
+/** Hollywood's own cast-iron post. 40 px. */
 const hollywoodStreetlights = (spacingM: number): PropScatter => ({
   kind: 'streetlight',
   assetIds: ['env_hollywood_streetlight_01'],
   line: 'far_kerb',
   spacingM,
+  footprintM: 2.5,
   glows: true,
+  mirror: OPPOSITE_KERB,
 });
 
+/** The plain galvanised cobra head every other street in the ring uses. 20 px. */
 const genericStreetlights = (spacingM: number): PropScatter => ({
   kind: 'streetlight',
   assetIds: ['road_light_street_01'],
   line: 'far_kerb',
   spacingM,
+  footprintM: 1.25,
   // The shared fitting has an emissive companion of its own now, so the five districts
   // that use it are lit after dark rather than only the ones with Hollywood's own post.
   glows: true,
+  mirror: OPPOSITE_KERB,
 });
 
-const hollywoodPalms = (spacingM: number): PropScatter => ({
+/** A junction's signals, which of course stand on both kerbs. 88 px. */
+const trafficSignals = (spacingM: number): PropScatter => ({
+  kind: 'sign',
+  assetIds: ['env_hollywood_traffic_signal_01'],
+  line: 'far_kerb',
+  spacingM,
+  footprintM: 5.5,
+  mirror: { line: 'near_kerb', chance: 0.95 },
+});
+
+/**
+ * Power poles. 26 px.
+ *
+ * Los Angeles runs its distribution overhead and it runs down both sides of the
+ * street, so these pair like the lighting does — just less reliably, because a pole is
+ * put where the span needs it rather than to a rhythm.
+ */
+const utilityPoles = (spacingM: number, line: PropLine = 'near_kerb'): PropScatter => ({
+  kind: 'pole',
+  assetIds: ['env_losangeles_pole_01'],
+  line,
+  spacingM,
+  footprintM: 1.75,
+  mirror: { line: line === 'near_kerb' ? 'far_kerb' : 'near_kerb', chance: 0.6 },
+});
+
+/** Hollywood's taller, more swept palm, in three baked sway frames. 72 px. */
+const hollywoodPalms = (spacingM: number, line: PropLine = 'near_kerb'): PropScatter => ({
   kind: 'vegetation',
   assetIds: ['env_hollywood_palm_01', 'env_hollywood_palm_02'],
-  line: 'near_kerb',
+  line,
   spacingM,
+  footprintM: 4.5,
   jitterM: 1.5,
   sways: true,
 });
 
-const regionPalms = (spacingM: number): PropScatter => ({
+/** The shared Los Angeles palm the rest of the ring plants. 56 px. */
+const regionPalms = (spacingM: number, line: PropLine = 'near_kerb'): PropScatter => ({
   kind: 'vegetation',
   assetIds: ['env_losangeles_palm_01', 'env_losangeles_palm_02'],
-  line: 'near_kerb',
+  line,
+  spacingM,
+  footprintM: 3.5,
+  jitterM: 1.5,
+});
+
+/**
+ * A theatre's blade sign. 40 px.
+ *
+ * Far pavement only, and so is every other piece of large signage below. The near
+ * pavement is *in front of* the car — a marquee there is a hundred and twelve pixels
+ * of wall between the camera and the player, which is a worse trade than an asymmetric
+ * street.
+ */
+const marqueeSigns = (spacingM: number, chance: number): PropScatter => ({
+  kind: 'sign',
+  assetIds: ['env_hollywood_marquee_sign_01'],
+  line: 'far_walk',
+  spacingM,
+  chance,
+  footprintM: 2.5,
+  glows: true,
+});
+
+/** A hoarding on a rooftop or a vacant lot. 88 px, and far side only — see above. */
+const billboards = (spacingM: number, chance?: number): PropScatter => ({
+  kind: 'sign',
+  assetIds: ['env_hollywood_billboard_01'],
+  line: 'far_walk',
+  spacingM,
+  ...(chance === undefined ? {} : { chance }),
+  footprintM: 5.5,
+});
+
+/** A ticket or souvenir kiosk. 64 px. */
+const kiosks = (spacingM: number, line: PropLine, chance: number): PropScatter => ({
+  kind: 'structure',
+  assetIds: ['env_hollywood_kiosk_01'],
+  line,
+  spacingM,
+  chance,
+  footprintM: 4,
+});
+
+/** A bus shelter. 96 px — the widest thing that stands on a pavement. */
+const busShelters = (spacingM: number, line: PropLine): PropScatter => ({
+  kind: 'structure',
+  assetIds: ['env_hollywood_bus_shelter_01'],
+  line,
+  spacingM,
+  footprintM: 6,
+});
+
+/** A public bench. 42 px. */
+const benches = (spacingM: number, line: PropLine, chance: number): PropScatter => ({
+  kind: 'bench',
+  assetIds: ['env_hollywood_bench_01'],
+  line,
+  spacingM,
+  chance,
+  footprintM: 2.75,
+});
+
+/** A litter bin. 20 px. */
+const bins = (spacingM: number, line: PropLine, chance: number): PropScatter => ({
+  kind: 'bin',
+  assetIds: ['env_hollywood_bin_01'],
+  line,
+  spacingM,
+  chance,
+  footprintM: 1.25,
+});
+
+/** A parking meter. 12 px, and the densest standing prop on the boulevard. */
+const parkingMeters = (spacingM: number, line: PropLine, chance: number): PropScatter => ({
+  kind: 'sign',
+  assetIds: ['env_hollywood_parking_meter_01'],
+  line,
+  spacingM,
+  chance,
+  footprintM: 0.75,
+});
+
+/** A fire hydrant. 14 px. */
+const hydrants = (spacingM: number, line: PropLine, chance = 0.8): PropScatter => ({
+  kind: 'hydrant',
+  assetIds: ['env_hollywood_hydrant_01'],
+  line,
+  spacingM,
+  chance,
+  footprintM: 1,
+});
+
+/** A rank of news boxes. 36 px. */
+const newsBoxes = (spacingM: number, line: PropLine, chance: number): PropScatter => ({
+  kind: 'sign',
+  assetIds: ['env_hollywood_news_boxes_01'],
+  line,
+  spacingM,
+  chance,
+  footprintM: 2.25,
+});
+
+/** A USPS collection box. 22 px. */
+const mailboxes = (spacingM: number, line: PropLine, chance: number): PropScatter => ({
+  kind: 'sign',
+  assetIds: ['env_hollywood_mailbox_01'],
+  line,
+  spacingM,
+  chance,
+  footprintM: 1.5,
+});
+
+/** A street planter. 38 px. */
+const planters = (spacingM: number, line: PropLine, chance?: number): PropScatter => ({
+  kind: 'vegetation',
+  assetIds: ['env_hollywood_planter_01'],
+  line,
+  spacingM,
+  ...(chance === undefined ? {} : { chance }),
+  footprintM: 2.5,
+});
+
+/** Bougainvillea over a garden wall. 40 px. */
+const bougainvillea = (spacingM: number, line: PropLine, chance: number): PropScatter => ({
+  kind: 'vegetation',
+  assetIds: ['env_hollywood_bougainvillea_01'],
+  line,
+  spacingM,
+  chance,
+  footprintM: 2.5,
+});
+
+/** Clipped hedge, scattered close so the sections run together. Overlap is the point. */
+const hedges = (spacingM: number, line: PropLine, chance: number): PropScatter => ({
+  kind: 'vegetation',
+  assetIds: ['env_hollywood_hedge_01'],
+  line,
+  spacingM,
+  chance,
+  footprintM: 0,
+});
+
+/** Dry canyon scrub. Runs together like the hedge does. */
+const scrub = (spacingM: number, line: PropLine, chance: number): PropScatter => ({
+  kind: 'vegetation',
+  assetIds: ['env_hollywood_scrub_01'],
+  line,
+  spacingM,
+  chance,
+  footprintM: 0,
+});
+
+/** Chain-link fence, in abutting sections. */
+const chainlink = (spacingM: number, line: PropLine, chance: number): PropScatter => ({
+  kind: 'barrier',
+  assetIds: ['env_hollywood_chainlink_01'],
+  line,
+  spacingM,
+  chance,
+});
+
+/** The Walk of Fame's terrazzo stars. Flat in the pavement. */
+const terrazzoStars = (spacingM: number, line: PropLine): PropScatter => ({
+  kind: 'decal',
+  assetIds: ['env_hollywood_terrazzo_star_01'],
+  line,
   spacingM,
 });
 
@@ -255,7 +561,13 @@ const regionPalms = (spacingM: number): PropScatter => ({
 const roadWear = (spacingM: number, heavy = false): PropScatter => ({
   kind: 'decal',
   assetIds: heavy
-    ? ['env_hollywood_tar_seam_01', 'env_hollywood_oil_stain_01', 'road_asphalt_crack_01', 'env_hollywood_manhole_01', 'road_asphalt_patch_01']
+    ? [
+        'env_hollywood_tar_seam_01',
+        'env_hollywood_oil_stain_01',
+        'road_asphalt_crack_01',
+        'env_hollywood_manhole_01',
+        'road_asphalt_patch_01',
+      ]
     : ['env_hollywood_manhole_01', 'env_hollywood_tar_seam_01', 'road_asphalt_patch_01'],
   line: 'carriageway',
   spacingM,
@@ -264,7 +576,7 @@ const roadWear = (spacingM: number, heavy = false): PropScatter => ({
 });
 
 /** Pavement wear. Small, and most of what makes a pavement look walked on. */
-const pavementWear = (spacingM: number): PropScatter => ({
+const pavementWear = (spacingM: number, line: PropLine): PropScatter => ({
   kind: 'decal',
   assetIds: [
     'env_hollywood_sidewalk_crack_01',
@@ -272,9 +584,19 @@ const pavementWear = (spacingM: number): PropScatter => ({
     'env_hollywood_grate_01',
     'env_hollywood_leaf_litter_01',
   ],
-  line: 'far_walk',
+  line,
   spacingM,
   chance: 0.6,
+  jitterM: 2,
+});
+
+/** Fallen frond litter, which is what collects under a run of palms. */
+const leafLitter = (spacingM: number, line: PropLine, chance: number): PropScatter => ({
+  kind: 'decal',
+  assetIds: ['env_hollywood_leaf_litter_01'],
+  line,
+  spacingM,
+  chance,
   jitterM: 2,
 });
 
@@ -289,6 +611,9 @@ const pavementWear = (spacingM: number): PropScatter => ({
  * The height, frontage and gap ranges of the first district are the SRS's own worked
  * example under this profile name; the rest are drawn from what the real corridor
  * actually turns into as it runs west and then up into the hills.
+ *
+ * Every district's prop list is written in priority order — lighting, then trees, then
+ * furniture, then wear — because that is the order overlaps are resolved in.
  */
 const LOSANGELES_BOULEVARD: GenerationProfile = {
   id: 'losangeles_boulevard',
@@ -313,18 +638,29 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
       },
       props: [
         hollywoodStreetlights(24),
+        trafficSignals(240),
         hollywoodPalms(28),
+        hollywoodPalms(33, 'far_kerb'),
         // The Walk of Fame itself: stars every eight metres, which is roughly their
-        // real spacing, and the one scatter dense enough to read as a pattern.
-        { kind: 'decal', assetIds: ['env_hollywood_terrazzo_star_01'], line: 'far_walk', spacingM: 8 },
-        { kind: 'sign', assetIds: ['env_hollywood_marquee_sign_01'], line: 'far_walk', spacingM: 62, chance: 0.8, glows: true },
-        { kind: 'structure', assetIds: ['env_hollywood_kiosk_01'], line: 'near_walk', spacingM: 96, chance: 0.7 },
-        { kind: 'structure', assetIds: ['env_hollywood_bus_shelter_01'], line: 'near_walk', spacingM: 150 },
-        { kind: 'bin', assetIds: ['env_hollywood_bin_01'], line: 'near_kerb', spacingM: 46, chance: 0.7 },
-        { kind: 'sign', assetIds: ['env_hollywood_parking_meter_01'], line: 'near_kerb', spacingM: 12, chance: 0.6 },
-        { kind: 'sign', assetIds: ['env_hollywood_traffic_signal_01'], line: 'far_kerb', spacingM: 240 },
-        { kind: 'hydrant', assetIds: ['env_hollywood_hydrant_01'], line: 'near_kerb', spacingM: 110, chance: 0.8 },
-        pavementWear(14),
+        // real spacing, and the one scatter dense enough to read as a pattern. The
+        // terrazzo runs both pavements, as it does in life.
+        terrazzoStars(8, 'far_walk'),
+        terrazzoStars(8, 'near_walk'),
+        marqueeSigns(62, 0.8),
+        busShelters(150, 'near_walk'),
+        busShelters(176, 'far_walk'),
+        kiosks(96, 'near_walk', 0.7),
+        kiosks(118, 'far_walk', 0.55),
+        planters(74, 'far_walk', 0.6),
+        benches(104, 'near_walk', 0.6),
+        bins(46, 'near_kerb', 0.7),
+        bins(53, 'far_kerb', 0.6),
+        parkingMeters(12, 'near_kerb', 0.6),
+        parkingMeters(13, 'far_kerb', 0.5),
+        hydrants(110, 'near_kerb'),
+        hydrants(127, 'far_kerb', 0.7),
+        pavementWear(14, 'far_walk'),
+        pavementWear(15, 'near_walk'),
         roadWear(30),
       ],
     },
@@ -349,15 +685,25 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
       props: [
         hollywoodStreetlights(30),
         hollywoodPalms(34),
-        { kind: 'decal', assetIds: ['env_hollywood_terrazzo_star_01'], line: 'far_walk', spacingM: 18 },
-        { kind: 'sign', assetIds: ['env_hollywood_marquee_sign_01'], line: 'far_walk', spacingM: 130, chance: 0.6, glows: true },
-        { kind: 'bench', assetIds: ['env_hollywood_bench_01'], line: 'near_walk', spacingM: 88, chance: 0.7 },
-        { kind: 'sign', assetIds: ['env_hollywood_news_boxes_01'], line: 'near_walk', spacingM: 120, chance: 0.6 },
-        { kind: 'bin', assetIds: ['env_hollywood_bin_01'], line: 'near_kerb', spacingM: 60, chance: 0.6 },
-        { kind: 'sign', assetIds: ['env_hollywood_parking_meter_01'], line: 'near_kerb', spacingM: 14, chance: 0.5 },
-        { kind: 'hydrant', assetIds: ['env_hollywood_hydrant_01'], line: 'near_kerb', spacingM: 120, chance: 0.8 },
-        { kind: 'vegetation', assetIds: ['env_hollywood_planter_01'], line: 'far_walk', spacingM: 70, chance: 0.6 },
-        pavementWear(18),
+        hollywoodPalms(39, 'far_kerb'),
+        utilityPoles(68),
+        terrazzoStars(18, 'far_walk'),
+        terrazzoStars(21, 'near_walk'),
+        marqueeSigns(130, 0.6),
+        benches(88, 'near_walk', 0.7),
+        benches(97, 'far_walk', 0.5),
+        newsBoxes(120, 'near_walk', 0.6),
+        newsBoxes(141, 'far_walk', 0.5),
+        planters(70, 'far_walk', 0.6),
+        planters(83, 'near_walk', 0.45),
+        bins(60, 'near_kerb', 0.6),
+        bins(67, 'far_kerb', 0.5),
+        parkingMeters(14, 'near_kerb', 0.5),
+        parkingMeters(15, 'far_kerb', 0.45),
+        hydrants(120, 'near_kerb'),
+        hydrants(139, 'far_kerb', 0.7),
+        pavementWear(18, 'far_walk'),
+        pavementWear(19, 'near_walk'),
         roadWear(26),
       ],
     },
@@ -382,13 +728,19 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
       },
       props: [
         genericStreetlights(38),
+        utilityPoles(52),
         regionPalms(46),
-        { kind: 'pole', assetIds: ['env_losangeles_pole_01'], line: 'near_kerb', spacingM: 52 },
-        { kind: 'sign', assetIds: ['env_hollywood_billboard_01'], line: 'far_walk', spacingM: 210, chance: 0.7 },
-        { kind: 'barrier', assetIds: ['env_hollywood_chainlink_01'], line: 'far_walk', spacingM: 4, chance: 0.22 },
-        { kind: 'hydrant', assetIds: ['env_hollywood_hydrant_01'], line: 'near_kerb', spacingM: 160, chance: 0.7 },
-        { kind: 'sign', assetIds: ['env_hollywood_mailbox_01'], line: 'near_walk', spacingM: 260, chance: 0.6 },
-        pavementWear(26),
+        regionPalms(57, 'far_kerb'),
+        billboards(210, 0.7),
+        chainlink(4, 'far_walk', 0.22),
+        chainlink(4, 'near_walk', 0.12),
+        mailboxes(260, 'near_walk', 0.6),
+        mailboxes(233, 'far_walk', 0.5),
+        bins(96, 'near_kerb', 0.4),
+        hydrants(160, 'near_kerb', 0.7),
+        hydrants(181, 'far_kerb', 0.6),
+        pavementWear(26, 'far_walk'),
+        pavementWear(29, 'near_walk'),
         roadWear(22),
       ],
     },
@@ -412,12 +764,18 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
       },
       props: [
         hollywoodStreetlights(26),
-        { kind: 'vegetation', assetIds: ['env_hollywood_planter_01'], line: 'near_kerb', spacingM: 24 },
-        { kind: 'sign', assetIds: ['env_hollywood_traffic_signal_01'], line: 'far_kerb', spacingM: 200 },
-        { kind: 'bin', assetIds: ['env_hollywood_bin_01'], line: 'near_kerb', spacingM: 50, chance: 0.8 },
-        { kind: 'bench', assetIds: ['env_hollywood_bench_01'], line: 'near_walk', spacingM: 110, chance: 0.6 },
-        { kind: 'sign', assetIds: ['env_hollywood_parking_meter_01'], line: 'near_kerb', spacingM: 13, chance: 0.7 },
-        pavementWear(30),
+        trafficSignals(200),
+        planters(24, 'near_kerb'),
+        planters(29, 'far_kerb'),
+        benches(110, 'near_walk', 0.6),
+        benches(127, 'far_walk', 0.5),
+        newsBoxes(160, 'far_walk', 0.5),
+        bins(50, 'near_kerb', 0.8),
+        bins(57, 'far_kerb', 0.7),
+        parkingMeters(13, 'near_kerb', 0.7),
+        parkingMeters(14, 'far_kerb', 0.6),
+        pavementWear(30, 'far_walk'),
+        pavementWear(33, 'near_walk'),
         roadWear(34),
       ],
     },
@@ -442,13 +800,30 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
       },
       props: [
         genericStreetlights(44),
-        { kind: 'pole', assetIds: ['env_losangeles_pole_01'], line: 'near_kerb', spacingM: 40 },
-        { kind: 'barrier', assetIds: ['env_hollywood_chainlink_01'], line: 'far_walk', spacingM: 4, chance: 0.85 },
-        { kind: 'barrier', assetIds: ['road_barrier_concrete_01'], line: 'near_kerb', spacingM: 90, chance: 0.5 },
-        { kind: 'vegetation', assetIds: ['env_hollywood_scrub_01'], line: 'far_walk', spacingM: 26, chance: 0.5 },
-        { kind: 'sign', assetIds: ['env_hollywood_billboard_01'], line: 'far_walk', spacingM: 170, chance: 0.8 },
+        utilityPoles(40),
+        billboards(170, 0.8),
+        chainlink(4, 'far_walk', 0.85),
+        chainlink(4, 'near_walk', 0.6),
+        {
+          kind: 'barrier',
+          assetIds: ['road_barrier_concrete_01'],
+          line: 'near_kerb',
+          spacingM: 90,
+          chance: 0.5,
+        },
+        {
+          kind: 'barrier',
+          assetIds: ['road_barrier_concrete_01'],
+          line: 'far_kerb',
+          spacingM: 103,
+          chance: 0.4,
+        },
+        scrub(26, 'far_walk', 0.5),
+        scrub(31, 'near_walk', 0.4),
+        hydrants(190, 'near_kerb', 0.5),
         roadWear(9, true),
-        pavementWear(20),
+        pavementWear(20, 'far_walk'),
+        pavementWear(23, 'near_walk'),
       ],
     },
 
@@ -472,11 +847,18 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
       props: [
         genericStreetlights(56),
         hollywoodPalms(22),
-        { kind: 'vegetation', assetIds: ['env_hollywood_hedge_01'], line: 'far_walk', spacingM: 6, chance: 0.55 },
-        { kind: 'vegetation', assetIds: ['env_hollywood_bougainvillea_01'], line: 'far_walk', spacingM: 34, chance: 0.7 },
-        { kind: 'sign', assetIds: ['env_hollywood_mailbox_01'], line: 'far_walk', spacingM: 44, chance: 0.7 },
-        { kind: 'hydrant', assetIds: ['env_hollywood_hydrant_01'], line: 'near_kerb', spacingM: 140, chance: 0.8 },
-        { kind: 'decal', assetIds: ['env_hollywood_leaf_litter_01'], line: 'near_walk', spacingM: 16, chance: 0.5 },
+        hollywoodPalms(26, 'far_kerb'),
+        utilityPoles(58),
+        hedges(6, 'far_walk', 0.55),
+        hedges(6, 'near_walk', 0.4),
+        bougainvillea(34, 'far_walk', 0.7),
+        bougainvillea(41, 'near_walk', 0.55),
+        mailboxes(44, 'far_walk', 0.7),
+        mailboxes(49, 'near_walk', 0.6),
+        hydrants(140, 'near_kerb'),
+        hydrants(163, 'far_kerb', 0.7),
+        leafLitter(16, 'near_walk', 0.5),
+        leafLitter(17, 'far_walk', 0.5),
         roadWear(40),
       ],
     },
@@ -501,12 +883,50 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
       },
       props: [
         genericStreetlights(78),
-        { kind: 'barrier', assetIds: ['env_hollywood_retaining_wall_01'], line: 'far_walk', spacingM: 4, chance: 0.72 },
-        { kind: 'barrier', assetIds: ['road_barrier_guardrail_01'], line: 'near_kerb', spacingM: 6, chance: 0.7 },
-        { kind: 'vegetation', assetIds: ['env_hollywood_scrub_01'], line: 'far_walk', spacingM: 9, chance: 0.6 },
-        { kind: 'vegetation', assetIds: ['env_hollywood_scrub_01'], line: 'near_walk', spacingM: 11, chance: 0.5 },
-        { kind: 'vegetation', assetIds: ['env_hollywood_palm_02'], line: 'near_kerb', spacingM: 64, chance: 0.6, sways: true },
-        { kind: 'decal', assetIds: ['env_hollywood_leaf_litter_01'], line: 'near_walk', spacingM: 20, chance: 0.6 },
+        utilityPoles(46, 'far_kerb'),
+        {
+          kind: 'barrier',
+          assetIds: ['env_hollywood_retaining_wall_01'],
+          line: 'far_walk',
+          spacingM: 4,
+          chance: 0.72,
+        },
+        {
+          kind: 'barrier',
+          assetIds: ['road_barrier_guardrail_01'],
+          line: 'near_kerb',
+          spacingM: 6,
+          chance: 0.7,
+        },
+        {
+          kind: 'barrier',
+          assetIds: ['road_barrier_guardrail_01'],
+          line: 'far_kerb',
+          spacingM: 6,
+          chance: 0.35,
+        },
+        scrub(9, 'far_walk', 0.6),
+        scrub(11, 'near_walk', 0.5),
+        {
+          kind: 'vegetation',
+          assetIds: ['env_hollywood_palm_02'],
+          line: 'near_kerb',
+          spacingM: 64,
+          chance: 0.6,
+          footprintM: 4.5,
+          sways: true,
+        },
+        {
+          kind: 'vegetation',
+          assetIds: ['env_hollywood_palm_02'],
+          line: 'far_kerb',
+          spacingM: 71,
+          chance: 0.5,
+          footprintM: 4.5,
+          sways: true,
+        },
+        leafLitter(20, 'near_walk', 0.6),
+        leafLitter(23, 'far_walk', 0.5),
         roadWear(28),
       ],
     },
@@ -530,14 +950,24 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
       },
       props: [
         hollywoodStreetlights(28),
+        trafficSignals(260),
         hollywoodPalms(24),
-        { kind: 'sign', assetIds: ['env_hollywood_billboard_01'], line: 'far_walk', spacingM: 74 },
-        { kind: 'sign', assetIds: ['env_hollywood_marquee_sign_01'], line: 'far_walk', spacingM: 54, chance: 0.75, glows: true },
-        { kind: 'structure', assetIds: ['env_hollywood_bus_shelter_01'], line: 'near_walk', spacingM: 190 },
-        { kind: 'bin', assetIds: ['env_hollywood_bin_01'], line: 'near_kerb', spacingM: 48, chance: 0.7 },
-        { kind: 'sign', assetIds: ['env_hollywood_parking_meter_01'], line: 'near_kerb', spacingM: 12, chance: 0.6 },
-        { kind: 'hydrant', assetIds: ['env_hollywood_hydrant_01'], line: 'near_kerb', spacingM: 130, chance: 0.8 },
-        pavementWear(16),
+        hollywoodPalms(29, 'far_kerb'),
+        billboards(74),
+        marqueeSigns(54, 0.75),
+        busShelters(190, 'near_walk'),
+        busShelters(214, 'far_walk'),
+        kiosks(132, 'near_walk', 0.5),
+        newsBoxes(150, 'near_walk', 0.5),
+        planters(88, 'far_walk', 0.5),
+        bins(48, 'near_kerb', 0.7),
+        bins(55, 'far_kerb', 0.6),
+        parkingMeters(12, 'near_kerb', 0.6),
+        parkingMeters(13, 'far_kerb', 0.5),
+        hydrants(130, 'near_kerb'),
+        hydrants(151, 'far_kerb', 0.7),
+        pavementWear(16, 'far_walk'),
+        pavementWear(17, 'near_walk'),
         roadWear(24),
       ],
     },
@@ -549,10 +979,16 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
 // ---------------------------------------------------------------------------
 
 /*
- * These five keep exactly the character they had before districts existed — the same
- * style weights, ranges, streetlight spacing and palms, expressed as a single district
- * covering any width. They are the reusable profiles; anything that wants a journey
- * rather than a character writes its own list, as Hollywood does above.
+ * These five keep the character they had before districts existed — the same style
+ * weights, ranges and planting, expressed as a single district covering any width.
+ * They are the reusable profiles; anything that wants a journey rather than a character
+ * writes its own list, as Hollywood does above.
+ *
+ * Their palms are spaced a few metres off the streetlights rather than exactly with
+ * them. Identical spacings on two adjacent lines is a lock-step artefact — the palm
+ * always beside the lamp, the whole length of the area — and it became a visible one
+ * once the lighting started standing on both kerbs, because a palm sharing a slot with
+ * a lamp post now loses the slot.
  */
 
 /** DTLA (`docs/regions/losangeles.md` §3.1): office/highrise weights, tall, narrow, dense. */
@@ -568,7 +1004,7 @@ const LOSANGELES_DOWNTOWN: GenerationProfile = {
         frontageM: { min: 8, max: 18 },
         gapM: { min: 0, max: 3 },
       },
-      props: [genericStreetlights(28), regionPalms(28)],
+      props: [genericStreetlights(28), regionPalms(33)],
     },
   ],
 };
@@ -586,7 +1022,7 @@ const LOSANGELES_STRIP: GenerationProfile = {
         frontageM: { min: 8, max: 20 },
         gapM: { min: 0, max: 2 },
       },
-      props: [genericStreetlights(26), regionPalms(26)],
+      props: [genericStreetlights(26), regionPalms(31)],
     },
   ],
 };
@@ -604,7 +1040,7 @@ const LOSANGELES_LUXURY: GenerationProfile = {
         frontageM: { min: 14, max: 30 },
         gapM: { min: 4, max: 12 },
       },
-      props: [genericStreetlights(40), regionPalms(40)],
+      props: [genericStreetlights(40), regionPalms(47)],
     },
   ],
 };
@@ -622,7 +1058,7 @@ const LOSANGELES_COASTAL: GenerationProfile = {
         frontageM: { min: 10, max: 26 },
         gapM: { min: 3, max: 10 },
       },
-      props: [genericStreetlights(36), regionPalms(36)],
+      props: [genericStreetlights(36), regionPalms(43)],
     },
   ],
 };
@@ -640,7 +1076,7 @@ const LOSANGELES_VENICE: GenerationProfile = {
         frontageM: { min: 6, max: 16 },
         gapM: { min: 0, max: 2 },
       },
-      props: [genericStreetlights(20), regionPalms(20)],
+      props: [genericStreetlights(20), regionPalms(25)],
     },
   ],
 };

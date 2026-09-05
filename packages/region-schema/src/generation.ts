@@ -47,6 +47,11 @@
  * - **A chunk straddling two districts generates each district's share of it**, rather
  *   than picking one district for the whole chunk, or the character would change in
  *   128 m steps instead of at the boundary the profile declares.
+ * - **Overlap resolution reads past the chunk's own edges.** Two props cannot both
+ *   stand where their footprints collide, and which one gives way must not depend on
+ *   who is asking — so props are generated across a guard band either side of the
+ *   chunk, resolved over the whole band, and only then filtered back to the chunk. See
+ *   `PROP_GUARD_M`.
  *
  * Deterministic and free of wall-clock reads, same contract as `tools/asset-forge`
  * (SRS §40, §43.9, §8A.4).
@@ -54,7 +59,12 @@
 
 import { createRng } from '@carstasy/utilities';
 import type { Rng } from '@carstasy/utilities';
-import { CHUNK_WIDTH_M, LANE_SPACING_M, districtAt } from '@carstasy/game-data';
+import {
+  CHUNK_WIDTH_M,
+  LANE_SPACING_M,
+  districtAt,
+  propFootprintM,
+} from '@carstasy/game-data';
 import type { District, GenerationProfile, PropScatter } from '@carstasy/game-data';
 import type { PropLine } from '@carstasy/shared-types';
 import { chunkBounds } from './definition.js';
@@ -288,27 +298,72 @@ export function clearGenerationCache(): void {
 // ---------------------------------------------------------------------------
 
 /**
+ * A prop the generator has placed, with what overlap resolution needs to judge it.
+ *
+ * Internal to this file. The `Prop` handed out at the end carries none of it, because
+ * a prop is a position and a picture and nothing else.
+ */
+interface Placement {
+  prop: Prop;
+  /**
+   * The slot's un-jittered position.
+   *
+   * Chunk membership is decided on this rather than on `prop.xM`, so a jittered prop
+   * belongs to exactly one chunk and no seam can either duplicate it or swallow it.
+   */
+  baseM: number;
+  line: PropLine;
+  footprintM: number;
+  /** Lower wins an overlap. District first, then the district's own scatter order. */
+  rank: number;
+}
+
+/**
+ * How far past a chunk's edges props are generated before overlaps are resolved.
+ *
+ * Must exceed the widest footprint plus twice the largest jitter, or a prop near a seam
+ * could be judged against a different set of neighbours depending on which chunk asked.
+ * The widest thing standing on a pavement is a bus shelter at 6 m and the largest
+ * jitter is 3 m, so 24 m is roughly double what is needed — and the price of the slack
+ * is a few dozen extra slots per chunk, generated and thrown away.
+ */
+const PROP_GUARD_M = 24;
+
+/** Where a district's scatter sits in the priority order, packed into one number. */
+function rankOf(districtIndex: number, scatterIndex: number): number {
+  return districtIndex * 1024 + scatterIndex;
+}
+
+/**
  * The slots of one scatter that fall in a span.
  *
  * Slot `k` sits at `(k + 0.5) * spacingM`, so a scatter's first prop is half a spacing
  * in rather than exactly on the area's origin — which is where an `AreaLink` is and the
  * last place a streetlight should be standing.
+ *
+ * A scatter with a `mirror` places up to two props per slot, at the same `xM` on two
+ * lines. Which sides stand is one roll: usually both, otherwise exactly one of them,
+ * never neither — the slot's own `chance` has already settled whether the slot is
+ * filled at all.
  */
 function scatterProps(
   area: AreaDefinition,
   lines: Readonly<Record<PropLine, number>>,
   districtId: string,
+  districtIndex: number,
   scatterIndex: number,
   scatter: PropScatter,
   span: Span,
-): readonly Prop[] {
+): readonly Placement[] {
   const { spacingM } = scatter;
   if (spacingM <= 0) return [];
 
   const seed = area.area.generation.seed;
   const first = Math.max(0, Math.ceil(span.startM / spacingM - 0.5));
   const last = Math.floor(span.endM / spacingM - 0.5);
-  const props: Prop[] = [];
+  const footprintM = propFootprintM(scatter);
+  const rank = rankOf(districtIndex, scatterIndex);
+  const placed: Placement[] = [];
 
   for (let slot = first; slot <= last; slot++) {
     const baseM = (slot + 0.5) * spacingM;
@@ -319,25 +374,133 @@ function scatterProps(
      * jitter and coin-flip independent of which chunk generated it: no running stream
      * to be in the wrong position, so chunk 400 loaded on its own is identical to
      * chunk 400 loaded after driving there.
+     *
+     * Seeded from a **string**, not `createRng(seed).fork(label)`, and the difference
+     * is not stylistic. `fork` mixes its label into one of four state words and takes
+     * the other three from the parent — so forking repeatedly from a *fresh* parent,
+     * which is what a per-slot stream does, leaves three words identical across every
+     * slot and only the first draw or two carries the label at all. Adjacent slots
+     * then came out almost equal: neighbouring first draws differed by 0.06 on average
+     * instead of the 0.33 two independent uniforms would, and a `chance` roll stayed on
+     * the same side of its threshold for over a hundred slots in a row. Streetlight
+     * pairing measured 100% against a declared 85%, and every scatter's `chance` was
+     * really producing long clumps rather than a scatter. Seeding from a string runs
+     * the hash through SplitMix32 into all four words, which decorrelates properly.
      */
-    const rng = createRng(seed).fork(`prop_${districtId}_${scatterIndex}_${slot}`);
+    const rng = createRng(`${seed}:prop_${districtId}_${scatterIndex}_${slot}`);
     if (scatter.chance !== undefined && !rng.chance(scatter.chance)) continue;
 
     const jitterM = scatter.jitterM ?? 0;
     const xM = jitterM === 0 ? baseM : baseM + rng.range(-jitterM, jitterM);
-    const assetId = scatter.assetIds[slot % scatter.assetIds.length] as string;
+    const id = `prop_${area.area.id}_${districtId}_${scatterIndex}_${slot}`;
+    const assetAt = (index: number): string =>
+      scatter.assetIds[index % scatter.assetIds.length] as string;
 
-    props.push({
-      id: `prop_${area.area.id}_${districtId}_${scatterIndex}_${slot}`,
-      kind: scatter.kind,
-      assetId,
-      xM,
-      yM: lines[scatter.line],
-      parallaxLayerId: 'gameplay',
-    });
+    const mirror = scatter.mirror;
+    let standsHere = true;
+    let standsOpposite = mirror !== undefined;
+    if (mirror !== undefined && !rng.chance(mirror.chance ?? 1)) {
+      // One side only. Which one is a coin flip, so a run of pairs loses the far post
+      // as often as the near one rather than always thinning the same pavement.
+      standsHere = rng.chance(0.5);
+      standsOpposite = !standsHere;
+    }
+
+    if (standsHere) {
+      placed.push({
+        prop: {
+          id,
+          kind: scatter.kind,
+          assetId: assetAt(slot),
+          xM,
+          yM: lines[scatter.line],
+          parallaxLayerId: 'gameplay',
+        },
+        baseM,
+        line: scatter.line,
+        footprintM,
+        rank,
+      });
+    }
+
+    if (standsOpposite && mirror !== undefined) {
+      placed.push({
+        prop: {
+          id: `${id}_pair`,
+          kind: scatter.kind,
+          // One step further along the asset list than its twin, so a mirrored pair of
+          // palms is two different palms rather than one palm and its reflection.
+          assetId: assetAt(slot + 1),
+          xM,
+          yM: lines[mirror.line],
+          parallaxLayerId: 'gameplay',
+        },
+        baseM,
+        line: mirror.line,
+        footprintM,
+        rank,
+      });
+    }
   }
 
-  return props;
+  return placed;
+}
+
+/**
+ * Drop every prop that would stand inside another's footprint.
+ *
+ * Two rules, and both are there to keep the answer independent of who is asking:
+ *
+ * - **The loser is decided by a total order on the pair alone** — the earlier scatter
+ *   of the earlier district wins, then the wider footprint, then the id — rather than
+ *   by a left-to-right sweep. A sweep's outcome depends on where it started, which is
+ *   exactly the property a per-chunk generator cannot have.
+ * - **A prop is dropped if any higher-ranked prop overlaps it**, whether or not that
+ *   one survives its own collisions. Asking "…and does the winner itself stand?" makes
+ *   the decision recursive, and a chain of overlaps could then reach past the guard
+ *   band into a neighbouring chunk. The cost is that a rare three-way pile-up clears
+ *   one prop more than it strictly had to, which is invisible; the benefit is that a
+ *   prop's fate depends only on its immediate neighbours.
+ *
+ * Props with a zero footprint — decals, hedging, fence sections — are exempt. See
+ * `PropScatter.footprintM`: for those, running together is the point.
+ */
+function resolveOverlaps(placed: readonly Placement[]): readonly Placement[] {
+  const byLine = new Map<PropLine, Placement[]>();
+  for (const entry of placed) {
+    if (entry.footprintM <= 0) continue;
+    const line = byLine.get(entry.line);
+    if (line === undefined) byLine.set(entry.line, [entry]);
+    else line.push(entry);
+  }
+
+  const dropped = new Set<string>();
+  for (const line of byLine.values()) {
+    line.sort((a, b) => a.prop.xM - b.prop.xM || (a.prop.id < b.prop.id ? -1 : 1));
+    // Nothing further apart than the widest footprint on this line can touch, which is
+    // what lets the inner loop stop early instead of comparing every pair.
+    const reach = line.reduce((widest, entry) => Math.max(widest, entry.footprintM), 0);
+
+    for (let i = 0; i < line.length; i++) {
+      const self = line[i] as Placement;
+      for (let j = i + 1; j < line.length; j++) {
+        const other = line[j] as Placement;
+        const gap = other.prop.xM - self.prop.xM;
+        if (gap >= reach) break;
+        if (gap >= (self.footprintM + other.footprintM) / 2) continue;
+        dropped.add((beats(self, other) ? other : self).prop.id);
+      }
+    }
+  }
+
+  return dropped.size === 0 ? placed : placed.filter((entry) => !dropped.has(entry.prop.id));
+}
+
+/** Whether `a` keeps its ground against `b`. A total order, so it never ties. */
+function beats(a: Placement, b: Placement): boolean {
+  if (a.rank !== b.rank) return a.rank < b.rank;
+  if (a.footprintM !== b.footprintM) return a.footprintM > b.footprintM;
+  return a.prop.id < b.prop.id;
 }
 
 // ---------------------------------------------------------------------------
@@ -380,7 +543,6 @@ export function generateChunkFill(
   const slices = districtSlices(profile, startM, endM);
 
   const buildings: Building[] = [];
-  const props: Prop[] = [];
 
   for (const slice of slices) {
     /*
@@ -394,15 +556,32 @@ export function generateChunkFill(
       if (building.xM + building.widthM <= startM || building.xM >= endM) continue;
       buildings.push(building);
     }
+  }
 
-    if (lines === null) continue;
-    for (const [scatterIndex, scatter] of slice.district.props.entries()) {
-      props.push(
-        ...scatterProps(area, lines, slice.district.id, scatterIndex, scatter, {
-          startM: slice.fromM,
-          endM: slice.toM,
-        }),
-      );
+  /*
+   * Props are generated across the guard band, resolved there, and only then narrowed
+   * to the chunk — so a prop near a seam is judged against the same neighbours
+   * whichever side asked for it. Membership is by `baseM`, the un-jittered slot, so
+   * each prop still belongs to exactly one chunk.
+   */
+  const props: Prop[] = [];
+  if (lines !== null) {
+    const guardStart = Math.max(0, startM - PROP_GUARD_M);
+    const guardEnd = Math.min(area.area.widthM, endM + PROP_GUARD_M);
+    const placed: Placement[] = [];
+    for (const slice of districtSlices(profile, guardStart, guardEnd)) {
+      for (const [scatterIndex, scatter] of slice.district.props.entries()) {
+        placed.push(
+          ...scatterProps(area, lines, slice.district.id, slice.index, scatterIndex, scatter, {
+            startM: slice.fromM,
+            endM: slice.toM,
+          }),
+        );
+      }
+    }
+    for (const entry of resolveOverlaps(placed)) {
+      if (entry.baseM < startM || entry.baseM >= endM) continue;
+      props.push(entry.prop);
     }
   }
 

@@ -482,12 +482,12 @@ export class WorldScene extends Phaser.Scene {
           dispose: (image) => image.destroy(),
           /*
            * Sized for the densest district rather than for the old prototype corridor.
-           * A chunk of the canyon or the freeway underpass carries around eighty props
-           * — fence sections, scrub, decals — where the 1,280 m corridor had a
-           * streetlight every 32 m and little else, so 32 prewarmed images meant the
+           * The busiest chunk of the freeway underpass carries 97 props — fence
+           * sections on both pavements, scrub, decals — where the 1,280 m corridor had
+           * a streetlight every 32 m and little else, so 32 prewarmed images meant the
            * first second of play in those districts was also a second of allocation.
            */
-          prewarm: 96,
+          prewarm: 128,
           maxIdle: 512,
         }),
       },
