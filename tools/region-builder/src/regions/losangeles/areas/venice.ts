@@ -77,6 +77,7 @@ export function veniceArea(): AreaDefinition {
     ],
 
     nodes: [],
+    intersections: [],
 
     pedestrianPaths: [
       {

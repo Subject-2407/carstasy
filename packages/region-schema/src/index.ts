@@ -18,6 +18,7 @@
  */
 
 export * from './road.js';
+export * from './intersection.js';
 export * from './surfaces.js';
 export * from './props.js';
 export * from './occupancy.js';

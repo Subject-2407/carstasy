@@ -20,6 +20,7 @@ import { CHUNK_WIDTH_M, DEFAULT_PEDESTRIAN_PATH_WIDTH_M } from '@carstasy/game-d
 import type { Area, Region } from '@carstasy/shared-types';
 import { laneBand } from './road.js';
 import type { Road, RoadNode } from './road.js';
+import type { Intersection } from './intersection.js';
 import { pathBand } from './surfaces.js';
 import type { Building, PedestrianPath, SpawnPoint, Zone } from './surfaces.js';
 import type { ParallaxLayer } from './parallax.js';
@@ -36,6 +37,14 @@ export interface AreaDefinition {
   roads: readonly Road[];
   /** Junctions lanes meet at. Empty on an area that is one straight corridor. */
   nodes: readonly RoadNode[];
+  /**
+   * Cross streets, their crossings and their signals.
+   *
+   * Authored, always. A junction carries meaning a generator may not invent
+   * (invariant 15) — see `intersection.ts`. The generator reads them so it does not
+   * build a facade across one.
+   */
+  intersections: readonly Intersection[];
   pedestrianPaths: readonly PedestrianPath[];
   buildings: readonly Building[];
   spawnPoints: readonly SpawnPoint[];

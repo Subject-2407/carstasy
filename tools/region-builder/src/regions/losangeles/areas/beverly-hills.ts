@@ -77,6 +77,7 @@ export function beverlyHillsArea(): AreaDefinition {
     ],
 
     nodes: [],
+    intersections: [],
 
     pedestrianPaths: [
       {

@@ -402,6 +402,175 @@ describe('props', () => {
   });
 });
 
+/**
+ * A junction wired correctly into the fixture, for the rules to be broken against.
+ *
+ * Added by a helper rather than to `validArea()` itself: a junction suppresses
+ * generated frontages and street furniture across its clearance, so putting one in the
+ * shared fixture would quietly change what every generation test is counting.
+ */
+function withJunction(mutate: (definition: AreaDefinition) => void = () => {}): AreaDefinition {
+  return broken((definition) => {
+    definition.nodes = [
+      ...definition.nodes,
+      { id: 'node_junction', xM: 122, yM: 0, laneIds: ['road_main_0', 'road_main_1'] },
+    ];
+    definition.intersections = [
+      {
+        id: 'junction_a',
+        roadId: 'road_main',
+        xM: 122,
+        widthM: 7,
+        arms: ['far', 'near'],
+        nodeId: 'node_junction',
+        signal: {
+          id: 'signal_a',
+          assetId: 'env_testville_traffic_signal_01',
+          phases: [
+            { aspect: 'green', seconds: 30 },
+            { aspect: 'amber', seconds: 4 },
+            { aspect: 'red', seconds: 26 },
+          ],
+          offsetSeconds: 0,
+        },
+        crossingPathIds: ['path_crossing_a'],
+      },
+    ];
+    mutate(definition);
+  });
+}
+
+describe('intersections', () => {
+  it('accepts a junction wired to a road, a node and a crossing', () => {
+    expect(codes(withJunction())).toEqual([]);
+  });
+
+  it('rejects one pointing at a road, a node or a crossing that is not there', () => {
+    expect(codes(withJunction((d) => { d.intersections[0]!.roadId = 'road_ghost'; }))).toContain(
+      'intersection.unknown_road',
+    );
+    expect(codes(withJunction((d) => { d.intersections[0]!.nodeId = 'node_ghost'; }))).toContain(
+      'intersection.unknown_node',
+    );
+    expect(
+      codes(withJunction((d) => { d.intersections[0]!.crossingPathIds = ['path_ghost']; })),
+    ).toContain('intersection.unknown_crossing');
+  });
+
+  it('rejects a crossing that is not a crossing, or is nowhere near the junction', () => {
+    expect(
+      codes(withJunction((d) => { d.intersections[0]!.crossingPathIds = ['path_main_north']; })),
+    ).toContain('intersection.crossing_wrong_kind');
+    /*
+     * A crossing drifted a block away still connects the pavements, so nothing *looks*
+     * broken — but the signal controlling it is nowhere near it and the zebra ends up
+     * painted across open road.
+     */
+    expect(codes(withJunction((d) => { d.intersections[0]!.xM = 300; }))).toContain(
+      'intersection.crossing_not_at_junction',
+    );
+  });
+
+  it('rejects a junction with no arms, a bad width, or a duplicate arm', () => {
+    expect(codes(withJunction((d) => { d.intersections[0]!.arms = []; }))).toContain(
+      'intersection.no_arms',
+    );
+    expect(codes(withJunction((d) => { d.intersections[0]!.widthM = 0; }))).toContain(
+      'intersection.bad_width',
+    );
+    expect(codes(withJunction((d) => { d.intersections[0]!.arms = ['far', 'far']; }))).toContain(
+      'intersection.duplicate_arm',
+    );
+  });
+
+  it('rejects a mouth that runs off the end of its road', () => {
+    expect(codes(withJunction((d) => { d.intersections[0]!.xM = 399; }))).toContain(
+      'intersection.off_road',
+    );
+  });
+
+  it('rejects two junctions whose clearances overlap', () => {
+    // Two mouths sharing a stretch of kerb would each cut the other in half, and the
+    // generator would leave a gap in the frontage the width of both.
+    const codesFor = codes(
+      withJunction((d) => {
+        d.intersections = [
+          d.intersections[0]!,
+          { ...d.intersections[0]!, id: 'junction_b', xM: 126 },
+        ];
+      }),
+    );
+    expect(codesFor).toContain('intersection.overlapping');
+  });
+
+  it('rejects duplicate junction and signal ids', () => {
+    expect(
+      codes(
+        withJunction((d) => {
+          d.intersections = [d.intersections[0]!, { ...d.intersections[0]!, xM: 300 }];
+        }),
+      ),
+    ).toContain('intersection.duplicate_id');
+    expect(
+      codes(
+        withJunction((d) => {
+          d.intersections = [
+            d.intersections[0]!,
+            { ...d.intersections[0]!, id: 'junction_b', xM: 300 },
+          ];
+        }),
+      ),
+    ).toContain('signal.duplicate_id');
+  });
+
+  it('rejects a signal with no phases, no art, or a phase of no length', () => {
+    expect(codes(withJunction((d) => { d.intersections[0]!.signal!.phases = []; }))).toContain(
+      'signal.no_phases',
+    );
+    expect(codes(withJunction((d) => { d.intersections[0]!.signal!.assetId = ''; }))).toContain(
+      'signal.no_asset',
+    );
+    expect(
+      codes(withJunction((d) => { d.intersections[0]!.signal!.phases[0]!.seconds = 0; })),
+    ).toContain('signal.bad_phase_length');
+  });
+
+  it('warns about a boulevard that never stops, because its cross street never goes', () => {
+    /*
+     * The cross street's program is *derived* as the complement of this one, so a
+     * signal with no red phase releases nothing and nobody may ever walk over the
+     * crossings it declares. Legitimate on a slip road, almost never what somebody
+     * meant on a boulevard — a warning, not an error.
+     */
+    expect(
+      codes(
+        withJunction((d) => {
+          d.intersections[0]!.signal!.phases = [{ aspect: 'green', seconds: 60 }];
+        }),
+      ),
+    ).toContain('signal.never_red');
+  });
+
+  it('warns about an offset outside the cycle, and about a junction with no crossing', () => {
+    expect(codes(withJunction((d) => { d.intersections[0]!.signal!.offsetSeconds = 90; }))).toContain(
+      'signal.offset_outside_cycle',
+    );
+    expect(codes(withJunction((d) => { d.intersections[0]!.crossingPathIds = []; }))).toContain(
+      'intersection.no_crossing',
+    );
+  });
+
+  it('rejects a junction node listing a lane that does not exist', () => {
+    expect(
+      codes(
+        withJunction((d) => {
+          d.nodes[d.nodes.length - 1]!.laneIds = ['road_ghost_0'];
+        }),
+      ),
+    ).toContain('intersection.unknown_node_lane');
+  });
+});
+
 describe('the area itself', () => {
   it('rejects a default spawn outside the area extent', () => {
     const result = codes(

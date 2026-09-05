@@ -114,6 +114,36 @@ export const PedestrianPathKind = {
 export type PedestrianPathKind = (typeof PedestrianPathKind)[keyof typeof PedestrianPathKind];
 export const PEDESTRIAN_PATH_KINDS = values(PedestrianPathKind);
 
+/**
+ * What a vehicle signal is showing (The design specification "traffic rules").
+ *
+ * The *vehicle* aspect only. A pedestrian head is the complement of it and is derived
+ * rather than declared, because two independently authored programs at one junction is
+ * how a green light and a walk signal end up on at the same time.
+ */
+export const SignalAspect = {
+  Red: 'red',
+  Amber: 'amber',
+  Green: 'green',
+} as const;
+export type SignalAspect = (typeof SignalAspect)[keyof typeof SignalAspect];
+export const SIGNAL_ASPECTS = values(SignalAspect);
+
+/**
+ * Which side of the boulevard a cross street runs off to.
+ *
+ * A side view sees a cross street end-on, so it is not a direction along x but a
+ * direction *into or out of* the screen: `far` runs away from the camera between the
+ * buildings, `near` comes toward it through the near pavement. A junction with both is
+ * a four-way; with one, a T.
+ */
+export const IntersectionArm = {
+  Far: 'far',
+  Near: 'near',
+} as const;
+export type IntersectionArm = (typeof IntersectionArm)[keyof typeof IntersectionArm];
+export const INTERSECTION_ARMS = values(IntersectionArm);
+
 /** How a lane relates to its neighbour (The design specification "connection to adjacent lanes"). */
 export const LaneLinkKind = {
   /** A lane change: sideways, at speed, gated by the vehicle's handling rating. */

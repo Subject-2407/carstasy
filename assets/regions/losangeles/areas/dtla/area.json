@@ -5,6 +5,7 @@
       "buildingIds": [],
       "endM": 128,
       "index": 0,
+      "intersectionIds": [],
       "pedestrianPathIds": [
         "path_dtla_far",
         "path_dtla_near"
@@ -25,6 +26,7 @@
       "buildingIds": [],
       "endM": 256,
       "index": 1,
+      "intersectionIds": [],
       "pedestrianPathIds": [
         "path_dtla_far",
         "path_dtla_near",
@@ -45,6 +47,7 @@
       ],
       "endM": 384,
       "index": 2,
+      "intersectionIds": [],
       "pedestrianPathIds": [
         "path_dtla_far",
         "path_dtla_near"
@@ -63,6 +66,7 @@
       ],
       "endM": 512,
       "index": 3,
+      "intersectionIds": [],
       "pedestrianPathIds": [
         "path_dtla_far",
         "path_dtla_near"
@@ -81,6 +85,7 @@
       "buildingIds": [],
       "endM": 640,
       "index": 4,
+      "intersectionIds": [],
       "pedestrianPathIds": [
         "path_dtla_far",
         "path_dtla_near",
@@ -98,6 +103,7 @@
       "buildingIds": [],
       "endM": 768,
       "index": 5,
+      "intersectionIds": [],
       "pedestrianPathIds": [
         "path_dtla_far",
         "path_dtla_near"
@@ -173,6 +179,7 @@
         "xM": 380
       }
     ],
+    "intersections": [],
     "nodes": [],
     "parallaxLayers": [
       {

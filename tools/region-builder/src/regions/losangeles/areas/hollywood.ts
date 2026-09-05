@@ -37,9 +37,15 @@
  * it.
  */
 
-import { LANE_SPACING_M, NATIVE_HEIGHT, PIXELS_PER_METER } from '@carstasy/game-data';
+import {
+  DEFAULT_INTERSECTION_MOUTH_M,
+  LANE_SPACING_M,
+  NATIVE_HEIGHT,
+  PIXELS_PER_METER,
+} from '@carstasy/game-data';
+import { createRng } from '@carstasy/utilities';
 import type { Area } from '@carstasy/shared-types';
-import type { AreaDefinition, InteriorDefinition } from '@carstasy/region-schema';
+import type { AreaDefinition, InteriorDefinition, Intersection } from '@carstasy/region-schema';
 
 /**
  * How long the boulevard runs, metres — 512 streaming chunks, a little over 64 km.
@@ -249,29 +255,143 @@ function buildingFrom(frontage: Frontage): AreaDefinition['buildings'][number] {
 }
 
 /**
- * Where the zebra crossings are, metres.
+ * Where the cross streets are, what shape each one is, and which are signalled.
  *
  * Computed rather than listed, and still **authored** for it: this runs once in the
  * area source and its output is authored data in the baked skeleton, which is a
- * different thing from the runtime generator. That distinction matters — a crossing
- * carries gameplay meaning (it is the one place vehicles and pedestrians legitimately
- * meet, and it names the lanes it crosses), so a generator may never place one
- *. Writing 56 of them out by hand for 64 km would be 56
- * chances to fat-finger a lane id.
+ * different thing from the runtime generator. The distinction is load-bearing here — a
+ * junction carries gameplay meaning (a node lanes turn through, crossings pedestrians
+ * are entitled to, a rule about who may proceed), so a generator may never place one
+ *. Writing a hundred and eighty of them out by hand for 64 km
+ * would be a hundred and eighty chances to fat-finger a lane id.
  *
- * Dense where the player walks and sparse where they drive: every 400 m through the
- * theatre district and the Walk of Fame, every 1,600 m after that. A crossing every
- * 400 m for 64 km would be 160 of them, most never seen by anybody.
+ * This replaces the bare `crossingPositions()` that came before it. Crossings are no
+ * longer placed on their own: a zebra in the middle of an unbroken block is a crossing
+ * to nowhere, and every crossing on the boulevard now belongs to a junction. The count
+ * is comparable — 56 crossings became a junction every few hundred metres, each with
+ * one either side of its mouth.
+ *
+ * Spacing and signalling follow the districts in
+ * `packages/game-data/src/generation-profiles.ts`, because that is what decides what
+ * the stretch *is*: cross streets every couple of hundred metres and a light on every
+ * one through the theatre district, one every twelve hundred metres and almost never a
+ * light up the canyon.
  */
-function crossingPositions(): readonly number[] {
-  const WALKABLE_UNTIL_M = 8000;
-  const positions: number[] = [];
-  for (let xM = 400; xM < WALKABLE_UNTIL_M; xM += 400) positions.push(xM);
-  for (let xM = 9600; xM < WIDTH_M - 400; xM += 1600) positions.push(xM);
-  return positions;
+interface JunctionStretch {
+  /** Metres this stretch runs up to, matching the generation profile's districts. */
+  readonly untilM: number;
+  readonly spacingM: number;
+  /** Chance a junction here is signalled, `0..1`. */
+  readonly signalled: number;
+  /**
+   * The boulevard's green and red, seconds. Amber is fixed at 4 and the three always
+   * sum to `SIGNAL_CYCLE_SECONDS` — see the green wave below.
+   */
+  readonly greenSeconds: number;
 }
 
-const CROSSINGS: readonly number[] = crossingPositions();
+const JUNCTION_STRETCHES: readonly JunctionStretch[] = [
+  { untilM: 2560, spacingM: 240, signalled: 1, greenSeconds: 28 },
+  { untilM: 7168, spacingM: 280, signalled: 0.9, greenSeconds: 30 },
+  { untilM: 16384, spacingM: 400, signalled: 0.35, greenSeconds: 38 },
+  { untilM: 21504, spacingM: 220, signalled: 1, greenSeconds: 28 },
+  { untilM: 27648, spacingM: 600, signalled: 0.3, greenSeconds: 40 },
+  { untilM: 39936, spacingM: 320, signalled: 0.25, greenSeconds: 36 },
+  { untilM: 52224, spacingM: 1200, signalled: 0.15, greenSeconds: 42 },
+  { untilM: WIDTH_M, spacingM: 260, signalled: 0.85, greenSeconds: 30 },
+];
+
+/**
+ * One cycle, the same at every junction on the boulevard, seconds.
+ *
+ * Fixed rather than varied per junction because of the offset below: a green wave only
+ * exists if every signal on the corridor runs the same cycle length. What varies is the
+ * *split* — how much of the sixty seconds the boulevard gets — which is the number that
+ * actually says whether a stretch belongs to the traffic or to the people crossing it.
+ */
+const SIGNAL_CYCLE_SECONDS = 60;
+const SIGNAL_AMBER_SECONDS = 4;
+
+/**
+ * The speed the green wave is tuned to, metres per second (about 48 km/h).
+ *
+ * Each junction is offset by how long it takes to drive to it, so a car holding that
+ * speed arrives as its light turns. Real corridors are timed this way, and it is the
+ * cheapest possible version of it: one modulo, no coordination, no state. It also
+ * solves the thing that would otherwise make a hundred and eighty signals look absurd —
+ * every light on the boulevard changing at the same instant.
+ */
+const GREEN_WAVE_MPS = 13.4;
+
+interface AuthoredJunction {
+  xM: number;
+  arms: readonly ('far' | 'near')[];
+  greenSeconds: number;
+  signalled: boolean;
+}
+
+/** Every junction on the boulevard, in order. */
+function junctionPlan(): readonly AuthoredJunction[] {
+  const junctions: AuthoredJunction[] = [];
+  let fromM = 0;
+
+  for (const stretch of JUNCTION_STRETCHES) {
+    const untilM = Math.min(stretch.untilM, WIDTH_M);
+    for (let xM = fromM + stretch.spacingM; xM < untilM; xM += stretch.spacingM) {
+      /*
+       * A stream per junction, seeded from its own position. Same reasoning as the
+       * prop lattice: the shape of the junction at 33,280 m must not depend on how many
+       * junctions were laid out before it, so that inserting one early in the boulevard
+       * does not reshuffle every junction after it.
+       */
+      const rng = createRng(`carstasy.hollywood.junction.${Math.round(xM)}`);
+      /*
+       * Four-way, or a T off one side. Weighted toward the T because most cross streets
+       * in a real grid only run one way from a boulevard — the hills are on one side of
+       * Hollywood and the flats on the other, so a street that continues in both
+       * directions is the exception rather than the rule.
+       */
+      const roll = rng.nextFloat();
+      const arms: readonly ('far' | 'near')[] =
+        roll < 0.4 ? ['far', 'near'] : roll < 0.72 ? ['far'] : ['near'];
+
+      junctions.push({
+        xM,
+        arms,
+        greenSeconds: stretch.greenSeconds,
+        signalled: rng.chance(stretch.signalled),
+      });
+    }
+    fromM = untilM;
+  }
+
+  return junctions;
+}
+
+const JUNCTIONS: readonly AuthoredJunction[] = junctionPlan();
+
+/** A junction's two crossings: one just outside each side of its mouth. */
+function crossingsOf(junction: AuthoredJunction, index: number): readonly { id: string; xM: number }[] {
+  const half = DEFAULT_INTERSECTION_MOUTH_M / 2;
+  return [
+    { id: `path_hollywood_crossing_${index + 1}a`, xM: junction.xM - half - CROSSING_OFFSET_M },
+    { id: `path_hollywood_crossing_${index + 1}b`, xM: junction.xM + half + CROSSING_OFFSET_M },
+  ];
+}
+
+/**
+ * How far outside the mouth a crossing's centre sits, metres.
+ *
+ * Between the mouth and the stop line, which is where a crossing goes: traffic waits
+ * behind the zebra, and the zebra is clear of the turning path out of the side street.
+ * `STOP_LINE_SETBACK_M` is 4 m and the crossing is 3 m wide, so at 2 m out it sits in
+ * the gap with half a metre either side.
+ */
+const CROSSING_OFFSET_M = 2;
+const CROSSING_WIDTH_M = 3;
+
+/** Every crossing on the boulevard, flattened, in road order. */
+const ALL_CROSSINGS: readonly { id: string; xM: number }[] = JUNCTIONS.flatMap(crossingsOf);
 
 /** The prototype corridor, now the `hollywood` area. */
 export function hollywoodArea(): AreaDefinition {
@@ -428,7 +548,50 @@ export function hollywoodArea(): AreaDefinition {
       },
     ],
 
-    nodes: [],
+    /*
+     * A node per junction, at the centre of the carriageway. Turning out of a cross
+     * street is a lane link through this node rather than proximity to it —
+     * nothing traverses it yet, and P10-T7's traffic will.
+     */
+    nodes: JUNCTIONS.map((junction, index) => ({
+      id: `node_hollywood_junction_${index + 1}`,
+      xM: junction.xM,
+      yM: (FAR_ROAD_EDGE_Y + NEAR_ROAD_EDGE_Y) / 2,
+      laneIds,
+    })),
+
+    intersections: JUNCTIONS.map((junction, index): Intersection => {
+      const crossings = crossingsOf(junction, index);
+      const signal = junction.signalled
+        ? {
+            id: `signal_hollywood_${index + 1}`,
+            assetId: 'env_hollywood_traffic_signal_01',
+            phases: [
+              { aspect: 'green' as const, seconds: junction.greenSeconds },
+              { aspect: 'amber' as const, seconds: SIGNAL_AMBER_SECONDS },
+              {
+                aspect: 'red' as const,
+                seconds: SIGNAL_CYCLE_SECONDS - junction.greenSeconds - SIGNAL_AMBER_SECONDS,
+              },
+            ],
+            // The green wave: how long it takes to drive here at the tuned speed.
+            offsetSeconds:
+              SIGNAL_CYCLE_SECONDS -
+              ((junction.xM / GREEN_WAVE_MPS) % SIGNAL_CYCLE_SECONDS),
+          }
+        : undefined;
+
+      return {
+        id: `junction_hollywood_${index + 1}`,
+        roadId: 'road_hollywood_main',
+        xM: junction.xM,
+        widthM: DEFAULT_INTERSECTION_MOUTH_M,
+        arms: junction.arms,
+        nodeId: `node_hollywood_junction_${index + 1}`,
+        ...(signal === undefined ? {} : { signal }),
+        crossingPathIds: crossings.map((crossing) => crossing.id),
+      };
+    }),
 
     pedestrianPaths: [
       {
@@ -439,7 +602,13 @@ export function hollywoodArea(): AreaDefinition {
         centreY: FAR_WALK_Y,
         widthM: FAR_WALK_WIDTH_M,
         servesBuildingIds: FRONTAGES.filter((f) => f.interiorId !== undefined).map((f) => f.id),
-        connectsToPathIds: CROSSINGS.map((_, index) => `path_hollywood_crossing_${index + 1}`),
+        /*
+         * No `connectsToPathIds` here, and that is not an omission. Every crossing
+         * below names both pavements, and `connectedPaths` resolves the relation in
+         * *both* directions — so listing all three hundred and sixty crossings on each
+         * sidewalk as well stated the same fact twice, in the place where it had to be
+         * kept in sync by hand, and cost thirty kilobytes of the baked package for it.
+         */
       },
       {
         id: 'path_hollywood_near',
@@ -448,13 +617,12 @@ export function hollywoodArea(): AreaDefinition {
         endM: WIDTH_M,
         centreY: NEAR_WALK_Y,
         widthM: NEAR_WALK_WIDTH_M,
-        connectsToPathIds: CROSSINGS.map((_, index) => `path_hollywood_crossing_${index + 1}`),
       },
-      ...CROSSINGS.map((xM, index) => ({
-        id: `path_hollywood_crossing_${index + 1}`,
+      ...ALL_CROSSINGS.map((crossing) => ({
+        id: crossing.id,
         kind: 'crossing' as const,
-        startM: xM - 2,
-        endM: xM + 2,
+        startM: crossing.xM - CROSSING_WIDTH_M / 2,
+        endM: crossing.xM + CROSSING_WIDTH_M / 2,
         // Deep enough to reach both pavements, or an avatar would jump the gap.
         centreY: (FACADE_Y + NEAR_WALK_NEAR_EDGE_Y) / 2,
         widthM: NEAR_WALK_NEAR_EDGE_Y - FACADE_Y,
@@ -684,7 +852,8 @@ export const HOLLYWOOD_LAYOUT = Object.freeze({
   laneSpacingM: LANE_SPACING_M,
   farWalkY: FAR_WALK_Y,
   nearWalkY: NEAR_WALK_Y,
-  crossings: CROSSINGS,
+  crossings: ALL_CROSSINGS.map((crossing) => crossing.xM),
+  junctions: JUNCTIONS,
   frontageCount: FRONTAGES.length,
   /** The facade row the background panels' offsets are derived from. */
   facadeScreenY: FACADE_SCREEN_Y,

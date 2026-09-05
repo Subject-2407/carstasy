@@ -2,7 +2,14 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import type { GenerationProfile, PropScatter } from '@carstasy/game-data';
 import { CHUNK_WIDTH_M, propFootprintM } from '@carstasy/game-data';
 import type { Building, Prop } from '../src/index.js';
-import { chunkCountOf, clearGenerationCache, generateChunkFill, propLines } from '../src/index.js';
+import {
+  chunkCountOf,
+  clearGenerationCache,
+  generateChunkFill,
+  inClearance,
+  intersectionClearance,
+  propLines,
+} from '../src/index.js';
 import { areaWith, validArea } from './fixture.js';
 
 /** One district covering everything: the shape a reusable profile has. */
@@ -448,6 +455,48 @@ describe('generateChunkFill', () => {
     const decals = props.filter((prop) => prop.kind === 'decal');
     // One per slot, all 128 of them, none culled by the lights they lie under.
     expect(decals.length).toBe(Math.ceil(area.area.widthM / 4));
+  });
+
+  it('builds nothing across a junction and leaves nothing standing in one', () => {
+    /*
+     * A junction is authored (invariant 15) and the generator only reads it. Two things
+     * have to hold, and they are different failures: a facade built across a mouth is a
+     * building in the middle of a cross street, and a bin scattered onto a kerb return
+     * is a bin in the road.
+     */
+    const base = seededArea(31);
+    const area = {
+      ...base,
+      nodes: [{ id: 'node_j', xM: 250, yM: 3, laneIds: ['road_main_0'] }],
+      intersections: [
+        {
+          id: 'junction_test',
+          roadId: 'road_main',
+          xM: 250,
+          widthM: 7,
+          arms: ['far', 'near'] as const,
+          nodeId: 'node_j',
+          crossingPathIds: [],
+        },
+      ],
+    };
+    const clearance = intersectionClearance(area.intersections[0]!);
+    const { buildings, props } = sweep(area, CROWDED);
+
+    for (const building of buildings) {
+      const overlaps =
+        building.xM < clearance.endM && clearance.startM < building.xM + building.widthM;
+      expect(overlaps, `${building.id} is built across the junction`).toBe(false);
+    }
+    for (const prop of props) {
+      // The carriageway is exempt: those are decals lying flat on the tarmac, and a
+      // manhole cover in the middle of a junction is where manhole covers are.
+      if (prop.yM === propLines(area)?.carriageway) continue;
+      expect(inClearance(area.intersections[0]!, prop.xM), `${prop.id}`).toBe(false);
+    }
+    // …and the check is worth something: props do exist either side of it.
+    expect(props.some((prop) => prop.xM < clearance.startM)).toBe(true);
+    expect(props.some((prop) => prop.xM > clearance.endM)).toBe(true);
   });
 
   it('generates nothing past the area extent', () => {

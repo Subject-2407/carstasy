@@ -21,6 +21,7 @@
 import { GAMEPLAY_PARALLAX_FACTOR, isForeground } from './parallax.js';
 import { pathsTouch } from './pedestrian.js';
 import { laneCentreY } from './road.js';
+import { intersectionClearance, intersectionMouth, signalCycleSeconds } from './intersection.js';
 import type { AreaDefinition, RegionDefinition } from './definition.js';
 import type { Lane, Road } from './road.js';
 import type { Zone } from './surfaces.js';
@@ -596,6 +597,189 @@ function checkSpawns(area: AreaDefinition, report: Report, laneIndex: Map<string
   });
 }
 
+/**
+ * Junctions, their crossings and their signals.
+ *
+ * The rules are mostly about the two ways a junction can be a lie. It can point at
+ * things that are not there — a road, a node, a crossing — and it can *claim* to
+ * control traffic while its signal program says nothing. Both produce a street that
+ * looks right and behaves wrongly, which is the failure mode the whole validator is
+ * for.
+ */
+function checkIntersections(
+  area: AreaDefinition,
+  report: Report,
+  laneIndex: Map<string, { road: Road; lane: Lane }>,
+): void {
+  const roadIds = new Set(area.roads.map((road) => road.id));
+  const nodeIds = new Set(area.nodes.map((node) => node.id));
+  const pathIds = new Map(area.pedestrianPaths.map((path) => [path.id, path]));
+
+  for (const duplicate of duplicates(area.intersections.map((junction) => junction.id))) {
+    report.error(
+      'intersection.duplicate_id',
+      'intersections',
+      `duplicate intersection id "${duplicate}"`,
+    );
+  }
+  for (const duplicate of duplicates(
+    area.intersections.flatMap((junction) => (junction.signal === undefined ? [] : [junction.signal.id])),
+  )) {
+    report.error('signal.duplicate_id', 'intersections', `duplicate signal id "${duplicate}"`);
+  }
+
+  const sorted = [...area.intersections].sort((a, b) => a.xM - b.xM);
+  for (let index = 1; index < sorted.length; index++) {
+    const left = sorted[index - 1] as (typeof sorted)[number];
+    const right = sorted[index] as (typeof sorted)[number];
+    if (intersectionClearance(left).endM > intersectionClearance(right).startM) {
+      report.error(
+        'intersection.overlapping',
+        'intersections',
+        `junctions "${left.id}" and "${right.id}" overlap at ${right.xM} m`,
+        'Two mouths sharing a stretch of kerb would each cut the other in half, and the generator would leave a gap in the frontage the width of both.',
+      );
+    }
+  }
+
+  area.intersections.forEach((junction, index) => {
+    const at = `intersections[${index}]`;
+
+    if (!roadIds.has(junction.roadId)) {
+      report.error('intersection.unknown_road', at, `junction "${junction.id}" is on unknown road "${junction.roadId}"`);
+    }
+    if (!nodeIds.has(junction.nodeId)) {
+      report.error(
+        'intersection.unknown_node',
+        at,
+        `junction "${junction.id}" names unknown node "${junction.nodeId}"`,
+        'A junction is where lanes meet, so it needs a RoadNode for them to meet at — turns through it are lane links via that node, never proximity.',
+      );
+    }
+    if (!(junction.widthM > 0)) {
+      report.error('intersection.bad_width', at, `junction "${junction.id}" has a non-positive mouth width`);
+    }
+    if (junction.arms.length === 0) {
+      report.error(
+        'intersection.no_arms',
+        at,
+        `junction "${junction.id}" has no arms`,
+        'A junction with no cross street is a stop line in the middle of a road.',
+      );
+    }
+    for (const duplicate of duplicates([...junction.arms])) {
+      report.error('intersection.duplicate_arm', at, `junction "${junction.id}" declares the "${duplicate}" arm twice`);
+    }
+
+    const road = area.roads.find((candidate) => candidate.id === junction.roadId);
+    const mouth = intersectionMouth(junction);
+    if (road !== undefined && (mouth.startM < road.startM || mouth.endM > road.endM)) {
+      report.error(
+        'intersection.off_road',
+        at,
+        `junction "${junction.id}" spans ${mouth.startM}–${mouth.endM} m, outside road "${road.id}" (${road.startM}–${road.endM} m)`,
+      );
+    }
+
+    if (junction.crossingPathIds.length === 0) {
+      report.warn(
+        'intersection.no_crossing',
+        at,
+        `junction "${junction.id}" has no crossing`,
+        'People cross at junctions. One without a crossing leaves pedestrians on whichever pavement they started on.',
+      );
+    }
+    for (const pathId of junction.crossingPathIds) {
+      const path = pathIds.get(pathId);
+      if (path === undefined) {
+        report.error('intersection.unknown_crossing', at, `junction "${junction.id}" names unknown path "${pathId}"`);
+        continue;
+      }
+      if (path.kind !== 'crossing') {
+        report.error(
+          'intersection.crossing_wrong_kind',
+          at,
+          `junction "${junction.id}" names "${pathId}", which is a "${path.kind}" and not a crossing`,
+        );
+      }
+      /*
+       * A crossing belonging to a junction has to be *at* it. One drifted a block away
+       * still connects the pavements, so nothing looks broken — but the signal
+       * controlling it is nowhere near, and the zebra ends up painted across open road.
+       */
+      const clearance = intersectionClearance(junction);
+      if (path.endM < clearance.startM || path.startM > clearance.endM) {
+        report.error(
+          'intersection.crossing_not_at_junction',
+          at,
+          `crossing "${pathId}" (${path.startM}–${path.endM} m) is outside junction "${junction.id}" (${clearance.startM}–${clearance.endM} m)`,
+        );
+      }
+    }
+
+    const signal = junction.signal;
+    if (signal === undefined) return;
+
+    if (signal.assetId.length === 0) {
+      report.error('signal.no_asset', at, `signal "${signal.id}" declares no assetId`);
+    }
+    if (signal.phases.length === 0) {
+      report.error(
+        'signal.no_phases',
+        at,
+        `signal "${signal.id}" declares no phases`,
+        'A signal is a function of time over its phase list; an empty one can only ever show red.',
+      );
+    }
+    signal.phases.forEach((phase, phaseIndex) => {
+      if (!(phase.seconds > 0)) {
+        report.error(
+          'signal.bad_phase_length',
+          `${at}.signal.phases[${phaseIndex}]`,
+          `phase ${phaseIndex} of signal "${signal.id}" lasts ${phase.seconds} s`,
+        );
+      }
+    });
+    const cycle = signalCycleSeconds(signal);
+    if (cycle > 0 && (signal.offsetSeconds < 0 || signal.offsetSeconds >= cycle)) {
+      report.warn(
+        'signal.offset_outside_cycle',
+        at,
+        `signal "${signal.id}" is offset ${signal.offsetSeconds} s into a ${cycle} s cycle`,
+        'It still works — the reading wraps — but an offset outside the cycle hides what it actually is.',
+      );
+    }
+    /*
+     * A signalled junction whose boulevard never rests on red never lets the cross
+     * street move, and never lets anybody walk over the crossings it declares. That is
+     * a legitimate thing to author on a slip road and almost never what somebody meant
+     * on a boulevard, so it is a warning rather than an error.
+     */
+    if (signal.phases.length > 0 && !signal.phases.some((phase) => phase.aspect === 'red')) {
+      report.warn(
+        'signal.never_red',
+        at,
+        `signal "${signal.id}" never shows red`,
+        'The cross street\u2019s program is derived as the complement of this one, so a boulevard that never stops is a cross street that never goes.',
+      );
+    }
+
+    // Everything a lane needs to turn through this junction has to be reachable from it.
+    const node = area.nodes.find((candidate) => candidate.id === junction.nodeId);
+    if (node !== undefined) {
+      for (const laneId of node.laneIds) {
+        if (!laneIndex.has(laneId)) {
+          report.error(
+            'intersection.unknown_node_lane',
+            at,
+            `node "${node.id}" at junction "${junction.id}" lists unknown lane "${laneId}"`,
+          );
+        }
+      }
+    }
+  });
+}
+
 function checkProps(area: AreaDefinition, report: Report): void {
   const layerIds = new Set(area.parallaxLayers.map((layer) => layer.id));
 
@@ -679,6 +863,7 @@ export function validateAreaDefinition(area: AreaDefinition): RegionValidationRe
   checkSpawns(area, report, laneIndex);
   checkZones(area, report);
   checkProps(area, report);
+  checkIntersections(area, report, laneIndex);
 
   const errors = report.issues.filter((issue) => issue.severity === 'error');
   const warnings = report.issues.filter((issue) => issue.severity === 'warning');
