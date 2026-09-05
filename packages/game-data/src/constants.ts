@@ -132,62 +132,81 @@ export const SIGNAL_CROSS_AMBER_SECONDS = 3;
  * from them. A hand-measured offset in either place is a glow one pixel off its lamp,
  * and it would only be visible at the moment the light changed.
  *
- * The post stands at the horizontal centre so the head can be mirrored: a junction has
- * a signal on each side of its mouth, both with the arm reaching over the road, which
- * is one asset drawn twice rather than a left one and a right one.
+ * These are the *original* mast's proportions — a slim post at one end, a curved arm,
+ * two nine-pixel heads with two-pixel lenses. The version that briefly replaced it was
+ * a single eighteen-pixel head on a 72 x 128 canvas, and at 640 x 360 it stood over the
+ * street like a floodlight pylon. A signal is furniture; it should read at a glance and
+ * then get out of the way.
+ *
+ * The post is at `postX`, near the right edge rather than the middle, which is what a
+ * mast arm actually looks like. The renderer mirrors the whole sprite for the opposite
+ * direction and offsets the draw so the *post* lands on the kerb either way.
  */
 export const SIGNAL_HEAD_PX = Object.freeze({
-  width: 72,
-  height: 128,
-  /** Column the mast stands on, and the sprite's horizontal origin. */
-  postX: 36,
-  /** Centre column of the three lenses. */
-  lensX: 15,
-  /** Centre rows of the lenses, in `SIGNAL_ASPECTS` order: red, amber, green. */
-  lensY: Object.freeze([22, 34, 46]),
-  lensRadius: 3,
-  /** Top-left of the first countdown digit. */
-  digitX: 8,
-  digitY: 55,
+  width: 88,
+  height: 100,
+  /** Centre column of the mast. Not the canvas centre — see above. */
+  postX: 80,
+  /** Centre columns of the two heads' lenses, outer head first. */
+  lensX: Object.freeze([26, 58]),
+  /** Centre rows of the three lenses, in `SIGNAL_ASPECTS` order: red, amber, green. */
+  lensY: Object.freeze([24, 31, 38]),
+  lensRadius: 2,
+  /**
+   * Top-left of the first countdown digit, under the *outer* head.
+   *
+   * One display rather than two. Both heads show the same aspect, so two counters would
+   * be the same number twice, and at three pixels a glyph the second one is clutter
+   * rather than redundancy.
+   */
+  digitX: 23,
+  digitY: 45,
   /** One digit's cell. Two of them, `digitGap` apart, make the display. */
-  digitWidth: 6,
-  digitHeight: 10,
-  digitGap: 2,
+  digitWidth: 3,
+  digitHeight: 5,
+  digitGap: 1,
 });
 
 /**
- * The junction mouth panels' canvases, native pixels.
+ * The junction arm: a cross street seen end-on, in native pixels.
  *
- * `width` is `DEFAULT_INTERSECTION_MOUTH_M` at `PIXELS_PER_METER` and is asserted to be
- * so by the constants test — a mouth painted a different width from the mouth the data
- * declares leaves the pavement it replaced showing at one edge.
+ * Measured from the boulevard's own carriageway edge outward. There is no perspective
+ * in any of it — an earlier version drew the far arm as a street receding to a
+ * vanishing point with a building capping it, which looked like a painting hung in a
+ * gap rather than a street, and it towered over any district whose frontages are low.
  *
- * The heights are what each arm has room for. The far one gets the pavement it replaces
- * plus room above the facade line for the cross street to recede into; the near one gets
- * the near pavement and nothing else, because the near pavement's far edge is the bottom
- * of the world (`groundScreenYFor`) and there is no screen below it.
+ * What is drawn instead is the district's *own* road tiles running up (or down) between
+ * two kerbs, a compressed crossing over them, and the cross street's own kerb and
+ * pavement closing the far one off. Because the surface comes from the district
+ * (`DistrictSurfaces.laneAssetIds`), a junction in the concrete-slab stretch is
+ * concrete and one under the freeway is chipseal, with no new artwork for either.
+ *
+ * The near arm gets `pavementDepth` and nothing else. The near pavement's far edge is
+ * the bottom of the world — `groundScreenYFor` puts it on the HUD's top row — so there
+ * is no screen below it to run a street into.
  */
-export const JUNCTION_MOUTH_PX = Object.freeze({
-  width: DEFAULT_INTERSECTION_MOUTH_M * PIXELS_PER_METER,
-  farHeight: 80,
-  nearHeight: 28,
-  /**
-   * How much of each panel is the pavement it replaces, measured up from its anchored
-   * edge: the kerb face plus the pavement's own depth. Everything past it is the cross
-   * street itself.
-   */
+export const JUNCTION_ARM_PX = Object.freeze({
+  /** The kerb and pavement the mouth replaces: the same depth on both sides. */
   pavementDepth: 28,
-  /**
-   * How tall the frontages flanking the cross street stand at the mouth.
-   *
-   * Exactly the shortest building any district generates (3 m — see
-   * `generation-profiles.ts`), and that is the constraint rather than a look: the panel
-   * fills a *gap* in the frontage, so whatever it draws stands on its own against the
-   * sky. A wall taller than its neighbours turns a junction into a slab sticking out of
-   * a row of bungalows.
-   */
-  farWallHeight: 48,
+  /** How much of the cross street's own carriageway the far arm shows. */
+  roadDepth: 40,
+  /** The cross street's kerb face, matching the boulevard's. */
+  kerbDepth: 4,
+  /** The strip of the cross street's pavement that closes the far arm off. */
+  capDepth: 12,
+  /** The kerb running up each side of an arm. */
+  sideKerbWidth: 4,
+  /** The compressed crossing over the arm, and how far out from the boulevard it sits. */
+  crossingDepth: 12,
+  crossingOffset: 8,
 });
+
+/** Total depth of the far arm, native pixels. */
+export const JUNCTION_FAR_ARM_PX =
+  JUNCTION_ARM_PX.pavementDepth +
+  JUNCTION_ARM_PX.roadDepth +
+  JUNCTION_ARM_PX.kerbDepth +
+  JUNCTION_ARM_PX.capDepth;
 
 /**
  * How close a lane change must bring a vehicle to the target centreline before it

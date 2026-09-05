@@ -694,135 +694,148 @@ function forgeMailbox(): PixelCanvas {
 
 /** A traffic signal on a mast arm reaching out over the carriageway. */
 /**
- * The traffic signal: a mast, an arm over the road, a three-lens head and a countdown.
+ * The traffic signal: a mast, a curved arm, two three-lens heads and a countdown.
  *
- * Rebuilt around `SIGNAL_HEAD_PX` because it is no longer a prop. A signal used to be
- * scattered by the generation profile every couple of hundred metres with nothing
- * behind it, which made it a decoration that told a lie; it is now a property of an
- * authored `Intersection`, and the renderer needs to know exactly where each lens and
- * each digit cell is in order to light them. Two programs agreeing about those offsets
- * by eye is a glow one pixel off its lamp, visible only at the moment the light
- * changes — so the offsets are a shared contract in `game-data` and both sides read it.
+ * The original one, restored. It had been rebuilt as a single eighteen-pixel head on a
+ * 72 x 128 canvas so a countdown would fit legibly, and at 640 x 360 that read as a
+ * floodlight pylon rather than street furniture — the camera shows forty metres, and a
+ * signal eight metres tall is a fifth of the frame. This is the 88 x 100 mast that was
+ * there before, with a nine-pixel countdown panel added under the outer head.
  *
- * **The post stands at the horizontal centre**, not at one end. A junction has a head
- * on each side of its mouth with the arm reaching in over the road, and a centred post
- * is what lets that be one asset drawn twice, mirrored, rather than a left one and a
- * right one that can drift apart.
+ * The geometry is a shared contract in `game-data` (`SIGNAL_HEAD_PX`) rather than
+ * numbers agreed by eye, because the renderer has to composite a lit lens exactly over
+ * an unlit one and drop a digit into a nine-pixel recess. A pixel out is a glow beside
+ * its lamp, and it would only be visible at the moment the light changed.
  *
- * Everything is dark. Three lens overlays and ten digits light it
- * (`forgeSignalLens`, `tools/asset-forge/src/roads/junction.ts`), because a lit copy
- * and an unlit copy of the same head is exactly the duplication invariant 7 forbids.
+ * Everything here is dark. Three lens overlays light it, three blooms spread it after
+ * dark, and ten digits fill the panel — because a lit copy and an unlit copy of the
+ * same head is exactly the duplication invariant 7 forbids.
  */
 function forgeTrafficSignal(): PixelCanvas {
-  const { width, height, postX, lensX, lensY, lensRadius, digitX, digitY, digitWidth, digitHeight, digitGap } =
+  const { width, height, postX, lensX, lensY, lensRadius, digitX, digitY, digitWidth, digitGap } =
     SIGNAL_HEAD_PX;
   const canvas = new PixelCanvas(width, height);
 
-  // Mast and base plinth.
-  canvas.fillRect(postX - 2, 8, 5, height - 8, 'metal_02');
-  canvas.vLine(postX - 2, 8, height - 8, 'metal_04');
-  canvas.vLine(postX + 2, 8, height - 8, 'metal_00');
-  canvas.fillRect(postX - 5, height - 5, 11, 5, 'metal_02');
-  canvas.hLine(postX - 5, height - 5, 11, 'metal_03');
+  // Post and base.
+  canvas.fillRect(postX - 2, 10, 5, height - 12, 'metal_02');
+  canvas.vLine(postX - 2, 10, height - 12, 'metal_04');
+  canvas.vLine(postX + 2, 10, height - 12, 'metal_00');
+  canvas.fillRect(postX - 4, height - 4, 9, 4, 'metal_02');
 
-  /*
-   * The mast arm: a shallow sag out over the carriageway, which is how a real one
-   * hangs. A straight arm reads as a gantry, which is a different piece of furniture.
-   */
-  const reach = postX - 2 - lensX;
+  // The mast arm: a shallow curve out over the road, which is how they are actually
+  // shaped — a straight arm reads as a gantry.
+  const reach = postX - 14;
   for (let step = 0; step <= reach; step++) {
     const through = step / reach;
-    const y = 10 + Math.round(Math.sin(through * Math.PI) * 3);
+    const y = 10 + Math.round(Math.sin(through * Math.PI * 0.5) * 6);
     canvas.plot(postX - 2 - step, y, 'metal_03');
     canvas.plot(postX - 2 - step, y + 1, 'metal_01');
   }
 
-  // The head: a body deep enough for three lenses and the countdown panel below them.
-  const headX = lensX - 9;
-  const headWidth = 18;
-  const headTop = 14;
-  const headBottom = digitY + digitHeight + 4;
-  canvas.fillRect(headX, headTop, headWidth, headBottom - headTop, 'metal_01');
-  canvas.hLine(headX, headTop, headWidth, 'metal_03');
-  canvas.vLine(headX, headTop, headBottom - headTop, 'metal_02');
-  canvas.vLine(headX + headWidth - 1, headTop, headBottom - headTop, 'metal_00');
-  canvas.hLine(headX, headBottom - 1, headWidth, 'metal_00');
-  // The bracket back to the arm.
-  canvas.fillRect(lensX - 1, 11, 3, headTop - 10, 'metal_02');
-
   /*
-   * The three lenses, in their *unlit* ramp ends. A dark red lens is still recognisably
-   * red — the aspect has to be readable in daylight from the shape of the head alone,
-   * before any glow is composited over it.
+   * Two heads hanging from it, lenses in their *unlit* ramp ends. A dark red lens is
+   * still recognisably red, which matters: the aspect has to be readable from the shape
+   * of the head before any glow is composited over it, and at two pixels a lens there
+   * is not much shape to go on.
    */
   const unlit = ['light_tail_00', 'light_amber_00', 'foliage_00'] as const;
-  lensY.forEach((centreY, index) => {
-    canvas.fillCircle(lensX, centreY, lensRadius, unlit[index] as string);
-    canvas.strokeCircle(lensX, centreY, lensRadius + 1, 'ink_02');
-    // A visor hood, which is what stops the sun reading as a green light.
-    canvas.hLine(lensX - lensRadius - 1, centreY - lensRadius - 2, lensRadius * 2 + 3, 'metal_00');
-    canvas.plot(lensX - lensRadius - 2, centreY - lensRadius - 1, 'metal_00');
-    canvas.plot(lensX + lensRadius + 2, centreY - lensRadius - 1, 'metal_00');
-  });
+  for (const centreX of lensX) {
+    const headX = centreX - 4;
+    canvas.fillRect(headX, 18, 9, 24, 'metal_01');
+    canvas.hLine(headX, 18, 9, 'metal_03');
+    canvas.vLine(headX, 18, 24, 'metal_02');
+    lensY.forEach((centreY, index) => {
+      canvas.fillCircle(centreX, centreY, lensRadius, unlit[index] as string);
+      // A visor hood over each lens, which is what stops the sun reading as a green.
+      canvas.hLine(headX + 1, centreY - lensRadius - 1, 7, 'metal_00');
+    });
+  }
 
-  // The countdown panel: a dark recess the digits are composited into.
-  canvas.fillRect(digitX - 2, digitY - 2, digitWidth * 2 + digitGap + 4, digitHeight + 4, 'ink_01');
-  canvas.hLine(digitX - 2, digitY - 2, digitWidth * 2 + digitGap + 4, 'ink_00');
+  /*
+   * The countdown recess, under the outer head only. Both heads show the same aspect,
+   * so a second counter would be the same number twice — and at three pixels a glyph,
+   * clutter rather than redundancy.
+   */
+  const panelX = digitX - 2;
+  const panelWidth = digitWidth * 2 + digitGap + 4;
+  canvas.fillRect(panelX, digitY - 2, panelWidth, SIGNAL_HEAD_PX.digitHeight + 4, 'ink_01');
+  canvas.hLine(panelX, digitY - 2, panelWidth, 'metal_02');
+  canvas.hLine(panelX, digitY + SIGNAL_HEAD_PX.digitHeight + 1, panelWidth, 'metal_00');
 
   canvas.outline('ink', { skipContactRow: true });
   return canvas;
 }
 
+/** Which palette step each aspect's lens burns at, brightest first. */
+const LENS_COLOURS = Object.freeze({
+  lit: ['alert_00', 'alert_01', 'alert_02'] as const,
+  core: ['light_brake_02', 'light_amber_03', 'alert_02'] as const,
+});
+
 /**
- * One lit lens, as an additive overlay on the head's own canvas.
+ * One lit lens, on both heads, as an additive overlay on the head's own canvas.
  *
  * Same canvas and same origin as the fitting, so the two cannot drift: the client draws
- * this straight over the head at the same position, and whichever aspect the signal
- * program says is showing is the one it draws.
+ * this straight over the head and whichever aspect the program says is showing is the
+ * one it draws.
  *
- * Never gated on the lighting state. A traffic signal is lit at noon, and running these
- * through the same `lightsOn` visibility flip the streetlights use would leave every
- * junction in the region dark through the working day.
+ * **Never gated on the lighting state.** A traffic signal is lit at noon, and running
+ * these through the same `lightsOn` visibility flip the streetlights use would leave
+ * every junction in the region dark through the working day. The night *bloom* below is
+ * the part that is gated.
  */
 function forgeSignalLens(index: 0 | 1 | 2): PixelCanvas {
   const { width, height, lensX, lensY, lensRadius } = SIGNAL_HEAD_PX;
   const canvas = new PixelCanvas(width, height);
   const centreY = lensY[index] as number;
-  /*
-   * `alert` is the palette's own signal ramp — red, amber, green, in that order and for
-   * this purpose. The core is a brighter step of the same hue where the palette has
-   * one; green has nothing above `alert_02`, so a green lens is flat, which is also
-   * what a green LED looks like next to an incandescent red.
-   */
-  const lit = ['alert_00', 'alert_01', 'alert_02'] as const;
-  const core = ['light_brake_02', 'light_amber_03', 'alert_02'] as const;
 
-  canvas.fillCircle(lensX, centreY, lensRadius, lit[index] as string);
-  canvas.fillCircle(lensX, centreY, lensRadius - 2, core[index] as string);
+  for (const centreX of lensX) {
+    canvas.fillCircle(centreX, centreY, lensRadius, LENS_COLOURS.lit[index] as string);
+    canvas.plot(centreX, centreY, LENS_COLOURS.core[index] as string);
+  }
+  return canvas;
+}
 
-  /*
-   * A one-pixel spill ring, checkerboarded away.
-   *
-   * The overlay composites additively, so a solid ring around a seven-pixel lens is a
-   * bloom half again its size. Dropping every other pixel is how pixel art halves a
-   * glow's weight without a soft edge, which binary alpha cannot express anyway — the
-   * same trick the Hollywood sign's halo uses, and positional rather than random so it
-   * stays a texture instead of noise.
-   */
-  for (let dy = -lensRadius - 1; dy <= lensRadius + 1; dy++) {
-    for (let dx = -lensRadius - 1; dx <= lensRadius + 1; dx++) {
-      const x = lensX + dx;
-      const y = centreY + dy;
-      if (canvas.isOpaque(x, y)) continue;
-      if (dx * dx + dy * dy > (lensRadius + 1) * (lensRadius + 1)) continue;
-      if ((x + y) % 2 === 0) continue;
-      canvas.plot(x, y, lit[index] as string);
+/**
+ * The spill a lit lens throws once it is dark, as a second additive overlay.
+ *
+ * Separate from the lens rather than baked into it, because the two are on different
+ * switches: the lens burns all day and the bloom only appears when the street lights
+ * do. A lamp with a halo around it at noon looks like a rendering error; one with no
+ * halo at midnight looks switched off.
+ *
+ * Checkerboarded, which is how pixel art halves a glow's weight without a soft edge —
+ * binary alpha cannot express one anyway (invariant 8). Positional rather than random,
+ * so it stays a texture instead of noise, and the same trick the Hollywood sign's halo
+ * and the streetlight's use.
+ */
+function forgeSignalBloom(index: 0 | 1 | 2): PixelCanvas {
+  const { width, height, lensX, lensY, lensRadius } = SIGNAL_HEAD_PX;
+  const canvas = new PixelCanvas(width, height);
+  const centreY = lensY[index] as number;
+  const reach = lensRadius + 3;
+
+  for (const centreX of lensX) {
+    for (let dy = -reach; dy <= reach; dy++) {
+      for (let dx = -reach; dx <= reach; dx++) {
+        const distance = dx * dx + dy * dy;
+        // Outside the lens itself — that is the lens overlay's job — and inside the
+        // spill radius.
+        if (distance <= lensRadius * lensRadius) continue;
+        if (distance > reach * reach) continue;
+        const x = centreX + dx;
+        const y = centreY + dy;
+        // Thinning outward: every other pixel near the lamp, every fourth at the edge.
+        const near = distance <= (lensRadius + 1) * (lensRadius + 1);
+        if (near ? (x + y) % 2 === 0 : (x + y) % 4 !== 0) continue;
+        canvas.plot(x, y, LENS_COLOURS.lit[index] as string);
+      }
     }
   }
   return canvas;
 }
 
-/** A run of chain-link fence on posts. The freeway district's boundary. */
+/** A run of chain-link fence on posts. The freeway district's boundary. *//** A run of chain-link fence on posts. The freeway district's boundary. */
 function forgeChainlink(): PixelCanvas {
   const width = 64;
   const height = 44;
@@ -1042,6 +1055,9 @@ export function forgeHollywoodProps(): Map<string, PixelCanvas> {
     ['hollywood/traffic_signal_lens_red_01.png', forgeSignalLens(0)],
     ['hollywood/traffic_signal_lens_amber_01.png', forgeSignalLens(1)],
     ['hollywood/traffic_signal_lens_green_01.png', forgeSignalLens(2)],
+    ['hollywood/traffic_signal_bloom_red_01.png', forgeSignalBloom(0)],
+    ['hollywood/traffic_signal_bloom_amber_01.png', forgeSignalBloom(1)],
+    ['hollywood/traffic_signal_bloom_green_01.png', forgeSignalBloom(2)],
     ['hollywood/chainlink_01.png', forgeChainlink()],
     ['hollywood/retaining_wall_01.png', forgeRetainingWall()],
 
