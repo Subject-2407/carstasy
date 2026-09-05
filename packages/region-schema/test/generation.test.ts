@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeEach } from 'vitest';
-import type { GenerationProfile } from '@carstasy/game-data';
-import { CHUNK_WIDTH_M } from '@carstasy/game-data';
+import type { GenerationProfile, PropScatter } from '@carstasy/game-data';
+import { CHUNK_WIDTH_M, propFootprintM } from '@carstasy/game-data';
 import type { Building, Prop } from '../src/index.js';
 import { chunkCountOf, clearGenerationCache, generateChunkFill, propLines } from '../src/index.js';
 import { areaWith, validArea } from './fixture.js';
@@ -61,6 +61,96 @@ const DISTRICTED: GenerationProfile = {
     },
   ],
 };
+
+/**
+ * Scatters that deliberately land on top of each other, so overlap resolution has
+ * something to do.
+ *
+ * The lights sit at 10 m, 30 m, 50 m …; the bins at 2 m, 6 m, 10 m …, so every fifth
+ * bin shares a position with a light exactly. The decals share those positions too and
+ * must survive regardless, because a zero footprint means "may overlap".
+ */
+const CROWDED: GenerationProfile = {
+  id: 'test_crowded',
+  districts: [
+    {
+      id: 'crowded',
+      untilM: Number.POSITIVE_INFINITY,
+      building: {
+        styleWeights: { stucco: 1 },
+        heightM: { min: 5, max: 6 },
+        frontageM: { min: 10, max: 12 },
+        gapM: { min: 1, max: 2 },
+      },
+      props: [
+        {
+          kind: 'streetlight',
+          assetIds: ['road_light_street_01'],
+          line: 'far_kerb',
+          spacingM: 20,
+          footprintM: 3,
+          mirror: { line: 'near_kerb', chance: 0.7 },
+        },
+        {
+          kind: 'bin',
+          assetIds: ['env_testville_bin_01'],
+          line: 'near_kerb',
+          spacingM: 4,
+          footprintM: 2,
+        },
+        {
+          kind: 'decal',
+          assetIds: ['env_testville_star_01'],
+          line: 'near_kerb',
+          spacingM: 4,
+        },
+      ],
+    },
+  ],
+};
+
+/** Every scatter of a profile, paired with the footprint its props take up. */
+function scattersOf(profile: GenerationProfile): readonly PropScatter[] {
+  return profile.districts.flatMap((district) => district.props);
+}
+
+/**
+ * Every pair of props on one line that stand inside each other's footprint.
+ *
+ * Recomputed here from the profile rather than asked of the generator, so the test is
+ * checking the outcome and not the implementation's own opinion of it.
+ */
+function overlappingPairs(profile: GenerationProfile, props: readonly Prop[]): string[] {
+  const footprint = new Map<string, number>();
+  for (const scatter of scattersOf(profile)) {
+    for (const assetId of scatter.assetIds) {
+      footprint.set(assetId, Math.max(footprint.get(assetId) ?? 0, propFootprintM(scatter)));
+    }
+  }
+
+  const byLine = new Map<number, Prop[]>();
+  for (const prop of props) {
+    if ((footprint.get(prop.assetId) ?? 0) <= 0) continue;
+    const line = byLine.get(prop.yM) ?? [];
+    line.push(prop);
+    byLine.set(prop.yM, line);
+  }
+
+  const clashes: string[] = [];
+  for (const line of byLine.values()) {
+    line.sort((a, b) => a.xM - b.xM);
+    for (let i = 1; i < line.length; i++) {
+      const left = line[i - 1] as Prop;
+      const right = line[i] as Prop;
+      const room =
+        ((footprint.get(left.assetId) as number) + (footprint.get(right.assetId) as number)) / 2;
+      if (right.xM - left.xM < room - 1e-9) {
+        clashes.push(`${left.id}@${left.xM} / ${right.id}@${right.xM}`);
+      }
+    }
+  }
+  return clashes;
+}
 
 /** Every chunk of an area, flattened. The tests' stand-in for the old whole-area call. */
 function sweep(
@@ -283,6 +373,81 @@ describe('generateChunkFill', () => {
       laneAssetIds: null,
       pavingAssetId: null,
     });
+  });
+
+  it('stands a mirrored scatter on both lines at the same position', () => {
+    const area = seededArea(4);
+    const lines = propLines(area);
+    const { props } = sweep(area, CROWDED);
+    const lights = props.filter((prop) => prop.kind === 'streetlight');
+    const far = lights.filter((prop) => prop.yM === lines?.far_kerb);
+    const near = lights.filter((prop) => prop.yM === lines?.near_kerb);
+
+    expect(far.length).toBeGreaterThan(0);
+    expect(near.length).toBeGreaterThan(0);
+    // Every twin stands opposite a slot, never between two.
+    for (const light of near) {
+      expect(light.xM % 20, `${light.id} is off the lattice`).toBeCloseTo(10, 6);
+    }
+  });
+
+  it('fills both sides of a mirrored slot far more often than one, and never neither', () => {
+    const area = seededArea(4);
+    const lines = propLines(area);
+    const { props } = sweep(area, CROWDED);
+    const lights = props.filter((prop) => prop.kind === 'streetlight');
+
+    const sides = new Map<number, number>();
+    for (const light of lights) sides.set(light.xM, (sides.get(light.xM) ?? 0) + 1);
+    // Slot k sits at (k + 0.5) * 20 m, so a 512 m area has 26 of them, and every one
+    // is filled on at least one side: the scatter declares no `chance` of its own, so
+    // the mirror roll only ever decides whether the *second* side stands.
+    expect(sides.size).toBe(Math.ceil(area.area.widthM / 20));
+    for (const [xM, count] of sides) expect(count, `${xM} m`).toBeGreaterThan(0);
+
+    const both = [...sides.values()].filter((count) => count === 2).length;
+    expect(both).toBeGreaterThan(sides.size / 2);
+    // …and not *all* of them: a chance of 0.7 that goes unread reads as 1.
+    expect(both).toBeLessThan(sides.size);
+  });
+
+  it('never leaves two standing props inside each other\u2019s footprint', () => {
+    /*
+     * Swept across the whole area rather than checked chunk by chunk, which is the
+     * point: resolution runs over a guard band wider than the widest footprint, so a
+     * prop at a seam is judged against the same neighbours whichever chunk asked for
+     * it. A guard band too narrow shows up here and nowhere else.
+     */
+    for (const seed of [4, 17, 91]) {
+      const { props } = sweep(seededArea(seed), CROWDED);
+      expect(overlappingPairs(CROWDED, props), `seed ${seed}`).toEqual([]);
+    }
+  });
+
+  it('gives way in scatter order: the light stands and the bin beside it goes', () => {
+    const area = seededArea(4);
+    const lines = propLines(area);
+    const { props } = sweep(area, CROWDED);
+    const lit = new Set(
+      props
+        .filter((prop) => prop.kind === 'streetlight' && prop.yM === lines?.near_kerb)
+        .map((prop) => prop.xM),
+    );
+    expect(lit.size).toBeGreaterThan(0);
+    // A bin's lattice puts one at 10 m, 30 m, 50 m … exactly where a mirrored light
+    // stands. The light is the earlier scatter, so it is the bin that gives way.
+    for (const prop of props.filter((entry) => entry.kind === 'bin')) {
+      expect(lit.has(prop.xM), `${prop.id} stands inside a streetlight`).toBe(false);
+    }
+    expect([...lit].some((xM) => xM % 4 === 2)).toBe(true);
+  });
+
+  it('lets zero-footprint props overlap anything, because that is what they are for', () => {
+    const area = seededArea(4);
+    const { props } = sweep(area, CROWDED);
+    const decals = props.filter((prop) => prop.kind === 'decal');
+    // One per slot, all 128 of them, none culled by the lights they lie under.
+    expect(decals.length).toBe(Math.ceil(area.area.widthM / 4));
   });
 
   it('generates nothing past the area extent', () => {
