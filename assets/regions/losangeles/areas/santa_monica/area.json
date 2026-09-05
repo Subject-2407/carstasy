@@ -7,6 +7,7 @@
       ],
       "endM": 128,
       "index": 0,
+      "intersectionIds": [],
       "pedestrianPathIds": [
         "path_santa_monica_far",
         "path_santa_monica_near"
@@ -28,6 +29,7 @@
       ],
       "endM": 256,
       "index": 1,
+      "intersectionIds": [],
       "pedestrianPathIds": [
         "path_santa_monica_far",
         "path_santa_monica_near",
@@ -49,6 +51,7 @@
       ],
       "endM": 384,
       "index": 2,
+      "intersectionIds": [],
       "pedestrianPathIds": [
         "path_santa_monica_far",
         "path_santa_monica_near",
@@ -66,6 +69,7 @@
       "buildingIds": [],
       "endM": 512,
       "index": 3,
+      "intersectionIds": [],
       "pedestrianPathIds": [
         "path_santa_monica_far",
         "path_santa_monica_near"
@@ -142,6 +146,7 @@
         "xM": 90
       }
     ],
+    "intersections": [],
     "nodes": [],
     "parallaxLayers": [
       {

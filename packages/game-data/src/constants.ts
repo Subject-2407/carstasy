@@ -84,6 +84,112 @@ export const DEFAULT_LANE_WIDTH_M = LANE_SPACING_M;
 export const DEFAULT_PEDESTRIAN_PATH_WIDTH_M = 1.5;
 
 /**
+ * Default width of a cross street's mouth where it meets the boulevard, in metres.
+ *
+ * Seen end-on, so this is how much of the main street the junction eats. Sized from
+ * what has to fit *across* it rather than from a real junction: two lanes of traffic
+ * facing the camera at roughly 1.8 m a car, plus a kerb either side. Cars driving down
+ * a cross street are P10-T7's problem, but the room for them is a geometry decision and
+ * making it later would mean re-cutting every junction in the region.
+ *
+ * Deliberately tight. The camera shows 40 m, so a junction is already a fifth of the
+ * frame; a realistically-proportioned cross street would be half of it.
+ */
+export const DEFAULT_INTERSECTION_MOUTH_M = 7;
+
+/**
+ * How far the pavement's corner curls into a cross street either side of the mouth.
+ *
+ * Part of the junction's *clearance* — the span no facade may be built across and no
+ * street furniture scattered into — rather than only its artwork, because a bin
+ * standing on a kerb return is standing in the road.
+ */
+export const INTERSECTION_KERB_RETURN_M = 1.5;
+
+/** How far back from the mouth a car's stop line is painted, in metres. */
+export const STOP_LINE_SETBACK_M = 1;
+
+/**
+ * All-red clearance between one direction losing its green and the other gaining it,
+ * in seconds.
+ *
+ * A real junction holds every aspect red for a moment so the box empties. Kept because
+ * it is what makes the derived cross-street program *safe* rather than merely opposite:
+ * without it the cross street goes green on the same tick the boulevard goes red, and
+ * the first thing P10-T7's traffic does is drive into the side of itself.
+ */
+export const SIGNAL_ALL_RED_SECONDS = 1;
+
+/** How long the cross street shows amber before the boulevard's green returns. */
+export const SIGNAL_CROSS_AMBER_SECONDS = 3;
+
+/**
+ * Where everything sits on a traffic signal's canvas, native pixels.
+ *
+ * The same kind of contract as `VEHICLE_SPRITE_CONTRACT` and for the same reason: two
+ * programs have to agree about it and neither owns it. `tools/asset-forge` draws the
+ * head from these numbers; the client positions the lit lenses and the countdown digits
+ * from them. A hand-measured offset in either place is a glow one pixel off its lamp,
+ * and it would only be visible at the moment the light changed.
+ *
+ * The post stands at the horizontal centre so the head can be mirrored: a junction has
+ * a signal on each side of its mouth, both with the arm reaching over the road, which
+ * is one asset drawn twice rather than a left one and a right one.
+ */
+export const SIGNAL_HEAD_PX = Object.freeze({
+  width: 72,
+  height: 128,
+  /** Column the mast stands on, and the sprite's horizontal origin. */
+  postX: 36,
+  /** Centre column of the three lenses. */
+  lensX: 15,
+  /** Centre rows of the lenses, in `SIGNAL_ASPECTS` order: red, amber, green. */
+  lensY: Object.freeze([22, 34, 46]),
+  lensRadius: 3,
+  /** Top-left of the first countdown digit. */
+  digitX: 8,
+  digitY: 55,
+  /** One digit's cell. Two of them, `digitGap` apart, make the display. */
+  digitWidth: 6,
+  digitHeight: 10,
+  digitGap: 2,
+});
+
+/**
+ * The junction mouth panels' canvases, native pixels.
+ *
+ * `width` is `DEFAULT_INTERSECTION_MOUTH_M` at `PIXELS_PER_METER` and is asserted to be
+ * so by the constants test — a mouth painted a different width from the mouth the data
+ * declares leaves the pavement it replaced showing at one edge.
+ *
+ * The heights are what each arm has room for. The far one gets the pavement it replaces
+ * plus room above the facade line for the cross street to recede into; the near one gets
+ * the near pavement and nothing else, because the near pavement's far edge is the bottom
+ * of the world (`groundScreenYFor`) and there is no screen below it.
+ */
+export const JUNCTION_MOUTH_PX = Object.freeze({
+  width: DEFAULT_INTERSECTION_MOUTH_M * PIXELS_PER_METER,
+  farHeight: 80,
+  nearHeight: 28,
+  /**
+   * How much of each panel is the pavement it replaces, measured up from its anchored
+   * edge: the kerb face plus the pavement's own depth. Everything past it is the cross
+   * street itself.
+   */
+  pavementDepth: 28,
+  /**
+   * How tall the frontages flanking the cross street stand at the mouth.
+   *
+   * Exactly the shortest building any district generates (3 m — see
+   * `generation-profiles.ts`), and that is the constraint rather than a look: the panel
+   * fills a *gap* in the frontage, so whatever it draws stands on its own against the
+   * sky. A wall taller than its neighbours turns a junction into a slab sticking out of
+   * a row of bungalows.
+   */
+  farWallHeight: 48,
+});
+
+/**
  * How close a lane change must bring a vehicle to the target centreline before it
  * counts as arrived, in metres. A tenth of the spacing.
  */

@@ -30,21 +30,41 @@ import {
   BUILDING_GLOW_ROLLS,
   BUILDING_PIECES,
   DEFAULT_PEDESTRIAN_PATH_WIDTH_M,
+  JUNCTION_MOUTH_PX,
   LANE_SPACING_M,
+  LANE_SPACING_PX,
+  SIGNAL_HEAD_PX,
   buildingGlowAssetId,
   buildingStyleFromAssetId as canonicalBuildingStyle,
   metresToPixels,
 } from '@carstasy/game-data';
-import { laneBand, laneCentreY, pathBand, propInBounds } from '@carstasy/region-schema';
+import {
+  JUNCTION_TEXTURES,
+  SIGNAL_DIGIT_ASSET_IDS,
+  hasArm,
+  intersectionMouth,
+  intersectionsInSpan,
+  laneBand,
+  laneCentreY,
+  pathBand,
+  propInBounds,
+  signalAt,
+  signalCountdown,
+  signalLensAssetId,
+  stopLineM,
+} from '@carstasy/region-schema';
 import type {
   AreaDefinition,
   Building,
   ChunkFill,
   ChunkSurfaces,
+  Intersection,
   PedestrianPath,
   Prop,
   Road,
+  TrafficSignal,
 } from '@carstasy/region-schema';
+import type { SignalAspect } from '@carstasy/shared-types';
 import { DEPTH_BIAS, depthFor, localY } from './world-geometry.js';
 import { hashStringToSeed } from '@carstasy/utilities';
 import {
@@ -128,6 +148,69 @@ export interface ChunkContent {
    */
   swaying: SwayingImage[];
   glowing: GlowingImage[];
+  /** Signal heads in this chunk, each told what to show every frame. */
+  signals: SignalView[];
+}
+
+/**
+ * One signal head on screen, and what it is currently displaying.
+ *
+ * The head, its three lens overlays and its two countdown digits are all pooled images
+ * created once when the chunk loads. Changing aspect is a visibility flip and changing
+ * the count is a texture swap — nothing is created or destroyed while a signal runs,
+ * which matters when a hundred and eighty of them are cycling in an area.
+ *
+ * `shownAspect` and `shownCount` are what is on screen right now, so a frame in which
+ * nothing changed — most of them, since the count moves once a second — costs a
+ * comparison and no Phaser calls at all. Same guard the prop sway and glow use.
+ */
+interface SignalView {
+  signal: TrafficSignal;
+  /** Lens overlays keyed by aspect, so a change is two `setVisible` calls. */
+  lenses: Partial<Record<SignalAspect, Phaser.GameObjects.Image>>;
+  /** Tens then units. The tens digit hides below ten and the units re-centres. */
+  digits: readonly Phaser.GameObjects.Image[];
+  /** Where a single centred digit sits, and where the units digit sits in a pair. */
+  unitsCentredX: number;
+  unitsPairedX: number;
+  shownAspect: SignalAspect | null;
+  shownCount: number;
+}
+
+/** A span along the street, native pixels. */
+interface PixelSpan {
+  fromPx: number;
+  toPx: number;
+}
+
+/** A junction's mouth, in the pixel space the tile sprites are laid out in. */
+function mouthPixels(junction: Intersection): PixelSpan {
+  const mouth = intersectionMouth(junction);
+  return { fromPx: metresToPixels(mouth.startM), toPx: metresToPixels(mouth.endM) };
+}
+
+/**
+ * A run of street with the junction mouths cut out of it.
+ *
+ * Pavements, kerbs and lane markings are drawn as one wide tile sprite per band per
+ * chunk, which is what keeps a 128 m chunk to a handful of display objects — but a
+ * junction is a hole in some of those bands, and a tile sprite cannot have a hole. So
+ * the band becomes a few tile sprites instead, one per surviving run. A chunk with no
+ * junction in it still gets exactly one, which is the common case and costs nothing.
+ */
+function* segmentsAround(
+  fromPx: number,
+  toPx: number,
+  gaps: readonly PixelSpan[],
+): Generator<PixelSpan> {
+  let cursor = fromPx;
+  for (const gap of [...gaps].sort((a, b) => a.fromPx - b.fromPx)) {
+    if (gap.toPx <= cursor) continue;
+    if (gap.fromPx > cursor) yield { fromPx: cursor, toPx: Math.min(gap.fromPx, toPx) };
+    cursor = Math.max(cursor, gap.toPx);
+    if (cursor >= toPx) return;
+  }
+  if (cursor < toPx) yield { fromPx: cursor, toPx };
 }
 
 export interface StreetViewPools {
@@ -277,20 +360,39 @@ export class StreetView {
       glowTiles: [],
       swaying: [],
       glowing: [],
+      signals: [],
     };
     const startPx = metresToPixels(bounds.startM);
     const widthPx = metresToPixels(bounds.endM - bounds.startM);
     const fill = this.fill(index);
 
+    /*
+     * Resolved once and threaded through everything below, because a junction is not
+     * one thing drawn on top of the street — it is a hole in it. The pavements, the
+     * kerbs and the lane markings all have to know where the mouths are before they
+     * draw, or the street closes over the junction and the mouth panel sits on a
+     * pavement that is still there underneath it.
+     */
+    const junctions = intersectionsInSpan(
+      this.definition.intersections,
+      bounds.startM,
+      bounds.endM,
+    );
+
     for (const road of this.definition.roads) {
       if (road.endM < bounds.startM || road.startM > bounds.endM) continue;
-      this.drawRoad(content, road, bounds, startPx, widthPx, fill.surfaces);
+      this.drawRoad(content, road, bounds, startPx, widthPx, fill.surfaces, junctions);
       this.drawBarriers(content, road, bounds);
     }
 
     for (const path of this.definition.pedestrianPaths) {
       if (path.endM < bounds.startM || path.startM > bounds.endM) continue;
-      this.drawPath(content, path, bounds, fill.surfaces);
+      this.drawPath(content, path, bounds, fill.surfaces, junctions);
+    }
+
+    for (const junction of junctions) {
+      const road = this.definition.roads.find((candidate) => candidate.id === junction.roadId);
+      if (road !== undefined) this.drawJunction(content, junction, road);
     }
 
     for (const building of this.definition.buildings) {
@@ -317,6 +419,7 @@ export class StreetView {
     startPx: number,
     widthPx: number,
     surfaces: ChunkSurfaces,
+    junctions: readonly Intersection[],
   ): void {
     const lanes = [...road.lanes].sort((a, b) => a.index - b.index);
     /*
@@ -327,6 +430,16 @@ export class StreetView {
      * this loop uses them.
      */
     const laneKeys = surfaces.laneAssetIds ?? STREET_TEXTURES.lane;
+
+    /*
+     * The carriageway itself is *not* broken at a junction — a junction is tarmac, and
+     * cutting the lane surface out of it would leave a hole in the road. Only the
+     * things that genuinely stop there do: the markings here, and the kerbs and
+     * pavements below, each on the side its arm actually opens onto.
+     */
+    const mouthSpans = junctions.map(mouthPixels);
+    const farGaps = junctions.filter((j) => hasArm(j, 'far')).map(mouthPixels);
+    const nearGaps = junctions.filter((j) => hasArm(j, 'near')).map(mouthPixels);
 
     lanes.forEach((lane, order) => {
       const band = laneBand(road, lane);
@@ -347,47 +460,59 @@ export class StreetView {
        * A marking on the boundary *above* each lane after the first. Which marking is
        * a property of the data, not of the art: where the direction of travel changes,
        * that is the centre line and it is drawn as one.
+       *
+       * Broken across every junction box, regardless of which arms it has. Lane lines
+       * stop at a junction on a real road — the box is space you cross rather than a
+       * lane you are in — and it is a surprisingly strong cue: a dashed line running
+       * unbroken through a mouth makes the mouth read as a texture painted on the road
+       * rather than as somewhere you could turn.
        */
       if (order === 0) return;
       const previous = lanes[order - 1];
       const centreLine = previous !== undefined && previous.direction !== lane.direction;
-      this.tile(
-        content,
-        centreLine ? STREET_TEXTURES.double : STREET_TEXTURES.dash,
-        startPx,
-        top,
-        widthPx,
-        metresToPixels(LANE_SPACING_M),
-        depthFor(band.topY, DEPTH_BIAS.marking),
-      );
+      for (const run of segmentsAround(startPx, startPx + widthPx, mouthSpans)) {
+        this.tile(
+          content,
+          centreLine ? STREET_TEXTURES.double : STREET_TEXTURES.dash,
+          run.fromPx,
+          top,
+          run.toPx - run.fromPx,
+          metresToPixels(LANE_SPACING_M),
+          depthFor(band.topY, DEPTH_BIAS.marking),
+        );
+      }
     });
 
-    // Kerbs at both edges of the carriageway.
+    // Kerbs at both edges of the carriageway, each broken where its own side opens.
     const first = lanes[0];
     const last = lanes[lanes.length - 1];
     if (first !== undefined) {
       const far = laneBand(road, first).topY;
-      this.tile(
-        content,
-        STREET_TEXTURES.kerbFar,
-        startPx,
-        localY({ lateralM: far }) - KERB_PX,
-        widthPx,
-        KERB_PX,
-        depthFor(far, DEPTH_BIAS.kerb),
-      );
+      for (const run of segmentsAround(startPx, startPx + widthPx, farGaps)) {
+        this.tile(
+          content,
+          STREET_TEXTURES.kerbFar,
+          run.fromPx,
+          localY({ lateralM: far }) - KERB_PX,
+          run.toPx - run.fromPx,
+          KERB_PX,
+          depthFor(far, DEPTH_BIAS.kerb),
+        );
+      }
     }
     if (last !== undefined) {
       const near = laneBand(road, last).bottomY;
-      this.tile(
-        content,
-        STREET_TEXTURES.kerbNear,
-        startPx,
-        localY({ lateralM: near }),
-        widthPx,
-        KERB_PX,
-        depthFor(near, DEPTH_BIAS.kerb),
-      );
+      for (const run of segmentsAround(startPx, startPx + widthPx, nearGaps)) {
+        this.tile(
+          content,
+          STREET_TEXTURES.kerbNear,
+          run.fromPx,
+          localY({ lateralM: near }),
+          run.toPx - run.fromPx,
+          KERB_PX,
+          depthFor(near, DEPTH_BIAS.kerb),
+        );
+      }
     }
 
     // Crossings, painted over the lanes they span.
@@ -460,6 +585,7 @@ export class StreetView {
     path: PedestrianPath,
     bounds: { startM: number; endM: number },
     surfaces: ChunkSurfaces,
+    junctions: readonly Intersection[],
   ): void {
     // A crossing is painted on the road, not paved; `drawRoad` handles it.
     if (path.kind === 'crossing') return;
@@ -469,17 +595,218 @@ export class StreetView {
     const band = pathBand(path, DEFAULT_PEDESTRIAN_PATH_WIDTH_M);
     const from = Math.max(path.startM, bounds.startM);
     const to = Math.min(path.endM, bounds.endM);
+
+    /*
+     * Which side this pavement is on decides which junctions interrupt it — a cross
+     * street running off to the far side does not break the near pavement. Told apart
+     * by depth rather than by array order, the same rule `propLines` uses: y is
+     * down-positive toward the camera, so the far pavement is the one above the road.
+     */
+    const road = this.definition.roads[0];
+    const carriagewayY =
+      road === undefined
+        ? 0
+        : (laneBand(road, road.lanes[0] as (typeof road.lanes)[number]).topY +
+            laneBand(road, road.lanes[road.lanes.length - 1] as (typeof road.lanes)[number])
+              .bottomY) /
+          2;
+    const arm = band.topY < carriagewayY ? 'far' : 'near';
+    const gaps = junctions.filter((junction) => hasArm(junction, arm)).map(mouthPixels);
+
     // The paving is as deep as the path the region declares, not a fixed strip — a
     // property of the region rather than of this renderer.
-    this.tile(
-      content,
-      surfaces.pavingAssetId ?? STREET_TEXTURES.paving,
-      metresToPixels(from),
-      localY({ lateralM: band.topY }),
-      metresToPixels(to - from),
-      metresToPixels(band.bottomY - band.topY),
-      depthFor(band.topY, DEPTH_BIAS.kerb),
-    );
+    for (const run of segmentsAround(metresToPixels(from), metresToPixels(to), gaps)) {
+      this.tile(
+        content,
+        surfaces.pavingAssetId ?? STREET_TEXTURES.paving,
+        run.fromPx,
+        localY({ lateralM: band.topY }),
+        run.toPx - run.fromPx,
+        metresToPixels(band.bottomY - band.topY),
+        depthFor(band.topY, DEPTH_BIAS.kerb),
+      );
+    }
+  }
+
+  /**
+   * The junction itself: its mouths, its stop lines and its signal heads.
+   *
+   * Drawn after the street around it has been drawn *with the holes already in it*, so
+   * this only ever adds — nothing here has to paint over a pavement that should not
+   * have been there.
+   */
+  private drawJunction(content: ChunkContent, junction: Intersection, road: Road): void {
+    const lanes = [...road.lanes].sort((a, b) => a.index - b.index);
+    const first = lanes[0];
+    const last = lanes[lanes.length - 1];
+    if (first === undefined || last === undefined) return;
+
+    const centrePx = metresToPixels(junction.xM);
+    const farEdgeY = laneBand(road, first).topY;
+    const nearEdgeY = laneBand(road, last).bottomY;
+    const { width, farHeight, nearHeight } = JUNCTION_MOUTH_PX;
+
+    /*
+     * The far arm hangs off the top of the carriageway and the near arm off the bottom,
+     * both drawn a tier above the kerb so they cover the kerb face the mouth replaced.
+     * They are tile sprites at their exact size rather than images purely so the far
+     * arm's lit windows can ride in `glowTiles` and take the same visibility flip every
+     * other emissive does.
+     */
+    if (hasArm(junction, 'far')) {
+      const top = localY({ lateralM: farEdgeY }) - farHeight;
+      this.tile(
+        content,
+        JUNCTION_TEXTURES.mouthFar,
+        centrePx - width / 2,
+        top,
+        width,
+        farHeight,
+        depthFor(farEdgeY, DEPTH_BIAS.kerb + 1),
+      );
+      const glow = this.tile(
+        content,
+        JUNCTION_TEXTURES.mouthFarGlow,
+        centrePx - width / 2,
+        top,
+        width,
+        farHeight,
+        depthFor(farEdgeY, DEPTH_BIAS.kerb + 2),
+      );
+      if (glow !== null) {
+        glow.setBlendMode(Phaser.BlendModes.ADD).clearTint().setVisible(this.lighting.lightsOn);
+        content.glowTiles.push(glow);
+      }
+    }
+
+    if (hasArm(junction, 'near')) {
+      this.tile(
+        content,
+        JUNCTION_TEXTURES.mouthNear,
+        centrePx - width / 2,
+        localY({ lateralM: nearEdgeY }),
+        width,
+        nearHeight,
+        depthFor(nearEdgeY + 0.5, DEPTH_BIAS.kerb + 1),
+      );
+    }
+
+    /*
+     * A stop line per approach, across only the lanes running that way. Painting it
+     * across the whole carriageway would put a stop line in front of the oncoming
+     * traffic, which is the one place a driver must not stop.
+     */
+    for (const facing of [1, -1] as const) {
+      const atPx = metresToPixels(stopLineM(junction, facing));
+      for (const lane of lanes) {
+        if (lane.direction !== facing) continue;
+        const band = laneBand(road, lane);
+        this.tile(
+          content,
+          JUNCTION_TEXTURES.stopLine,
+          facing >= 0 ? atPx : atPx - 4,
+          localY({ lateralM: band.topY }),
+          4,
+          LANE_SPACING_PX,
+          depthFor(band.topY, DEPTH_BIAS.marking + 2),
+        );
+      }
+    }
+
+    if (junction.signal !== undefined) this.drawSignals(content, junction, junction.signal, farEdgeY);
+  }
+
+  /**
+   * Two heads per signalled junction, one for each direction of travel.
+   *
+   * **Both on the far kerb**, and that is a rendering decision rather than a traffic
+   * one: a head is a hundred and twenty-eight pixels tall, and the near kerb is in
+   * front of the car, so a signal there would stand between the camera and the player
+   * every couple of hundred metres. Real junctions do signal both kerbs; a side view
+   * cannot afford the near one.
+   *
+   * Each stands *beyond* the mouth from the direction it serves, with its arm reaching
+   * back over the road — which is where a driver stopped at the line can actually see
+   * it, and is why the head is mirrored rather than duplicated as a second asset.
+   */
+  private drawSignals(
+    content: ChunkContent,
+    junction: Intersection,
+    signal: TrafficSignal,
+    farEdgeY: number,
+  ): void {
+    const mouth = intersectionMouth(junction);
+    const kerbY = localY({ lateralM: farEdgeY }) - KERB_PX;
+    const depth = depthFor(farEdgeY, DEPTH_BIAS.prop);
+
+    for (const facing of [1, -1] as const) {
+      // Past the junction as seen by traffic travelling `facing`.
+      const xM = facing >= 0 ? mouth.endM + 1 : mouth.startM - 1;
+      const x = metresToPixels(xM);
+      const head = this.image(content, signal.assetId, x, kerbY, depth);
+      if (head === null) continue;
+      // The arm reaches back toward the traffic it serves, so the head for +x traffic
+      // is the mirror of the head for -x traffic.
+      head.setFlipX(facing >= 0);
+
+      const lenses: Partial<Record<SignalAspect, Phaser.GameObjects.Image>> = {};
+      for (const aspect of ['red', 'amber', 'green'] as const) {
+        const lens = this.image(content, signalLensAssetId(signal.assetId, aspect), x, kerbY, depth + 1);
+        if (lens === null) continue;
+        /*
+         * Additive and untinted, like every other emissive — but never gated on
+         * `lightsOn`. A traffic signal is lit at noon, and running these through the
+         * same visibility flip the streetlights use would leave every junction in the
+         * region dark through the working day.
+         */
+        lens.setBlendMode(Phaser.BlendModes.ADD).clearTint().setFlipX(facing >= 0).setVisible(false);
+        lenses[aspect] = lens;
+      }
+
+      /*
+       * The countdown. Positions come from the shared head contract rather than from
+       * measuring the sprite, and are mirrored with the head — the panel is off-centre
+       * on the canvas, so a flipped head puts its digits on the other side.
+       *
+       * Mirroring moves the *cells*, and the tens digit still has to end up in the
+       * left-hand one. Reflecting each cell independently and then filling them in
+       * order is how the flipped head came out reading 32 while the head opposite it
+       * read 23, which is a wonderful bug to look at and a terrible one to ship.
+       */
+      const cellX = (offset: number): number => {
+        const fromLeft = offset - SIGNAL_HEAD_PX.width / 2;
+        return x + (facing >= 0 ? -fromLeft - SIGNAL_HEAD_PX.digitWidth : fromLeft);
+      };
+      const step = SIGNAL_HEAD_PX.digitWidth + SIGNAL_HEAD_PX.digitGap;
+      const cells = [cellX(SIGNAL_HEAD_PX.digitX), cellX(SIGNAL_HEAD_PX.digitX + step)];
+      if (facing >= 0) cells.reverse();
+
+      const digitY = kerbY - SIGNAL_HEAD_PX.height + SIGNAL_HEAD_PX.digitY;
+      const digits: Phaser.GameObjects.Image[] = [];
+      for (const at of cells) {
+        const digit = this.image(content, SIGNAL_DIGIT_ASSET_IDS[0] as string, at, digitY, depth + 2, {
+          x: 0,
+          y: 0,
+        });
+        if (digit === null) continue;
+        digit.setBlendMode(Phaser.BlendModes.ADD).clearTint().setVisible(false);
+        digits.push(digit);
+      }
+      if (digits.length < 2) continue;
+
+      const pairedX = cells[1] as number;
+      const centredX = cellX(SIGNAL_HEAD_PX.digitX + step / 2);
+
+      content.signals.push({
+        signal,
+        lenses,
+        digits,
+        unitsPairedX: Math.round(pairedX),
+        unitsCentredX: Math.round(centredX),
+        shownAspect: null,
+        shownCount: -1,
+      });
+    }
   }
 
   /**
@@ -679,7 +1006,7 @@ export class StreetView {
    * unchanged frame free, which matters: most frames change nothing, because the whole
    * point is that these step a few times a second rather than every frame.
    */
-  animate(chunks: Iterable<ChunkContent>, elapsedSeconds: number): void {
+  animate(chunks: Iterable<ChunkContent>, elapsedSeconds: number, signalSeconds: number): void {
     for (const content of chunks) {
       for (const swaying of content.swaying) {
         const frame = Math.min(swayFrameIndex(elapsedSeconds, swaying.phase), swaying.frames.length - 1);
@@ -687,6 +1014,9 @@ export class StreetView {
         swaying.shown = frame;
         swaying.image.setTexture(swaying.frames[frame] as string);
       }
+
+      for (const view of content.signals) this.showSignal(view, signalSeconds);
+
       if (!this.lighting.lightsOn) continue;
       for (const glowing of content.glowing) {
         const alpha = glowAlpha(elapsedSeconds, glowing.phase);
@@ -695,6 +1025,46 @@ export class StreetView {
         glowing.image.setAlpha(alpha);
       }
     }
+  }
+
+  /**
+   * Put one signal head into the state its program says it is in.
+   *
+   * Two guarded writes and nothing else. The aspect changes a handful of times a
+   * minute and the count once a second, so on almost every frame this is two integer
+   * comparisons — which is the reason the shown values are tracked at all, with a
+   * hundred and eighty junctions in the area and up to four heads on screen.
+   */
+  private showSignal(view: SignalView, seconds: number): void {
+    const reading = signalAt(view.signal, seconds);
+
+    if (reading.aspect !== view.shownAspect) {
+      for (const [aspect, lens] of Object.entries(view.lenses)) {
+        lens?.setVisible(aspect === reading.aspect);
+      }
+      view.shownAspect = reading.aspect;
+    }
+
+    const count = signalCountdown(reading);
+    if (count === view.shownCount) return;
+    view.shownCount = count;
+
+    const tens = view.digits[0];
+    const units = view.digits[1];
+    if (tens === undefined || units === undefined) return;
+    /*
+     * No leading zero, which means a single digit has to move rather than just leaving
+     * the tens hidden: a lone `7` hard against the right edge of the panel reads as a
+     * broken display. Real countdown heads centre it too.
+     */
+    if (count >= 10) {
+      tens.setTexture(SIGNAL_DIGIT_ASSET_IDS[Math.floor(count / 10)] as string).setVisible(true);
+      units.setPosition(view.unitsPairedX, units.y);
+    } else {
+      tens.setVisible(false);
+      units.setPosition(view.unitsCentredX, units.y);
+    }
+    units.setTexture(SIGNAL_DIGIT_ASSET_IDS[count % 10] as string).setVisible(true);
   }
 
   /**
@@ -746,6 +1116,7 @@ export class StreetView {
     content.glowTiles.length = 0;
     content.swaying.length = 0;
     content.glowing.length = 0;
+    content.signals.length = 0;
   }
 
   /**
@@ -768,5 +1139,21 @@ export class StreetView {
     const lit = visible && this.lighting.lightsOn;
     for (const tile of content.glowTiles) tile.setVisible(lit);
     for (const glowing of content.glowing) glowing.image.setVisible(lit);
+
+    /*
+     * A signal's lenses and digits are the exception to `lit`: they burn at noon. What
+     * they are not exempt from is the general pass above, which has just turned all
+     * three lenses and both digits on — so the head's actual state is re-applied here,
+     * for the same reason the emissives are. Written as the state rather than as a
+     * "redraw next frame" flag, because this runs every frame and a flag would defeat
+     * the guard that makes `showSignal` free.
+     */
+    for (const view of content.signals) {
+      for (const [aspect, lens] of Object.entries(view.lenses)) {
+        lens?.setVisible(visible && aspect === view.shownAspect);
+      }
+      view.digits[0]?.setVisible(visible && view.shownCount >= 10);
+      view.digits[1]?.setVisible(visible && view.shownCount >= 0);
+    }
   }
 }

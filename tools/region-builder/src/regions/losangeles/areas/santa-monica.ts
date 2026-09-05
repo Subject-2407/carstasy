@@ -79,6 +79,7 @@ export function santaMonicaArea(): AreaDefinition {
     ],
 
     nodes: [],
+    intersections: [],
 
     pedestrianPaths: [
       {

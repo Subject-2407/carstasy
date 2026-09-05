@@ -30,6 +30,10 @@ export type LaneId = string;
 export type PedestrianPathId = string;
 /** An intersection or junction node that lanes enter and leave through. */
 export type NodeId = string;
+/** A junction where a cross street meets the road (SRS §7.3.8, §9.3). */
+export type IntersectionId = string;
+/** A traffic signal controlling one intersection. */
+export type SignalId = string;
 export type BuildingId = string;
 /** An interior sub-map, loaded separately from the region that links to it. */
 export type InteriorId = string;

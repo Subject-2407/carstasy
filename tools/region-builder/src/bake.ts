@@ -41,6 +41,7 @@ import {
   chunkRange,
   formatRegionIssues,
   generateChunkFill,
+  intersectionAssetIds,
   validateAreaDefinition,
   validateAreaInteriors,
   validateInterior,
@@ -110,6 +111,15 @@ function collectAreaAssetIds(
   for (const building of definition.buildings) ids.add(building.assetId);
   for (const prop of definition.props) ids.add(prop.assetId);
   for (const interior of interiors) ids.add(interior.assetId);
+
+  /*
+   * A junction's artwork comes from the junctions themselves rather than from the
+   * profile, because a junction is authored (invariant 15) and the profile never sees
+   * one. This used to be covered by accident: the traffic signal was a `PropScatter`, so
+   * the profile listed it — which was also the bug, because it meant a signal could be
+   * scattered anywhere with no junction under it.
+   */
+  for (const id of intersectionAssetIds(definition.intersections)) ids.add(id);
 
   const profile = getGenerationProfile(definition.area.generation.profile);
   for (const id of profileAssetIds(profile)) ids.add(id);
@@ -222,6 +232,7 @@ function bakeChunks(area: AreaDefinition): readonly BakedChunk[] {
       zoneIds: contents.zones.map((zone) => zone.id),
       spawnPointIds: contents.spawnPoints.map((spawn) => spawn.id),
       propIds: contents.props.map((prop) => prop.id),
+      intersectionIds: contents.intersections.map((intersection) => intersection.id),
     });
   }
 

@@ -85,6 +85,7 @@ export function dtlaArea(): AreaDefinition {
     ],
 
     nodes: [],
+    intersections: [],
 
     pedestrianPaths: [
       {

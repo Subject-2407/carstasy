@@ -7,6 +7,7 @@
       ],
       "endM": 128,
       "index": 0,
+      "intersectionIds": [],
       "pedestrianPathIds": [
         "path_sunset_strip_far",
         "path_sunset_strip_near"
@@ -30,6 +31,7 @@
       ],
       "endM": 256,
       "index": 1,
+      "intersectionIds": [],
       "pedestrianPathIds": [
         "path_sunset_strip_far",
         "path_sunset_strip_near"
@@ -48,6 +50,7 @@
       "buildingIds": [],
       "endM": 384,
       "index": 2,
+      "intersectionIds": [],
       "pedestrianPathIds": [
         "path_sunset_strip_far",
         "path_sunset_strip_near",
@@ -67,6 +70,7 @@
       ],
       "endM": 512,
       "index": 3,
+      "intersectionIds": [],
       "pedestrianPathIds": [
         "path_sunset_strip_far",
         "path_sunset_strip_near"
@@ -83,6 +87,7 @@
       "buildingIds": [],
       "endM": 640,
       "index": 4,
+      "intersectionIds": [],
       "pedestrianPathIds": [
         "path_sunset_strip_far",
         "path_sunset_strip_near"
@@ -168,6 +173,7 @@
         "xM": 420
       }
     ],
+    "intersections": [],
     "nodes": [],
     "parallaxLayers": [
       {

@@ -15,6 +15,8 @@
 import { CHUNK_WIDTH_M } from '@carstasy/game-data';
 import { chunkBounds, chunkIndexAt } from './definition.js';
 import type { AreaDefinition } from './definition.js';
+import { intersectionsInSpan } from './intersection.js';
+import type { Intersection } from './intersection.js';
 import type { Prop } from './props.js';
 import type { Road } from './road.js';
 import type { Building, PedestrianPath, SpawnPoint, Zone } from './surfaces.js';
@@ -30,6 +32,7 @@ export interface ChunkContents {
   zones: readonly Zone[];
   spawnPoints: readonly SpawnPoint[];
   props: readonly Prop[];
+  intersections: readonly Intersection[];
 }
 
 /** Whether two world-x spans overlap at all. Touching at a point counts. */
@@ -67,6 +70,12 @@ export function chunkContents(area: AreaDefinition, index: number): ChunkContent
       overlaps(building.xM, building.xM + building.widthM, startM, endM),
     ),
     zones: area.zones.filter((zone) => overlaps(zone.startM, zone.endM, startM, endM)),
+    /*
+     * By clearance rather than by centre: a junction whose kerb return reaches into
+     * this chunk has to be drawn by it, or the pavement either side of a mouth on a
+     * seam comes back and the mouth does not.
+     */
+    intersections: intersectionsInSpan(area.intersections, startM, endM),
     // A spawn point is a position, so it belongs to exactly the chunk it falls in.
     spawnPoints: area.spawnPoints.filter((spawn) => chunkIndexAt(spawn.xM) === index),
     // Same for a prop: it has a position, not an extent.
@@ -82,7 +91,8 @@ export function isChunkEmpty(contents: ChunkContents): boolean {
     contents.buildings.length === 0 &&
     contents.zones.length === 0 &&
     contents.spawnPoints.length === 0 &&
-    contents.props.length === 0
+    contents.props.length === 0 &&
+    contents.intersections.length === 0
   );
 }
 

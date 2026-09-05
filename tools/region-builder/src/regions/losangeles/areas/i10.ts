@@ -74,6 +74,7 @@ export function i10Area(): AreaDefinition {
     ],
 
     nodes: [],
+    intersections: [],
 
     // No sidewalks: a freeway shoulder is not a pedestrian surface (SRS 9.4). Nobody
     // arrives here on foot, and no `travel_arrival`/`interior_exit` spawn needs one.

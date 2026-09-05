@@ -7,9 +7,12 @@
  *
  * **Authored anchors always win, by construction.** The generator never looks at an
  * empty area and decides where things go from nothing; it looks at the authored
- * `buildings` array, finds the gaps *between* them, and only ever fills those gaps. An
- * authored building at a given position is therefore never overwritten, never
- * shortened, never nudged — there is no code path that touches it. "Pinning" a
+ * `buildings` array and the authored `intersections`, finds the gaps *between* them,
+ * and only ever fills those gaps. An authored building at a given position is therefore
+ * never overwritten, never shortened, never nudged — there is no code path that touches
+ * it, and the same holds for a junction: a cross street's mouth and its kerb returns are
+ * a span the march walks past and the scatters skip, so nothing is ever built across a
+ * junction or left standing in the road. "Pinning" a
  * generated element into the skeleton is consequently not a schema feature: an author
  * who likes a generated facade copies its literal values into the area's authored
  * `buildings` array, at which point the gap-finder sees an authored span there and
@@ -69,6 +72,7 @@ import type { District, GenerationProfile, PropScatter } from '@carstasy/game-da
 import type { PropLine } from '@carstasy/shared-types';
 import { chunkBounds } from './definition.js';
 import type { AreaDefinition } from './definition.js';
+import { inClearance, intersectionClearance } from './intersection.js';
 import type { Building } from './surfaces.js';
 import type { Prop } from './props.js';
 import { laneCentreY } from './road.js';
@@ -178,10 +182,22 @@ function districtStartM(profile: GenerationProfile, index: number): number {
 // Buildings
 // ---------------------------------------------------------------------------
 
-/** The gaps between authored buildings' footprints, across a span. */
+/**
+ * The gaps between everything authored, across a span.
+ *
+ * Two kinds of thing are authored into the street and neither may be built over: a
+ * building's footprint, and a junction's clearance. They are merged into one sorted
+ * list rather than handled separately because the gap-finder does not care what a
+ * span is — only that it is taken.
+ */
 function authoredGaps(area: AreaDefinition, span: Span): readonly Span[] {
-  const occupied = area.buildings
-    .map((building) => ({ startM: building.xM, endM: building.xM + building.widthM }))
+  const occupied = [
+    ...area.buildings.map((building) => ({
+      startM: building.xM,
+      endM: building.xM + building.widthM,
+    })),
+    ...area.intersections.map(intersectionClearance),
+  ]
     .filter((footprint) => footprint.endM > span.startM && footprint.startM < span.endM)
     .sort((a, b) => a.startM - b.startM);
 
@@ -329,6 +345,11 @@ interface Placement {
  */
 const PROP_GUARD_M = 24;
 
+/** Whether a position falls inside any junction's clearance. */
+function standsInAJunction(area: AreaDefinition, xM: number): boolean {
+  return area.intersections.some((intersection) => inClearance(intersection, xM));
+}
+
 /** Where a district's scatter sits in the priority order, packed into one number. */
 function rankOf(districtIndex: number, scatterIndex: number): number {
   return districtIndex * 1024 + scatterIndex;
@@ -392,6 +413,15 @@ function scatterProps(
 
     const jitterM = scatter.jitterM ?? 0;
     const xM = jitterM === 0 ? baseM : baseM + rng.range(-jitterM, jitterM);
+    /*
+     * Nothing stands in a junction. Judged on the jittered position and on the *kerb
+     * returns* rather than the mouth alone, because a bin nudged onto the corner where
+     * the pavement curls into a cross street is a bin in the road.
+     *
+     * The carriageway is exempt: its scatters are decals lying flat on the tarmac, and
+     * a manhole cover in the middle of a junction is where manhole covers are.
+     */
+    if (scatter.line !== 'carriageway' && standsInAJunction(area, xM)) continue;
     const id = `prop_${area.area.id}_${districtId}_${scatterIndex}_${slot}`;
     const assetAt = (index: number): string =>
       scatter.assetIds[index % scatter.assetIds.length] as string;

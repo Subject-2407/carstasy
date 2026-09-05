@@ -346,17 +346,20 @@ const genericStreetlights = (spacingM: number): PropScatter => ({
   mirror: OPPOSITE_KERB,
 });
 
-/** A junction's signals, which of course stand on both kerbs. 88 px. */
-const trafficSignals = (spacingM: number): PropScatter => ({
-  kind: 'sign',
-  assetIds: ['env_hollywood_traffic_signal_01'],
-  line: 'far_kerb',
-  spacingM,
-  footprintM: 5.5,
-  mirror: { line: 'near_kerb', chance: 0.95 },
-});
+/*
+ * There is no traffic-signal scatter here any more, and that is the point of the
+ * junction work rather than a casualty of it.
+ *
+ * A signal used to be dropped every couple of hundred metres like a bin — furniture
+ * with no junction under it, no crossing beside it and nothing it could possibly be
+ * controlling. A prop may not carry meaning (invariant 15), so as a prop it could only
+ * ever be a lie. Signals are now a property of an authored `Intersection`
+ * (`packages/region-schema/src/intersection.ts`), which means a light on the boulevard
+ * implies a cross street, a node, two crossings and a phase program, by construction.
+ */
 
 /**
+ * Power poles. 26 px./**
  * Power poles. 26 px.
  *
  * Los Angeles runs its distribution overhead and it runs down both sides of the
@@ -638,7 +641,6 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
       },
       props: [
         hollywoodStreetlights(24),
-        trafficSignals(240),
         hollywoodPalms(28),
         hollywoodPalms(33, 'far_kerb'),
         // The Walk of Fame itself: stars every eight metres, which is roughly their
@@ -764,7 +766,6 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
       },
       props: [
         hollywoodStreetlights(26),
-        trafficSignals(200),
         planters(24, 'near_kerb'),
         planters(29, 'far_kerb'),
         benches(110, 'near_walk', 0.6),
@@ -950,7 +951,6 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
       },
       props: [
         hollywoodStreetlights(28),
-        trafficSignals(260),
         hollywoodPalms(24),
         hollywoodPalms(29, 'far_kerb'),
         billboards(74),

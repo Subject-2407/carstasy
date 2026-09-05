@@ -334,11 +334,34 @@ describe('generation is per chunk, not baked into the package (P2A-T9/T10)', () 
     }
   });
 
-  it('keeps the baked package small even at 64 km', () => {
-    // Almost all of what is left is the 512-entry chunk index. If this ever balloons,
-    // something has started merging generated content back in.
+  it('bakes the skeleton and none of the fill, however wide the area is', () => {
+    /*
+     * The property the size budget below was really guarding, asserted directly rather
+     * than inferred from a byte count. Fill is generated per chunk (`generateChunkFill`)
+     * and must never be merged back into the package: at 64 km that would be around
+     * 2,900 facades and 29,000 props, a megabyte and a half of committed JSON rewritten
+     * whole on every seed change.
+     *
+     * A byte count alone cannot tell that apart from the skeleton legitimately growing,
+     * which is what happened when the boulevard gained a hundred and eighty junctions.
+     */
+    const definition = baked.area!.definition;
+    expect(definition.props).toEqual([]);
+    expect(definition.buildings.length).toBe(HOLLYWOOD_LAYOUT.frontageCount);
+  });
+
+  it('keeps the baked package to a size worth downloading before the player can move', () => {
+    /*
+     * A download budget, not a fill guard — the structural check above is the fill
+     * guard now. What is in here is the authored skeleton: the chunk index, a hundred
+     * and eighty junctions with their nodes, and the crossings either side of each of
+     * them. That is a real and bounded cost, and it is what the area actually contains.
+     *
+     * Pretty-printed, which is roughly ten times what it compresses to over the wire
+     * and is what makes the file diff sensibly in review.
+     */
     const bytes = serializeBaked(baked.area).length;
-    expect(bytes).toBeLessThan(400_000);
+    expect(bytes).toBeLessThan(700_000);
   });
 
   it('bakes byte-identical output for the same seed, twice', () => {

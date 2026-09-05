@@ -24,7 +24,20 @@ const DECALS = [
 ];
 
 /** The emissive overlays, which are drawn additively over the fitting they light. */
-const GLOWS = ['hollywood/streetlight_glow_01.png', 'hollywood/marquee_sign_glow_01.png'];
+/*
+ * Emissive companions, which are overlays on another canvas rather than fittings of
+ * their own. The rules below are about things that *stand on a pavement* — touching the
+ * ground row, having an outline — and a lit lens does neither: it is three pixels of
+ * light floating where the head's lens is, and it is composited over the head at the
+ * same origin.
+ */
+const GLOWS = [
+  'hollywood/streetlight_glow_01.png',
+  'hollywood/marquee_sign_glow_01.png',
+  'hollywood/traffic_signal_lens_red_01.png',
+  'hollywood/traffic_signal_lens_amber_01.png',
+  'hollywood/traffic_signal_lens_green_01.png',
+];
 
 describe('the Hollywood prop set', () => {
   it('draws only palette colours and renders something in every asset', () => {

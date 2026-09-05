@@ -125,6 +125,9 @@ import {
 import { AvatarView, avatarTextureKeys } from '../world/avatar-view.js';
 import { InteriorView } from '../world/interior-view.js';
 import { STREET_TEXTURES, StreetView } from '../world/street-view.js';
+import { nextIntersection, signalAt, signalCountdown } from '@carstasy/region-schema';
+import { signalViolations } from '../world/signal-watch.js';
+import type { SignalViolation } from '../world/signal-watch.js';
 import type { ChunkContent } from '../world/street-view.js';
 import { loadBakedArea, loadInterior, spritePathFor } from '../world/region-source.js';
 import { WheelView, wheelTextureKeys } from '../world/wheel-view.js';
@@ -220,6 +223,23 @@ export interface WorldSceneData {
   region?: Region;
 }
 
+/**
+ * The clock the traffic signals run on: seconds since the Unix epoch.
+ *
+ * Deliberately **not** the scene's `elapsedSeconds`, which is what the clouds and the
+ * palms use. That one restarts at zero every time an area is entered, so every light in
+ * the region would jump mid-phase on an area crossing — and, more importantly, it is
+ * private to this client. A signal has to agree with the server once P3 lands
+ * (invariant 1), and the only clock both ends already share is the wall clock, which is
+ * also what the region's own time of day is read from (invariant 6: one world state).
+ *
+ * Reading it here rather than inside `signalAt` is what keeps that function pure and
+ * lets the server substitute its own tick timestamp without touching the schema.
+ */
+function signalClock(): number {
+  return Date.now() / 1000;
+}
+
 export class WorldScene extends Phaser.Scene {
   private regionId!: RegionId;
   private baked!: BakedArea;
@@ -275,6 +295,16 @@ export class WorldScene extends Phaser.Scene {
    * must stay deterministic, and decoration must never be able to influence it.
    */
   private elapsedSeconds = 0;
+  /**
+   * Where the ridden car was last frame, for the stop-line crossing test.
+   *
+   * `null` on foot and immediately after boarding or a teleport, so the first frame in
+   * a car never reports a violation for the whole distance between wherever the car was
+   * parked and wherever the player just appeared.
+   */
+  private lastRiddenPositionM: number | null = null;
+  /** The most recent red or amber the player drove through, for the debug readout. */
+  private lastViolation: SignalViolation | null = null;
   private avatar!: AvatarSimState;
   /** The avatar's pose as of the tick before this one, for render-time interpolation. */
   private previousAvatarPose!: InterpolatablePose;
@@ -1000,6 +1030,74 @@ export class WorldScene extends Phaser.Scene {
     }));
   }
 
+  /**
+   * The nearest junction ahead and what it is showing, plus the last light run.
+   *
+   * Here rather than in a HUD widget because it is the only way to *see* that the
+   * signals and the violation hook work — the lights change on screen, but "the car
+   * ahead of you is on a 42 s green with 9 s left" is not readable from a lens.
+   */
+  private signalReadout(): string {
+    const junctions = this.definition.intersections;
+    if (junctions.length === 0) return '-';
+    const ridden = this.riddenVehicle();
+    const atM = ridden?.state.positionM ?? this.avatar.positionM;
+    const facing: Facing = ridden === undefined || ridden === null
+      ? 1
+      : ridden.state.velocityMs >= 0
+        ? 1
+        : -1;
+
+    const ahead = nextIntersection(junctions, atM, facing);
+    const signal = ahead?.signal;
+    const reading = signal === undefined ? null : signalAt(signal, signalClock());
+    const label =
+      ahead === null
+        ? 'none ahead'
+        : reading === null
+          ? `${Math.round(ahead.xM - atM)}m unsignalled`
+          : `${Math.round(ahead.xM - atM)}m ${reading.aspect.toUpperCase()} ${signalCountdown(reading)}s`;
+
+    const ran = this.lastViolation;
+    return ran === null ? label : `${label} | RAN ${ran.aspect.toUpperCase()} @${Math.round(ran.atM)}m`;
+  }
+
+  /**
+   * Report the player crossing a stop line against the light.
+   *
+   * Nothing listens yet. It is a scene event and a debug line, which is the whole
+   * deliverable: the *detection* belongs with the junction geometry, and the
+   * consequence belongs with whatever eventually wants one. When that lands it
+   * subscribes to `signal.violation` rather than re-deriving where a stop line is.
+   *
+   * Only the ridden car. A parked car does not move, and an NPC obeying a signal is
+   * P10-T7's job — it will use the same `signalAt` the renderer and this both call,
+   * which is the reason that function is pure and lives in the schema package.
+   */
+  private watchSignals(): void {
+    const ridden = this.riddenVehicle();
+    if (ridden === null || this.activeInterior !== null) {
+      this.lastRiddenPositionM = null;
+      return;
+    }
+
+    const fromM = this.lastRiddenPositionM;
+    const toM = ridden.state.positionM;
+    this.lastRiddenPositionM = toM;
+    if (fromM === null) return;
+
+    for (const violation of signalViolations(this.definition.intersections, {
+      fromM,
+      toM,
+      facing: ridden.state.velocityMs >= 0 ? 1 : -1,
+      speedKph: Math.abs(ridden.state.velocityMs) * 3.6,
+      seconds: signalClock(),
+    })) {
+      this.lastViolation = violation;
+      this.events.emit('signal.violation', violation);
+    }
+  }
+
   /** Whichever car the avatar is currently entering, driving, or leaving — or `null` on foot. */
   private riddenVehicle(): VehicleInstance | null {
     return this.vehicles.find((vehicle) => vehicle.id === this.avatar.vehicleId) ?? null;
@@ -1577,7 +1675,8 @@ export class WorldScene extends Phaser.Scene {
     // Street furniture that moves: palm crowns swapping sway frames, marquee and lamp
     // glows stepping down their alpha ladder. Only the resident chunks, and only the
     // props inside them that actually have the artwork for it.
-    this.street.animate(this.streamer.residentContents, this.elapsedSeconds);
+    this.street.animate(this.streamer.residentContents, this.elapsedSeconds, signalClock());
+    this.watchSignals();
 
     /*
      * What a *moving* entity places itself against, as opposed to the static world.
@@ -1716,6 +1815,7 @@ export class WorldScene extends Phaser.Scene {
           labelled('INSIDE', this.activeInterior?.displayName ?? '-'),
           // 1-8 force a time state, 9 hands the clock back to the region (`time-of-day.ts`).
           labelled('TIME', this.timeOfDay.label(Date.now())),
+          labelled('SIGNAL', this.signalReadout()),
         ];
       },
       5,

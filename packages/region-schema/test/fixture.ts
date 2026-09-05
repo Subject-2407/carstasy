@@ -126,6 +126,12 @@ export function validArea(): AreaDefinition {
       },
     ],
     nodes: [{ id: 'node_cross', xM: 390, yM: 3, laneIds: ['road_main_1', 'road_side_0'] }],
+    /*
+     * None by default. A junction suppresses generated frontages and street furniture
+     * across its clearance, so putting one in the shared fixture would quietly change
+     * what every generation test is counting. The tests that want one build it.
+     */
+    intersections: [],
     pedestrianPaths: [
       {
         id: 'path_main_north',

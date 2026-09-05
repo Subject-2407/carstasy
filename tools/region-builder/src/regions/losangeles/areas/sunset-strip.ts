@@ -84,6 +84,7 @@ export function sunsetStripArea(): AreaDefinition {
     ],
 
     nodes: [],
+    intersections: [],
 
     pedestrianPaths: [
       {

@@ -33,6 +33,8 @@ export interface BakedChunk {
   zoneIds: readonly string[];
   spawnPointIds: readonly string[];
   propIds: readonly string[];
+  /** Junctions whose clearance reaches into this chunk (SRS §7.3.8). */
+  intersectionIds: readonly string[];
 }
 
 export interface AreaManifest {
