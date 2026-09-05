@@ -42,6 +42,7 @@ import {
   formatRegionIssues,
   generateChunkFill,
   intersectionAssetIds,
+  junctionSurfaceAssetId,
   validateAreaDefinition,
   validateAreaInteriors,
   validateInterior,
@@ -122,7 +123,18 @@ function collectAreaAssetIds(
   for (const id of intersectionAssetIds(definition.intersections)) ids.add(id);
 
   const profile = getGenerationProfile(definition.area.generation.profile);
-  for (const id of profileAssetIds(profile)) ids.add(id);
+  for (const id of profileAssetIds(profile)) {
+    ids.add(id);
+    /*
+     * A junction's arms are surfaced in whatever material the district around them is,
+     * so every lane tile the profile can name brings its flat junction variant with it.
+     * Only for an area that has junctions — the five with none must not preload a kit
+     * they will never draw.
+     */
+    if (definition.intersections.length === 0) continue;
+    const surface = junctionSurfaceAssetId(id);
+    if (surface !== null) ids.add(surface);
+  }
   for (const style of profileBuildingStyles(profile)) {
     for (const id of buildingPieceIds(style)) ids.add(id);
   }

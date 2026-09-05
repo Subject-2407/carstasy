@@ -21,8 +21,10 @@ import {
   isFourWay,
   nextIntersection,
   pedestrianMayCross,
+  junctionSurfaceAssetId,
   signalAssetIds,
   signalAt,
+  signalBloomAssetId,
   signalCountdown,
   signalCycleSeconds,
   signalLensAssetId,
@@ -238,12 +240,43 @@ describe('junction artwork', () => {
     expect(signalLensAssetId('env_odd_head', 'amber')).toBe('env_odd_head_lens_amber');
   });
 
-  it('lists a head, its three lenses and the whole countdown font', () => {
+  it('names a bloom the same way, so lens and spill cannot drift apart', () => {
+    /*
+     * Two overlays rather than one, because they are on different switches: the lens
+     * burns all day and the bloom only appears when the streetlights do. A lamp haloed
+     * at noon looks like a rendering error; one with no halo at midnight looks off.
+     */
+    expect(signalBloomAssetId('env_hollywood_traffic_signal_01', 'red')).toBe(
+      'env_hollywood_traffic_signal_bloom_red_01',
+    );
+    expect(signalBloomAssetId('env_odd_head', 'green')).toBe('env_odd_head_bloom_green');
+  });
+
+  it('lists a head, its lenses, its blooms and the whole countdown font', () => {
     const ids = signalAssetIds(SIGNAL);
     expect(ids).toContain('env_test_traffic_signal_01');
-    expect(ids).toContain('env_test_traffic_signal_lens_amber_01');
+    for (const aspect of ['red', 'amber', 'green'] as const) {
+      expect(ids).toContain(`env_test_traffic_signal_lens_${aspect}_01`);
+      expect(ids).toContain(`env_test_traffic_signal_bloom_${aspect}_01`);
+    }
     expect(SIGNAL_DIGIT_ASSET_IDS.length).toBe(10);
     for (const digit of SIGNAL_DIGIT_ASSET_IDS) expect(ids).toContain(digit);
+  });
+
+  it('surfaces an arm in the district’s own material', () => {
+    /*
+     * A junction is part of the street it is cut into, and that street changes material
+     * along its length. Deriving the arm's surface from whatever lane tile the district
+     * names is what makes a concrete stretch have a concrete junction with nothing
+     * authored per junction — and it is why the baked mouth panels went away.
+     */
+    expect(junctionSurfaceAssetId('road_asphalt_lane_01')).toBe('road_asphalt_junction_01');
+    expect(junctionSurfaceAssetId('road_concrete_lane_02')).toBe('road_concrete_junction_01');
+    expect(junctionSurfaceAssetId('road_chipseal_lane_01')).toBe('road_chipseal_junction_01');
+    // Anything that is not a lane tile has no junction variant, and the renderer falls
+    // back to the tile itself rather than asking for a texture that cannot exist.
+    expect(junctionSurfaceAssetId('road_sidewalk_terrazzo_01')).toBeNull();
+    expect(junctionSurfaceAssetId('env_hollywood_palm_01')).toBeNull();
   });
 
   it('asks for nothing at all in an area with no junctions', () => {

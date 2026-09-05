@@ -142,15 +142,31 @@ export interface Intersection {
  * lenses and the countdown with it.
  */
 export const JUNCTION_TEXTURES = Object.freeze({
-  /** The cross street receding between the buildings. Bottom-anchored to the far kerb. */
-  mouthFar: 'road_junction_mouth_far_01',
-  /** Lit windows in the frontage capping it. Additive, after dark. */
-  mouthFarGlow: 'road_junction_mouth_far_glow_01',
-  /** The cross street opening toward the camera. Top-anchored to the near kerb. */
-  mouthNear: 'road_junction_mouth_near_01',
+  /** The kerb up each side of an arm, tiled vertically and mirrored for the far side. */
+  sideKerb: 'road_junction_side_kerb_01',
+  /** The crossing over an arm: stripes seen end-on, compressed. Tiled horizontally. */
+  armCrossing: 'road_crossing_zebra_cross_01',
   /** One lane deep, four pixels along the street. */
   stopLine: 'road_marking_stopline_01',
 });
+
+/**
+ * The flat surface of a junction box, in the same material as the road around it.
+ *
+ * A junction is part of the street it is cut into, and that street changes material
+ * along its length — so an arm's surface is *derived from the district's own lane
+ * tile* rather than authored per junction or baked into a panel. `road_concrete_lane_02`
+ * gives `road_concrete_junction_01`, and a stretch nobody has forged a junction surface
+ * for falls back to its lane tile, which bands a little but is never missing.
+ *
+ * Flat rather than the lane tile itself because a lane tile carries the crown of a
+ * lane: a light-dark-light gradient built to tile *along* the street. Run up an arm it
+ * repeats every twenty pixels and the cross street reads as a ladder.
+ */
+export function junctionSurfaceAssetId(laneAssetId: string): string | null {
+  const match = /^road_([a-z]+)_lane_\d+$/.exec(laneAssetId);
+  return match === null ? null : `road_${match[1] as string}_junction_01`;
+}
 
 /** The countdown font, indexed by digit. */
 export const SIGNAL_DIGIT_ASSET_IDS: readonly string[] = Object.freeze(
@@ -172,13 +188,27 @@ export function signalLensAssetId(assetId: string, aspect: SignalAspect): string
   return `${match[1] as string}_lens_${aspect}_${match[2] as string}`;
 }
 
+/**
+ * The spill a lit lens throws after dark, derived the same way the lens is.
+ *
+ * A second overlay rather than part of the first, because the two are on different
+ * switches: the lens burns all day and the bloom only appears when the streetlights do.
+ * A lamp haloed at noon looks like a rendering error; one with no halo at midnight
+ * looks switched off.
+ */
+export function signalBloomAssetId(assetId: string, aspect: SignalAspect): string {
+  const match = /^(.*)_(\d+)$/.exec(assetId);
+  if (match === null) return `${assetId}_bloom_${aspect}`;
+  return `${match[1] as string}_bloom_${aspect}_${match[2] as string}`;
+}
+
 /** Every asset one signal head can ever show. */
 export function signalAssetIds(signal: TrafficSignal): readonly string[] {
+  const aspects = ['red', 'amber', 'green'] as const;
   return [
     signal.assetId,
-    signalLensAssetId(signal.assetId, 'red'),
-    signalLensAssetId(signal.assetId, 'amber'),
-    signalLensAssetId(signal.assetId, 'green'),
+    ...aspects.map((aspect) => signalLensAssetId(signal.assetId, aspect)),
+    ...aspects.map((aspect) => signalBloomAssetId(signal.assetId, aspect)),
     ...SIGNAL_DIGIT_ASSET_IDS,
   ];
 }

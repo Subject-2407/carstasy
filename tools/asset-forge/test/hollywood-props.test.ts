@@ -37,6 +37,9 @@ const GLOWS = [
   'hollywood/traffic_signal_lens_red_01.png',
   'hollywood/traffic_signal_lens_amber_01.png',
   'hollywood/traffic_signal_lens_green_01.png',
+  'hollywood/traffic_signal_bloom_red_01.png',
+  'hollywood/traffic_signal_bloom_amber_01.png',
+  'hollywood/traffic_signal_bloom_green_01.png',
 ];
 
 describe('the Hollywood prop set', () => {

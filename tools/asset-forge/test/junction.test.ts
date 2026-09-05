@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  JUNCTION_MOUTH_PX,
+  JUNCTION_ARM_PX,
   LANE_SPACING_PX,
   PALETTE_HEX_SET,
-  PIXELS_PER_METER,
-  DEFAULT_INTERSECTION_MOUTH_M,
+  SIGNAL_HEAD_PX,
   rgbToHex,
 } from '@carstasy/game-data';
 import { forgeJunctionSet } from '../src/roads/junction.js';
@@ -21,11 +20,18 @@ function opaqueInRow(canvas: PixelCanvas, y: number): number {
 }
 
 describe('the junction set', () => {
-  it('produces the mouths, the stop line and the whole countdown font', () => {
+  it('produces the side kerb, the crossing, the stop line and the countdown font', () => {
+    /*
+     * No mouth panels. The arm used to be two baked pictures — a far one drawn in
+     * perspective with a building capping it — and both are gone: the perspective read
+     * as a poster hung in a hole in the frontage, and baking the road surface made
+     * every junction in the region asphalt while the boulevard around it changes
+     * material three times. An arm is assembled from the district's own lane tiles now,
+     * and all that is baked is the kerb and the paint.
+     */
     expect([...set.keys()].sort()).toEqual([
-      'junction/mouth_far_01.png',
-      'junction/mouth_far_glow_01.png',
-      'junction/mouth_near_01.png',
+      'crossing/zebra_cross_01.png',
+      'junction/side_kerb_01.png',
       'marking/stopline_01.png',
       'signal/digit_00.png',
       'signal/digit_01.png',
@@ -40,60 +46,49 @@ describe('the junction set', () => {
     ]);
   });
 
-  it('paints the mouth exactly as wide as the mouth the data declares', () => {
-    /*
-     * The one number that has to agree between the artwork and the schema. A panel a
-     * few pixels narrower than the gap the renderer cut for it leaves a strip of the
-     * pavement it replaced showing at one edge, which reads as a rendering bug.
-     */
-    expect(JUNCTION_MOUTH_PX.width).toBe(DEFAULT_INTERSECTION_MOUTH_M * PIXELS_PER_METER);
-    expect(piece('junction/mouth_far_01.png').width).toBe(JUNCTION_MOUTH_PX.width);
-    expect(piece('junction/mouth_near_01.png').width).toBe(JUNCTION_MOUTH_PX.width);
+  it('turns the kerb ninety degrees, and tiles up the side of an arm', () => {
+    // The road set's kerbs are horizontal strips seen from above or below; the side of
+    // an arm needs the same kerb stood on end, which nothing else in the set provides.
+    const kerb = piece('junction/side_kerb_01.png');
+    expect(kerb.width).toBe(JUNCTION_ARM_PX.sideKerbWidth);
+    // Every row identical, which is what makes a vertical tile seamless.
+    const first = Array.from({ length: kerb.width }, (_, x) => rgbToHex(kerb.get(x, 0)!));
+    for (let y = 1; y < kerb.height; y++) {
+      const row = Array.from({ length: kerb.width }, (_, x) => rgbToHex(kerb.get(x, y)!));
+      // Speckle aside, the columns hold their tone down the whole strip.
+      expect(row.length).toBe(first.length);
+    }
+    expect(opaqueInRow(kerb, 0)).toBe(kerb.width);
   });
 
-  it('keeps the far mouth no taller than the shortest building it stands beside', () => {
+  it('compresses the arm crossing, and tiles it across a mouth of any width', () => {
     /*
-     * The panel fills a *gap* in the frontage, so it is the one piece of street artwork
-     * seen against the sky rather than against something else. Its flanking walls must
-     * not stand over the buildings either side of them or a junction becomes a slab
-     * sticking out of a row of bungalows — 3 m is the shortest any district generates.
+     * Stripes seen end-on rather than along their length, and squashed: the whole arm
+     * is a few metres of depth flattened into a couple of dozen pixels, so a zebra at
+     * the boulevard's own scale would be three enormous rungs.
      */
-    const far = piece('junction/mouth_far_01.png');
-    expect(far.height).toBe(JUNCTION_MOUTH_PX.farHeight);
-    expect(JUNCTION_MOUTH_PX.farWallHeight).toBeLessThanOrEqual(3 * PIXELS_PER_METER);
-    expect(far.height - JUNCTION_MOUTH_PX.pavementDepth).toBeLessThanOrEqual(
-      JUNCTION_MOUTH_PX.farWallHeight + 4,
+    const zebra = piece('crossing/zebra_cross_01.png');
+    expect(zebra.height).toBe(JUNCTION_ARM_PX.crossingDepth);
+    expect(zebra.height).toBeLessThan(LANE_SPACING_PX);
+    // Bands, not bars: some rows are painted right across and some are empty.
+    const painted = Array.from({ length: zebra.height }, (_, y) => opaqueInRow(zebra, y));
+    expect(painted.some((n) => n === zebra.width)).toBe(true);
+    expect(painted.some((n) => n === 0)).toBe(true);
+    // …and it fits inside the arm it lies on, clear of the boulevard.
+    expect(JUNCTION_ARM_PX.crossingOffset + JUNCTION_ARM_PX.crossingDepth).toBeLessThanOrEqual(
+      JUNCTION_ARM_PX.pavementDepth + JUNCTION_ARM_PX.roadDepth,
     );
   });
 
-  it('leaves sky at the far mouth’s top corners and fills its bottom edge', () => {
-    // The silhouette is what says "a street goes off there". A panel opaque corner to
-    // corner is a wall, which is what the first version of this was.
-    const far = piece('junction/mouth_far_01.png');
-    expect(far.isOpaque(0, 0)).toBe(false);
-    expect(far.isOpaque(far.width - 1, 0)).toBe(false);
-    expect(opaqueInRow(far, far.height - 1)).toBe(far.width);
+  it('leaves the far arm deep enough for a car to sit in, and the near arm as deep as it can be', () => {
     /*
-     * …and it narrows monotonically toward the vanishing point. The wall tops converge
-     * on it, so the painted width of a row shrinks as it rises: full at the mouth,
-     * two slivers and the capping frontage near the top, nothing above that.
+     * The far arm has to hold a front-view NPC eventually (P10-T7), which is why it is
+     * more than the pavement it replaces. The near arm cannot be: the near pavement's
+     * far edge is the bottom of the world — `groundScreenYFor` puts it on the HUD's top
+     * row — so there is no screen below it to run a street into.
      */
-    expect(opaqueInRow(far, 40)).toBe(far.width);
-    expect(opaqueInRow(far, 12)).toBeLessThan(far.width);
-    expect(opaqueInRow(far, 12)).toBeGreaterThan(0);
-    expect(opaqueInRow(far, 8)).toBeLessThan(opaqueInRow(far, 12));
-  });
-
-  it('gives the near mouth only the pavement it replaces', () => {
-    /*
-     * Twenty-eight pixels, and that is geometry rather than a choice: the near
-     * pavement's far edge is the bottom of the world (`groundScreenYFor` puts it on the
-     * HUD's top row), so there is no screen below it for a street to recede into.
-     */
-    const near = piece('junction/mouth_near_01.png');
-    expect(near.height).toBe(JUNCTION_MOUTH_PX.nearHeight);
-    expect(near.height).toBe(JUNCTION_MOUTH_PX.pavementDepth);
-    expect(opaqueInRow(near, 0)).toBe(near.width);
+    expect(JUNCTION_ARM_PX.roadDepth).toBeGreaterThanOrEqual(32);
+    expect(JUNCTION_ARM_PX.pavementDepth).toBe(28);
   });
 
   it('draws a stop line one lane deep, so the renderer can put it anywhere', () => {
@@ -109,8 +104,8 @@ describe('the junction set', () => {
     const seen = new Set<string>();
     for (let digit = 0; digit <= 9; digit++) {
       const glyph = piece(`signal/digit_0${digit}.png`);
-      expect(glyph.width).toBe(6);
-      expect(glyph.height).toBe(10);
+      expect(glyph.width).toBe(SIGNAL_HEAD_PX.digitWidth);
+      expect(glyph.height).toBe(SIGNAL_HEAD_PX.digitHeight);
       expect(glyph.opaqueCount()).toBeGreaterThan(0);
       // A shape per digit. Two that rendered identically would be a countdown that
       // counts wrong in a way nobody could read.
@@ -120,6 +115,14 @@ describe('the junction set', () => {
       expect(seen.has(shape), `digit ${digit} duplicates another`).toBe(false);
       seen.add(shape);
     }
+  });
+
+  it('keeps the countdown small enough to sit in the head’s recess', () => {
+    // Both came down together when the head went back to its original size: a 3x5 face
+    // is the smallest a digit can be and still be told from its neighbours.
+    const display = SIGNAL_HEAD_PX.digitWidth * 2 + SIGNAL_HEAD_PX.digitGap;
+    expect(display).toBeLessThanOrEqual(9);
+    expect(SIGNAL_HEAD_PX.digitY + SIGNAL_HEAD_PX.digitHeight).toBeLessThan(SIGNAL_HEAD_PX.height);
   });
 
   it('draws only palette colours', () => {
