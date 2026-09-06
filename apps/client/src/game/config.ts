@@ -11,6 +11,7 @@ import { BootScene } from '../scenes/boot-scene.js';
 import { DrivingScene } from '../scenes/driving-scene.js';
 import { WorldScene } from '../scenes/world-scene.js';
 import { DebugOverlayScene } from '../scenes/debug-overlay-scene.js';
+import { VersionOverlayScene } from '../scenes/version-overlay-scene.js';
 
 export function createGameConfig(parent: HTMLElement): Phaser.Types.Core.GameConfig {
   return {
@@ -56,6 +57,6 @@ export function createGameConfig(parent: HTMLElement): Phaser.Types.Core.GameCon
      * Phase 1 test strip, still registered because it is the right instrument for
      * tuning the car — reachable with `?scene=driving`.
      */
-    scene: [BootScene, WorldScene, DrivingScene, DebugOverlayScene],
+    scene: [BootScene, WorldScene, DrivingScene, DebugOverlayScene, VersionOverlayScene],
   };
 }
