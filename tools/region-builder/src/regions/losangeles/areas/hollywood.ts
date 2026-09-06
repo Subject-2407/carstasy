@@ -48,25 +48,31 @@ import type { Area } from '@carstasy/shared-types';
 import type { AreaDefinition, InteriorDefinition, Intersection } from '@carstasy/region-schema';
 
 /**
- * How long the boulevard runs, metres — 512 streaming chunks, a little over 64 km.
+ * How long the boulevard runs, metres — forty streaming chunks, a little over 5 km.
  *
- * It was 1,280 m: ten chunks, the Phase 2 prototype corridor, and about ninety seconds
- * of driving end to end. 64 km is roughly what the real Hollywood covers once its
- * residential streets and the canyon roads above it are counted, and it is the width
- * this area is meant to be.
+ * **Compressed, but proportionally.** The real Hollywood Boulevard runs about six
+ * kilometres end to end and the corridor this area stands for is longer still; an
+ * earlier pass took that literally and made the area 65,536 m, which is true to the map
+ * and wrong for the game. Sixty-four kilometres of a single straight street is forty
+ * minutes of driving in one line, eight districts nobody reaches, and a skyline that
+ * has to repeat a hundred and sixty times to cover it. Five kilometres keeps the *shape*
+ * of the journey — theatre district, Walk of Fame, sprawl, towers, underpass,
+ * residential, canyon, Strip approach, in that order — at a length somebody will
+ * actually drive from end to end.
  *
- * The width costs nothing to change *because* fill is generated per chunk rather than
- * baked (`generateChunkFill` in `packages/region-schema/src/generation.ts`). Under the
- * old bake-time fill this number would have added around 1,200 generated buildings and
- * 20,000 props to `area.json` — a megabyte and a half of committed JSON, rewritten
- * whole on every seed change, downloaded in full before the player could move. Now the
- * baked package is the skeleton below plus a seed, and it is the same size at 1 km as
- * at 64.
+ * It is also what makes the background honest. At this width the hill layers are wide
+ * enough to cross the whole area without repeating (`RIDGE_FAR_PX`, `CANYON_PX` in the
+ * forge), so the Hollywood sign is somewhere you drive past once rather than wallpaper.
+ *
+ * The width costs nothing to change *because* fill is generated per chunk
+ * (`generateChunkFill` in `packages/region-schema/src/generation.ts`) — the baked
+ * package is the skeleton below plus a seed, the same size at 1 km as at 64.
  *
  * A power of two, so it divides `CHUNK_WIDTH_M` exactly and the last chunk is a whole
- * one rather than a 32 m sliver with a barrier at the end of it.
+ * one rather than a sliver with a barrier at the end of it. It also divides evenly by
+ * the eight districts, at 640 m each.
  */
-const WIDTH_M = 65536;
+const WIDTH_M = 5120;
 
 /*
  * The cross-section of the street, derived rather than chosen.
@@ -262,44 +268,57 @@ function buildingFrom(frontage: Frontage): AreaDefinition['buildings'][number] {
  * different thing from the runtime generator. The distinction is load-bearing here — a
  * junction carries gameplay meaning (a node lanes turn through, crossings pedestrians
  * are entitled to, a rule about who may proceed), so a generator may never place one
- *. Writing a hundred and eighty of them out by hand for 64 km
- * would be a hundred and eighty chances to fat-finger a lane id.
+ *.
  *
- * This replaces the bare `crossingPositions()` that came before it. Crossings are no
- * longer placed on their own: a zebra in the middle of an unbroken block is a crossing
- * to nowhere, and every crossing on the boulevard now belongs to a junction. The count
- * is comparable — 56 crossings became a junction every few hundred metres, each with
- * one either side of its mouth.
+ * Crossings are not placed on their own: a zebra in the middle of an unbroken block is
+ * a crossing to nowhere, so every crossing on the boulevard belongs to a junction and
+ * gets one either side of its mouth.
  *
- * Spacing and signalling follow the districts in
- * `packages/game-data/src/generation-profiles.ts`, because that is what decides what
- * the stretch *is*: cross streets every couple of hundred metres and a light on every
- * one through the theatre district, one every twelve hundred metres and almost never a
- * light up the canyon.
+ * The eight stretches are the eight districts of
+ * `packages/game-data/src/generation-profiles.ts`, in the same order and at the same
+ * boundaries — 640 m each across the 5,120 m area. Cross streets are dense in the
+ * theatre district and thin out up the canyon, which is what those places are.
  */
 interface JunctionStretch {
   /** Metres this stretch runs up to, matching the generation profile's districts. */
   readonly untilM: number;
   readonly spacingM: number;
-  /** Chance a junction here is signalled, `0..1`. */
-  readonly signalled: number;
   /**
-   * The boulevard's green and red, seconds. Amber is fixed at 4 and the three always
-   * sum to `SIGNAL_CYCLE_SECONDS` — see the green wave below.
+   * The boulevard's green, seconds. Amber is fixed at 4 and the three always sum to
+   * `SIGNAL_CYCLE_SECONDS` — see the green wave below.
    */
   readonly greenSeconds: number;
 }
 
+/** Eight even districts across the area: 640 m each. */
+const DISTRICT_LENGTH_M = WIDTH_M / 8;
+
 const JUNCTION_STRETCHES: readonly JunctionStretch[] = [
-  { untilM: 2560, spacingM: 240, signalled: 1, greenSeconds: 28 },
-  { untilM: 7168, spacingM: 280, signalled: 0.9, greenSeconds: 30 },
-  { untilM: 16384, spacingM: 400, signalled: 0.35, greenSeconds: 38 },
-  { untilM: 21504, spacingM: 220, signalled: 1, greenSeconds: 28 },
-  { untilM: 27648, spacingM: 600, signalled: 0.3, greenSeconds: 40 },
-  { untilM: 39936, spacingM: 320, signalled: 0.25, greenSeconds: 36 },
-  { untilM: 52224, spacingM: 1200, signalled: 0.15, greenSeconds: 42 },
-  { untilM: WIDTH_M, spacingM: 260, signalled: 0.85, greenSeconds: 30 },
+  { untilM: DISTRICT_LENGTH_M * 1, spacingM: 160, greenSeconds: 28 }, // theatre district
+  { untilM: DISTRICT_LENGTH_M * 2, spacingM: 180, greenSeconds: 30 }, // Walk of Fame
+  { untilM: DISTRICT_LENGTH_M * 3, spacingM: 240, greenSeconds: 38 }, // boulevard sprawl
+  { untilM: DISTRICT_LENGTH_M * 4, spacingM: 150, greenSeconds: 28 }, // Vine towers
+  { untilM: DISTRICT_LENGTH_M * 5, spacingM: 320, greenSeconds: 40 }, // freeway underpass
+  { untilM: DISTRICT_LENGTH_M * 6, spacingM: 200, greenSeconds: 36 }, // residential
+  { untilM: DISTRICT_LENGTH_M * 7, spacingM: 520, greenSeconds: 42 }, // hillside canyon
+  { untilM: WIDTH_M, spacingM: 170, greenSeconds: 30 }, // Sunset Strip approach
 ];
+
+/**
+ * How far apart the *signalled* junctions are, metres.
+ *
+ * Separate from the junction spacing above, and that separation is the point. Most
+ * cross streets on a boulevard are not signalled — they give way, and a light on every
+ * one of them every couple of hundred metres is the thing that reads as a
+ * procedurally-generated street rather than a real one.
+ *
+ * So the junctions are laid out first and the lights are hung on a *subset* of them:
+ * walking the list in order, a junction is signalled when the distance since the last
+ * signal has passed a threshold rolled fresh in this range. Between three hundred
+ * metres and a kilometre is roughly what a real arterial does, and rolling it per gap
+ * rather than fixing it is what stops the lights themselves becoming a rhythm.
+ */
+const SIGNAL_GAP_M = { min: 300, max: 1000 };
 
 /**
  * One cycle, the same at every junction on the boulevard, seconds.
@@ -318,8 +337,8 @@ const SIGNAL_AMBER_SECONDS = 4;
  * Each junction is offset by how long it takes to drive to it, so a car holding that
  * speed arrives as its light turns. Real corridors are timed this way, and it is the
  * cheapest possible version of it: one modulo, no coordination, no state. It also
- * solves the thing that would otherwise make a hundred and eighty signals look absurd —
- * every light on the boulevard changing at the same instant.
+ * solves the thing that would otherwise make every light on the boulevard change at the
+ * same instant.
  */
 const GREEN_WAVE_MPS = 13.4;
 
@@ -340,7 +359,7 @@ function junctionPlan(): readonly AuthoredJunction[] {
     for (let xM = fromM + stretch.spacingM; xM < untilM; xM += stretch.spacingM) {
       /*
        * A stream per junction, seeded from its own position. Same reasoning as the
-       * prop lattice: the shape of the junction at 33,280 m must not depend on how many
+       * prop lattice: the shape of the junction at 3,280 m must not depend on how many
        * junctions were laid out before it, so that inserting one early in the boulevard
        * does not reshuffle every junction after it.
        */
@@ -355,15 +374,41 @@ function junctionPlan(): readonly AuthoredJunction[] {
       const arms: readonly ('far' | 'near')[] =
         roll < 0.4 ? ['far', 'near'] : roll < 0.72 ? ['far'] : ['near'];
 
-      junctions.push({
-        xM,
-        arms,
-        greenSeconds: stretch.greenSeconds,
-        signalled: rng.chance(stretch.signalled),
-      });
+      junctions.push({ xM, arms, greenSeconds: stretch.greenSeconds, signalled: false });
     }
     fromM = untilM;
   }
+
+  /*
+   * The lights, hung on a subset of the junctions in a second pass. The walk's state
+   * runs the whole boulevard rather than resetting per district: a light six hundred
+   * metres back is six hundred metres back whichever district it was in, and resetting
+   * would cluster two lights around every boundary.
+   *
+   * A second pass because the rule needs to see the junction *after* the one it is
+   * deciding about. Signalling greedily — "the first junction past the threshold" —
+   * respects the minimum but not the maximum: where cross streets are five hundred
+   * metres apart up the canyon, the first one past a six-hundred-metre threshold can
+   * easily be eleven hundred metres from the last light. Looking one ahead and
+   * signalling early rather than overshooting keeps both ends of the range, as far as
+   * the junctions themselves allow.
+   */
+  let lastSignalM = -Infinity;
+  let nextGapM = SIGNAL_GAP_M.min;
+  junctions.forEach((junction, index) => {
+    const since = junction.xM - lastSignalM;
+    const next = junctions[index + 1];
+    const skippingOvershoots = next !== undefined && next.xM - lastSignalM > SIGNAL_GAP_M.max;
+    if (since < nextGapM && !skippingOvershoots) return;
+
+    junction.signalled = true;
+    lastSignalM = junction.xM;
+    // Rolled fresh each time, so the lights do not settle into a rhythm of their own.
+    nextGapM = createRng(`carstasy.hollywood.signal.${Math.round(junction.xM)}`).range(
+      SIGNAL_GAP_M.min,
+      SIGNAL_GAP_M.max,
+    );
+  });
 
   return junctions;
 }
@@ -453,7 +498,15 @@ export function hollywoodArea(): AreaDefinition {
       {
         id: 'clouds',
         depth: 1,
-        factor: 0.04,
+        /*
+         * Slower than the ridge behind it, which is the constraint rather than a taste:
+         * layers must gain parallax factor as they come forward, and the ridge had to
+         * drop to 0.025 to cross the whole area without repeating. A cloud bank is the
+         * most distant thing in the frame after the sky itself, so it belongs below that
+         * anyway — and unlike the hills it is allowed to come round again, because it
+         * also drifts on its own and one bank of cloud looks much like the next.
+         */
+        factor: 0.012,
         assetId: 'env_hollywood_cloud_01',
         tile: true,
         yOffsetPx: 4,
@@ -462,10 +515,25 @@ export function hollywoodArea(): AreaDefinition {
         // than smears.
         driftPxPerSecond: -3,
       },
+      /*
+       * The two hill layers **cross the area once and do not repeat**, which is a
+       * property of these two numbers together rather than of a new rendering mode.
+       * A panel `W` px wide at factor `f` comes round after `(W - NATIVE_WIDTH) / f`
+       * pixels of driving; sized so that exceeds the whole area, the tile sprite's wrap
+       * is simply never reached, and the Hollywood sign is somewhere you drive past once
+       * instead of wallpaper that recurs every kilometre.
+       *
+       * 5,120 m is 81,920 px, and the streamer runs a chunk past each end. At 0.025 the
+       * 2,816 px ridge covers it with room to spare; at 0.045 the 4,480 px canyon does
+       * the same. The ridge is further away, so it is the slower and the narrower of the
+       * two — a nearer layer needs a *wider* panel, which is the relationship to keep if
+       * these are ever retuned. `HOLLYWOOD_PARALLAX` in the forge holds the widths and
+       * the region-builder test checks the arithmetic.
+       */
       {
         id: 'skyline_far',
         depth: 2,
-        factor: 0.1,
+        factor: 0.025,
         assetId: 'env_hollywood_skyline_far_01',
         // The sign, floodlit, and the warning lamp on the mast above it.
         emissiveAssetId: 'env_hollywood_skyline_far_glow_01',
@@ -475,7 +543,7 @@ export function hollywoodArea(): AreaDefinition {
       {
         id: 'skyline_canyon',
         depth: 3,
-        factor: 0.18,
+        factor: 0.045,
         assetId: 'env_hollywood_skyline_canyon_01',
         // Windows in the hillside houses, scattered up a dark canyon.
         emissiveAssetId: 'env_hollywood_skyline_canyon_glow_01',
@@ -651,7 +719,7 @@ export function hollywoodArea(): AreaDefinition {
        * 64 km with parked cars needs the spawner to be streamed like everything else,
        * which belongs with the traffic work in P10-T7.
        */
-      ...[480, 1120, 2240, 3600, 5200, 7400].map((xM, index) => ({
+      ...[320, 720, 1400, 2200, 3100, 4200].map((xM, index) => ({
         id: `spawn_hollywood_park_${String(index + 2).padStart(2, '0')}`,
         kind: 'vehicle_parking' as const,
         xM,
@@ -855,6 +923,19 @@ export const HOLLYWOOD_LAYOUT = Object.freeze({
   crossings: ALL_CROSSINGS.map((crossing) => crossing.xM),
   junctions: JUNCTIONS,
   frontageCount: FRONTAGES.length,
+  districtLengthM: DISTRICT_LENGTH_M,
+  signalGapM: SIGNAL_GAP_M,
   /** The facade row the background panels' offsets are derived from. */
   facadeScreenY: FACADE_SCREEN_Y,
+  /**
+   * The forged panel widths of the layers that must cross the area without repeating.
+   *
+   * Written out here for the same reason the `yOffsetPx` heights are: the builder does
+   * not depend on the forge, so these are the forge's numbers restated where the layout
+   * that relies on them lives (`RIDGE_FAR_PX`, `CANYON_PX` in
+   * `tools/asset-forge/src/environment/hollywood-parallax.ts`). The test beside this
+   * file checks the arithmetic, which is the part that silently breaks if the area's
+   * width or a layer's factor is ever retuned.
+   */
+  nonRepeatingPanelPx: Object.freeze({ skyline_far: 2816, skyline_canyon: 4480 }),
 });

@@ -497,6 +497,17 @@ describe('generateChunkFill', () => {
     // …and the check is worth something: props do exist either side of it.
     expect(props.some((prop) => prop.xM < clearance.startM)).toBe(true);
     expect(props.some((prop) => prop.xM > clearance.endM)).toBe(true);
+
+    /*
+     * The gap is a real gap. The far arm is drawn *into* the frontage line, so a facade
+     * that merely stopped short of the mouth but resumed inside the kerb returns would
+     * still be standing in the cross street — which is why the generator avoids the
+     * clearance rather than the mouth.
+     */
+    const inside = buildings.filter(
+      (building) => building.xM >= clearance.startM && building.xM <= clearance.endM,
+    );
+    expect(inside).toEqual([]);
   });
 
   it('generates nothing past the area extent', () => {

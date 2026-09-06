@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CHUNK_WIDTH_M, LANE_SPACING_M, getGenerationProfile } from '@carstasy/game-data';
+import {
+  CHUNK_WIDTH_M,
+  LANE_SPACING_M,
+  NATIVE_WIDTH,
+  PIXELS_PER_METER,
+  getGenerationProfile,
+} from '@carstasy/game-data';
 import {
   chunkCountOf,
   clearGenerationCache,
@@ -334,6 +340,80 @@ describe('generation is per chunk, not baked into the package (P2A-T9/T10)', () 
     }
   });
 
+  it('crosses the whole area with the hill layers rather than repeating them', () => {
+    /*
+     * Hills that repeat are the one thing a player reads as fake immediately — the
+     * Hollywood sign coming round again is not a mountain, it is wallpaper. There is no
+     * "do not tile" mode; a tile sprite simply never reaches its wrap if the panel is
+     * wider than the whole drive at that layer's factor, which is a relationship between
+     * three numbers and exactly the kind that rots silently when one of them is retuned.
+     *
+     * A layer at factor `f` shows panel columns `[scrollX * f, scrollX * f + 640)`, so
+     * covering the area needs `areaPx * f + NATIVE_WIDTH` of panel. The streamer runs a
+     * chunk past each end, so the camera travels a little further than the area itself.
+     */
+    const areaPx = HOLLYWOOD_LAYOUT.widthM * PIXELS_PER_METER;
+    const travelPx = areaPx + CHUNK_WIDTH_M * PIXELS_PER_METER;
+    for (const [id, panelPx] of Object.entries(HOLLYWOOD_LAYOUT.nonRepeatingPanelPx)) {
+      const layer = definition.parallaxLayers.find((candidate) => candidate.id === id);
+      expect(layer, id).toBeDefined();
+      const needed = travelPx * (layer?.factor ?? 0) + NATIVE_WIDTH;
+      expect(panelPx, `${id} repeats: ${panelPx}px panel, ${Math.ceil(needed)}px needed`).toBeGreaterThanOrEqual(
+        needed,
+      );
+    }
+  });
+
+  it('keeps the further hill layer the slower one', () => {
+    // The relationship to preserve if these are ever retuned: a nearer layer needs a
+    // *wider* panel, not a narrower one, and the ridge is the far one.
+    const far = definition.parallaxLayers.find((l) => l.id === 'skyline_far');
+    const canyon = definition.parallaxLayers.find((l) => l.id === 'skyline_canyon');
+    expect(far?.factor).toBeLessThan(canyon?.factor ?? 0);
+    expect(HOLLYWOOD_LAYOUT.nonRepeatingPanelPx.skyline_far).toBeLessThan(
+      HOLLYWOOD_LAYOUT.nonRepeatingPanelPx.skyline_canyon,
+    );
+  });
+
+  it('spaces the traffic lights the way an arterial does, not the way a lattice does', () => {
+    /*
+     * Junctions are dense; lights are not. Most cross streets on a boulevard give way,
+     * and a signal on every one of them is what reads as generated rather than built.
+     * The lights are hung on a subset at 300 m to 1 km, rolled per gap so they do not
+     * fall into a rhythm of their own.
+     */
+    const signalled = definition.intersections
+      .filter((junction) => junction.signal !== undefined)
+      .map((junction) => junction.xM)
+      .sort((a, b) => a - b);
+    expect(signalled.length).toBeGreaterThan(1);
+    expect(signalled.length).toBeLessThan(definition.intersections.length);
+
+    const gaps = signalled.slice(1).map((xM, index) => xM - (signalled[index] as number));
+    for (const gap of gaps) {
+      expect(gap, `${gap} m between lights`).toBeGreaterThanOrEqual(HOLLYWOOD_LAYOUT.signalGapM.min);
+      expect(gap, `${gap} m between lights`).toBeLessThanOrEqual(HOLLYWOOD_LAYOUT.signalGapM.max);
+    }
+    // And they are not all the same gap, which a fixed threshold would produce.
+    expect(new Set(gaps.map((gap) => Math.round(gap))).size).toBeGreaterThan(1);
+  });
+
+  it('divides the boulevard into eight even districts', () => {
+    // Region > area > district. Eight equal stretches across 5,120 m, so every district
+    // earns its place in the journey rather than in the atlas.
+    expect(HOLLYWOOD_LAYOUT.widthM).toBe(5120);
+    expect(HOLLYWOOD_LAYOUT.districtLengthM).toBe(640);
+    expect(profile.districts.length).toBe(8);
+    profile.districts.forEach((district, index) => {
+      const expected = HOLLYWOOD_LAYOUT.districtLengthM * (index + 1);
+      if (index === profile.districts.length - 1) {
+        expect(district.untilM).toBe(Number.POSITIVE_INFINITY);
+        return;
+      }
+      expect(district.untilM, district.id).toBe(expected);
+    });
+  });
+
   it('bakes the skeleton and none of the fill, however wide the area is', () => {
     /*
      * The property the size budget below was really guarding, asserted directly rather
@@ -389,8 +469,10 @@ describe('generation is per chunk, not baked into the package (P2A-T9/T10)', () 
   it('changes character along the boulevard rather than repeating one district', () => {
     /*
      * The reason districts exist. A seed only ever varies *within* a character, so one
-     * profile stretched over 64 km would be the same three blocks re-rolled five hundred
-     * times — the street-level version of a background that loops every seven seconds.
+     * profile stretched over the whole boulevard would be the same three blocks
+     * re-rolled — the street-level version of a background that loops every seven
+     * seconds. Chunk 4 is in the theatre district (0–640 m) and chunk 32 up the canyon
+     * (3,840–4,480 m); the eight districts are 640 m each across the 5,120 m area.
      */
     const stylesAt = (chunkIndex: number): Set<string> =>
       new Set(
@@ -399,7 +481,7 @@ describe('generation is per chunk, not baked into the package (P2A-T9/T10)', () 
         ),
       );
     const theatre = stylesAt(4);
-    const canyon = stylesAt(360);
+    const canyon = stylesAt(32);
     expect(theatre.size).toBeGreaterThan(0);
     expect(canyon.size).toBeGreaterThan(0);
     expect([...theatre].sort()).not.toEqual([...canyon].sort());
@@ -408,7 +490,7 @@ describe('generation is per chunk, not baked into the package (P2A-T9/T10)', () 
     expect(generateChunkFill(definition, profile, 4).surfaces.pavingAssetId).toBe(
       'road_sidewalk_terrazzo_01',
     );
-    expect(generateChunkFill(definition, profile, 360).surfaces.pavingAssetId).toBe(
+    expect(generateChunkFill(definition, profile, 32).surfaces.pavingAssetId).toBe(
       'road_sidewalk_dirt_01',
     );
   });

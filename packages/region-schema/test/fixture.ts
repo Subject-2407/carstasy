@@ -24,6 +24,9 @@ const REGION: Region = {
   id: 'testville',
   name: 'Testville',
   country: 'US',
+  // Los Angeles is a right-hand-traffic region; it decides which kerb a
+  // junction's signal heads stand on (`signalKerbFor`).
+  driveSide: 'right',
   timezone: 'America/Los_Angeles',
   latitude: 34.05,
   longitude: -118.24,

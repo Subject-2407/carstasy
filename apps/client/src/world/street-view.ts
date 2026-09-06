@@ -31,7 +31,6 @@ import {
   BUILDING_PIECES,
   DEFAULT_PEDESTRIAN_PATH_WIDTH_M,
   JUNCTION_ARM_PX,
-  JUNCTION_FAR_ARM_PX,
   LANE_SPACING_M,
   LANE_SPACING_PX,
   SIGNAL_HEAD_PX,
@@ -47,6 +46,7 @@ import {
   intersectionsInSpan,
   junctionSurfaceAssetId,
   laneBand,
+  signalKerbFor,
   laneCentreY,
   pathBand,
   propInBounds,
@@ -67,7 +67,7 @@ import type {
   Road,
   TrafficSignal,
 } from '@carstasy/region-schema';
-import type { SignalAspect } from '@carstasy/shared-types';
+import type { DriveSide, SignalAspect } from '@carstasy/shared-types';
 import { DEPTH_BIAS, PIXELS_PER_METER, depthFor, localY } from './world-geometry.js';
 import { hashStringToSeed } from '@carstasy/utilities';
 import {
@@ -270,6 +270,16 @@ export interface StreetViewOptions {
   container: Phaser.GameObjects.Container;
   pools: StreetViewPools;
   /**
+   * Which side of the road the region drives on.
+   *
+   * Passed in rather than read off the area, because it is a property of the *region*
+   * (`Region.driveSide`) and an area does not carry one — the same reason the lighting
+   * profile is handed in rather than looked up. Defaults to the right, which is what
+   * every region in the game is so far and what a missing value should not silently
+   * turn into a street signalled on the wrong side.
+   */
+  driveSide?: DriveSide;
+  /**
    * The generated fill for a chunk.
    *
    * Injected rather than called directly so this class needs no opinion about seeds or
@@ -292,6 +302,7 @@ export class StreetView {
   private readonly container: Phaser.GameObjects.Container;
   private readonly pools: StreetViewPools;
   private readonly fill: (index: number) => ChunkFill;
+  private readonly driveSide: DriveSide;
   private lighting: StreetLighting = DAYLIGHT;
 
   constructor(options: StreetViewOptions) {
@@ -300,6 +311,7 @@ export class StreetView {
     this.container = options.container;
     this.pools = options.pools;
     this.fill = options.fill;
+    this.driveSide = options.driveSide ?? 'right';
   }
 
   private tile(
@@ -662,6 +674,13 @@ export class StreetView {
     const fromPx = Math.round(metresToPixels(mouth.startM));
     const widthPx = Math.round(metresToPixels(mouth.endM)) - fromPx;
 
+    /*
+     * Both arms, and both the same depth. An arm is a pathway with road on it: room for
+     * a cross-street vehicle to sit and for people to walk over, and nothing else. It
+     * does not depict the street continuing — the far one used to, first in perspective
+     * and then capped with the cross street's own kerb and pavement, and both read as a
+     * road going nowhere rather than as a turning off this one.
+     */
     if (hasArm(junction, 'far')) {
       this.drawArm(content, junction, surfaces, {
         fromPx,
@@ -674,7 +693,6 @@ export class StreetView {
         edgePx: localY({ lateralM: farEdgeY }),
         outward: -1,
         depthAt: farEdgeY,
-        depthOfCap: farEdgeY - JUNCTION_FAR_ARM_PX / PIXELS_PER_METER,
       });
     }
 
@@ -685,7 +703,6 @@ export class StreetView {
         edgePx: localY({ lateralM: nearEdgeY }),
         outward: 1,
         depthAt: nearEdgeY,
-        depthOfCap: null,
       });
     }
 
@@ -711,27 +728,23 @@ export class StreetView {
       }
     }
 
-    if (junction.signal !== undefined) this.drawSignals(content, junction, junction.signal, farEdgeY);
+    if (junction.signal !== undefined) this.drawSignals(content, junction, junction.signal, road);
   }
 
   /**
    * One arm of a junction: the cross street, seen end-on.
    *
-   * Assembled from the *district's* own lane tiles rather than from a baked panel,
-   * which is the whole point of the rebuild. A junction is part of the street it is cut
-   * into, and that street changes material along its length — asphalt through the
-   * theatre district, 1930s concrete slab at Vine, freeway chipseal under the 101. A
-   * painted mouth was asphalt everywhere.
+   * A band of the district's own road material between two kerbs, with a crossing over
+   * it, exactly as deep as the pavement it replaces. That is the whole thing, and it is
+   * the third attempt at it — the first drew the street receding to a vanishing point,
+   * the second drew it plain but capped it with the cross street's kerb and pavement,
+   * and both were the same mistake: a side view cannot show depth it does not have, and
+   * a picture of one reads as a picture. What is left is honest about being a mouth, and
+   * it is what a front-view NPC (P10-T7) will stand in and what a pedestrian crosses.
    *
-   * No perspective either. The camera is orthographic and nothing else in the world
-   * converges, so an arm that did read as a poster hung in a hole in the frontage. What
-   * is drawn is a band of road between two kerbs with a crossing over it — and room, in
-   * the far arm, for the front-view traffic P10-T7 will park in it.
-   *
-   * The far arm gets `JUNCTION_FAR_ARM_PX` and closes with the cross street's own kerb
-   * and pavement. The near arm gets the pavement depth and stops, because the near
-   * pavement's far edge is the bottom of the world (`groundScreenYFor` puts it on the
-   * HUD's top row) and there is nothing below it to run a street into.
+   * The surface comes from the district (`junctionSurfaceAssetId`), so a junction in the
+   * concrete-slab stretch is concrete and one under the freeway is chipseal, with no new
+   * artwork for either.
    */
   private drawArm(
     content: ChunkContent,
@@ -746,12 +759,9 @@ export class StreetView {
       outward: -1 | 1;
       /** Lateral the arm sorts at — the carriageway edge it meets. */
       depthAt: number;
-      /** Lateral the closing pavement sorts at, or `null` on an arm that does not close. */
-      depthOfCap: number | null;
     },
   ): void {
-    const { pavementDepth, roadDepth, kerbDepth, capDepth, sideKerbWidth, crossingDepth, crossingOffset } =
-      JUNCTION_ARM_PX;
+    const { depth: armDepth, sideKerbWidth, crossingDepth, crossingOffset } = JUNCTION_ARM_PX;
     const { fromPx, widthPx, edgePx, outward } = arm;
     const depth = depthFor(arm.depthAt, DEPTH_BIAS.kerb + 1);
 
@@ -759,28 +769,22 @@ export class StreetView {
     const rowAt = (out: number, size: number): number =>
       outward < 0 ? edgePx - out - size : edgePx + out;
 
-    const roadRun = arm.depthOfCap === null ? pavementDepth : pavementDepth + roadDepth;
-    const laneKey = (surfaces.laneAssetIds ?? STREET_TEXTURES.lane)[0] as string;
-
     /*
      * The carriageway, in the district's own material — a flat variant of it, not the
      * lane tile. A lane tile carries the crown of a lane, a gradient built to tile
      * along the street, and running one up an arm repeats it every twenty pixels and
-     * turns the cross street into a ladder. `junctionSurfaceAssetId` names the flat one;
-     * a material nobody has forged one for falls back to the lane tile, which bands a
-     * little but is never missing.
-     *
-     * One tile sprite for the whole arm rather than a band per lane: a cross street's
-     * lanes run into the screen, so there are no lane bands to align to.
+     * turns the cross street into a ladder. A material nobody has forged a flat variant
+     * for falls back to the lane tile, which bands a little but is never missing.
      */
+    const laneKey = (surfaces.laneAssetIds ?? STREET_TEXTURES.lane)[0] as string;
     const surfaceKey = junctionSurfaceAssetId(laneKey);
     this.tile(
       content,
       surfaceKey !== null && this.scene.textures.exists(surfaceKey) ? surfaceKey : laneKey,
       fromPx,
-      rowAt(0, roadRun),
+      rowAt(0, armDepth),
       widthPx,
-      roadRun,
+      armDepth,
       depth,
     );
 
@@ -790,9 +794,9 @@ export class StreetView {
         content,
         JUNCTION_TEXTURES.sideKerb,
         side === 0 ? fromPx : fromPx + widthPx - sideKerbWidth,
-        rowAt(0, roadRun),
+        rowAt(0, armDepth),
         sideKerbWidth,
-        roadRun,
+        armDepth,
         depth + 1,
       );
       kerb?.setFlipX(side === 1);
@@ -812,39 +816,21 @@ export class StreetView {
       crossingDepth,
       depth + 2,
     );
-
-    // The far arm closes with the cross street's own kerb and a strip of its pavement.
-    if (arm.depthOfCap === null) return;
-    const capDepthValue = depthFor(arm.depthOfCap, DEPTH_BIAS.kerb);
-    this.tile(
-      content,
-      STREET_TEXTURES.kerbFar,
-      fromPx,
-      rowAt(pavementDepth + roadDepth, kerbDepth),
-      widthPx,
-      kerbDepth,
-      capDepthValue,
-    );
-    this.tile(
-      content,
-      surfaces.pavingAssetId ?? STREET_TEXTURES.paving,
-      fromPx,
-      rowAt(pavementDepth + roadDepth + kerbDepth, capDepth),
-      widthPx,
-      capDepth,
-      capDepthValue,
-    );
     void junction;
   }
 
   /**
    * Two heads per signalled junction, one for each direction of travel.
    *
-   * **Both on the far kerb**, and that is a rendering decision rather than a traffic
-   * one: a head is a hundred and twenty-eight pixels tall, and the near kerb is in
-   * front of the car, so a signal there would stand between the camera and the player
-   * every couple of hundred metres. Real junctions do signal both kerbs; a side view
-   * cannot afford the near one.
+   * **Each on the kerb its own traffic can see**, which on the right-hand side of the
+   * road means the near pavement for a driver heading `+x` and the far one for a driver
+   * heading `-x`. That does put a mast in the foreground at every signalled junction,
+   * and an earlier version put both on the far kerb to avoid exactly that — but a
+   * signal on the wrong side of the road is not furniture in the wrong place, it is a
+   * rule nobody can read, and the near-side head is the one a driver actually stops at.
+   *
+   * The side comes from `Region.driveSide` rather than from a constant here, so a
+   * left-hand region is a data change (`signalKerbFor`).
    *
    * Each stands *beyond* the mouth from the direction it serves, with its arm reaching
    * back over the road — which is where a driver stopped at the line can actually see
@@ -854,16 +840,30 @@ export class StreetView {
     content: ChunkContent,
     junction: Intersection,
     signal: TrafficSignal,
-    farEdgeY: number,
+    road: Road,
   ): void {
+    const lanes = [...road.lanes].sort((a, b) => a.index - b.index);
     const mouth = intersectionMouth(junction);
-    const kerbY = localY({ lateralM: farEdgeY }) - KERB_PX;
-    const depth = depthFor(farEdgeY, DEPTH_BIAS.prop);
     const { width, postX, digitX, digitWidth, digitGap, height, digitY: digitRow } = SIGNAL_HEAD_PX;
     /** How far the mast stands from the canvas centre. The post is not centred. */
     const postOffset = postX - width / 2;
+    /*
+     * Which kerb a head stands on is the region's, not this renderer's. Los Angeles
+     * drives on the right, so a driver heading +x reads the head on the *near* pavement
+     * and one heading -x reads the far one — and a left-hand region would swap them
+     * with no change here at all.
+     */
+    const driveSide = this.driveSide;
 
     for (const facing of [1, -1] as const) {
+      const kerb = signalKerbFor(driveSide, facing);
+      const edgeY =
+        kerb === 'far'
+          ? laneBand(road, lanes[0] as (typeof lanes)[number]).topY
+          : laneBand(road, lanes[lanes.length - 1] as (typeof lanes)[number]).bottomY;
+      const kerbY = localY({ lateralM: edgeY }) + (kerb === 'far' ? -KERB_PX : KERB_PX);
+      const depth = depthFor(edgeY, DEPTH_BIAS.prop);
+
       /*
        * Beyond the junction as seen by the traffic it serves, with the arm reaching
        * back over the road — which is where a driver stopped at the line can actually

@@ -11,6 +11,7 @@ import type { AreaId, AreaInstanceId, EventInstanceId, RegionId } from './ids.js
 import type { AreaWeatherModifiers } from './area.js';
 import type {
   AcousticZone,
+  DriveSide,
   PrecipitationType,
   SurfaceType,
   TimeState,
@@ -66,6 +67,16 @@ export interface Region {
   timezone: string;
   latitude: number;
   longitude: number;
+  /**
+   * Which side of the road this region drives on (The design specification "traffic rules").
+   *
+   * Region-level because it is a property of the *country*, not of a street, and every
+   * area inside a region inherits it. What reads it: which kerb a junction's signal
+   * head stands on, which lane an approach uses, and eventually which way NPC traffic
+   * turns. Los Angeles is `right`; a Tokyo or London region would say `left` and the
+   * same code would put the heads on the other kerb with no other change.
+   */
+  driveSide: DriveSide;
   areaIds: readonly AreaId[];
   defaultAreaId: AreaId;
   audioProfile: RegionAudioProfile;

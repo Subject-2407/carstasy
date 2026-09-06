@@ -733,29 +733,28 @@ function forgeTrafficSignal(): PixelCanvas {
   }
 
   /*
-   * Two heads hanging from it, lenses in their *unlit* ramp ends. A dark red lens is
-   * still recognisably red, which matters: the aspect has to be readable from the shape
-   * of the head before any glow is composited over it, and at two pixels a lens there
-   * is not much shape to go on.
+   * One head, lenses in their *unlit* ramp ends. A dark red lens is still recognisably
+   * red, which matters: the aspect has to be readable from the shape of the head before
+   * any glow is composited over it, and at two pixels a lens there is not much shape to
+   * go on.
+   *
+   * One rather than the two it carried a moment ago. Both showed the same aspect, so
+   * the second was the same light twice — and a junction stands four of these, which
+   * put eight heads across a forty-metre frame.
    */
   const unlit = ['light_tail_00', 'light_amber_00', 'foliage_00'] as const;
-  for (const centreX of lensX) {
-    const headX = centreX - 4;
-    canvas.fillRect(headX, 18, 9, 24, 'metal_01');
-    canvas.hLine(headX, 18, 9, 'metal_03');
-    canvas.vLine(headX, 18, 24, 'metal_02');
-    lensY.forEach((centreY, index) => {
-      canvas.fillCircle(centreX, centreY, lensRadius, unlit[index] as string);
-      // A visor hood over each lens, which is what stops the sun reading as a green.
-      canvas.hLine(headX + 1, centreY - lensRadius - 1, 7, 'metal_00');
-    });
-  }
+  const headX = lensX - 4;
+  canvas.fillRect(headX, 18, 9, 24, 'metal_01');
+  canvas.hLine(headX, 18, 9, 'metal_03');
+  canvas.vLine(headX, 18, 24, 'metal_02');
+  lensY.forEach((centreY, index) => {
+    canvas.fillCircle(lensX, centreY, lensRadius, unlit[index] as string);
+    // A visor hood over each lens, which is what stops the sun reading as a green.
+    canvas.hLine(headX + 1, centreY - lensRadius - 1, 7, 'metal_00');
+  });
 
-  /*
-   * The countdown recess, under the outer head only. Both heads show the same aspect,
-   * so a second counter would be the same number twice — and at three pixels a glyph,
-   * clutter rather than redundancy.
-   */
+  // The countdown recess, under the head.
+
   const panelX = digitX - 2;
   const panelWidth = digitWidth * 2 + digitGap + 4;
   canvas.fillRect(panelX, digitY - 2, panelWidth, SIGNAL_HEAD_PX.digitHeight + 4, 'ink_01');
@@ -773,7 +772,7 @@ const LENS_COLOURS = Object.freeze({
 });
 
 /**
- * One lit lens, on both heads, as an additive overlay on the head's own canvas.
+ * One lit lens, as an additive overlay on the head's own canvas.
  *
  * Same canvas and same origin as the fitting, so the two cannot drift: the client draws
  * this straight over the head and whichever aspect the program says is showing is the
@@ -789,10 +788,8 @@ function forgeSignalLens(index: 0 | 1 | 2): PixelCanvas {
   const canvas = new PixelCanvas(width, height);
   const centreY = lensY[index] as number;
 
-  for (const centreX of lensX) {
-    canvas.fillCircle(centreX, centreY, lensRadius, LENS_COLOURS.lit[index] as string);
-    canvas.plot(centreX, centreY, LENS_COLOURS.core[index] as string);
-  }
+  canvas.fillCircle(lensX, centreY, lensRadius, LENS_COLOURS.lit[index] as string);
+  canvas.plot(lensX, centreY, LENS_COLOURS.core[index] as string);
   return canvas;
 }
 
@@ -815,21 +812,18 @@ function forgeSignalBloom(index: 0 | 1 | 2): PixelCanvas {
   const centreY = lensY[index] as number;
   const reach = lensRadius + 3;
 
-  for (const centreX of lensX) {
-    for (let dy = -reach; dy <= reach; dy++) {
-      for (let dx = -reach; dx <= reach; dx++) {
-        const distance = dx * dx + dy * dy;
-        // Outside the lens itself — that is the lens overlay's job — and inside the
-        // spill radius.
-        if (distance <= lensRadius * lensRadius) continue;
-        if (distance > reach * reach) continue;
-        const x = centreX + dx;
-        const y = centreY + dy;
-        // Thinning outward: every other pixel near the lamp, every fourth at the edge.
-        const near = distance <= (lensRadius + 1) * (lensRadius + 1);
-        if (near ? (x + y) % 2 === 0 : (x + y) % 4 !== 0) continue;
-        canvas.plot(x, y, LENS_COLOURS.lit[index] as string);
-      }
+  for (let dy = -reach; dy <= reach; dy++) {
+    for (let dx = -reach; dx <= reach; dx++) {
+      const distance = dx * dx + dy * dy;
+      // Outside the lens itself — that is the lens overlay's job — and inside the spill.
+      if (distance <= lensRadius * lensRadius) continue;
+      if (distance > reach * reach) continue;
+      const x = lensX + dx;
+      const y = centreY + dy;
+      // Thinning outward: every other pixel near the lamp, every fourth at the edge.
+      const near = distance <= (lensRadius + 1) * (lensRadius + 1);
+      if (near ? (x + y) % 2 === 0 : (x + y) % 4 !== 0) continue;
+      canvas.plot(x, y, LENS_COLOURS.lit[index] as string);
     }
   }
   return canvas;
