@@ -10,24 +10,31 @@
  * ## Districts
  *
  * A profile is a list of **districts**, and that is the only shape it has. An area with
- * uniform character declares one district covering the whole width; Hollywood, which is
- * 64 km long, declares eight.
+ * uniform character declares one district covering the whole width; Hollywood declares
+ * eight, one per 640 m of its 5,120.
  *
  * The districts exist because length alone is not content. The first plan for widening
  * Hollywood was to keep one profile and let the seed vary — and a seed only ever varies
- * *within* a character, so 64 km of `losangeles_boulevard` would have been the same
- * three blocks re-rolled five hundred times. It is the same failure the parallax panels
+ * *within* a character, so a whole boulevard of `losangeles_boulevard` would have been
+ * the same three blocks re-rolled a hundred times. It is the same failure the parallax panels
  * had at 512 px, one order of magnitude larger: what the eye locks onto is not the
  * repeat, it is the absence of change. Eight districts mean the drive goes theatre
  * district, Walk of Fame, boulevard sprawl, tower cluster, freeway underpass,
  * residential palms, hillside canyon, Strip approach — and the dense signature detail
  * (terrazzo stars, marquee signs, ticket kiosks) is confined to the stretch it belongs
- * to instead of repeating for forty miles.
+ * to instead of repeating the length of the area.
  *
  * District boundaries are **absolute metres**, which does couple a multi-district
- * profile to one area's width. That is honest: a profile describing a specific 64 km
- * journey is that area's profile, and the five single-district profiles below stay
- * genuinely reusable.
+ * profile to one area's width. That is honest: a profile describing a specific journey
+ * is that area's profile, and the five single-district profiles below stay genuinely
+ * reusable.
+ *
+ * Hollywood's eight are **evenly spaced**, 640 m each across its 5,120 m. Unevenly
+ * weighted districts were the earlier version, sized by how much of the real corridor
+ * each stood for — and at 64 km that meant the residential stretch alone was twelve
+ * kilometres of bungalows. Once the area came down to a length somebody drives end to
+ * end, every district has to earn its place in the journey rather than in the atlas,
+ * and eight equal stretches is what gives each of them one.
  *
  * ## Both sides of the street
  *
@@ -628,7 +635,7 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
      */
     {
       id: 'theatre_district',
-      untilM: 2560,
+      untilM: 640,
       building: {
         styleWeights: { moderne: 0.45, stucco: 0.3, brick: 0.15, office: 0.1 },
         heightM: { min: 8, max: 26 },
@@ -673,7 +680,7 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
      */
     {
       id: 'walk_of_fame',
-      untilM: 7168,
+      untilM: 1280,
       building: {
         styleWeights: { stucco: 0.4, brick: 0.3, moderne: 0.2, office: 0.1 },
         heightM: { min: 6, max: 20 },
@@ -717,7 +724,7 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
      */
     {
       id: 'boulevard_sprawl',
-      untilM: 16384,
+      untilM: 1920,
       building: {
         styleWeights: { stucco: 0.55, brick: 0.25, office: 0.2 },
         heightM: { min: 4, max: 14 },
@@ -753,7 +760,7 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
      */
     {
       id: 'vine_tower_cluster',
-      untilM: 21504,
+      untilM: 2560,
       building: {
         styleWeights: { office: 0.6, moderne: 0.25, brick: 0.15 },
         heightM: { min: 22, max: 64 },
@@ -788,7 +795,7 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
      */
     {
       id: 'underpass_industrial',
-      untilM: 27648,
+      untilM: 3200,
       building: {
         styleWeights: { brick: 0.6, stucco: 0.25, office: 0.15 },
         heightM: { min: 5, max: 16 },
@@ -834,7 +841,7 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
      */
     {
       id: 'residential_palms',
-      untilM: 39936,
+      untilM: 3840,
       building: {
         styleWeights: { stucco: 0.7, brick: 0.3 },
         heightM: { min: 3, max: 8 },
@@ -871,7 +878,7 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
      */
     {
       id: 'hillside_canyon',
-      untilM: 52224,
+      untilM: 4480,
       building: {
         styleWeights: { stucco: 0.65, brick: 0.2, moderne: 0.15 },
         heightM: { min: 3, max: 10 },

@@ -465,6 +465,9 @@ export class WorldScene extends Phaser.Scene {
       definition: this.definition,
       container: gameplay.container,
       fill: (index) => this.chunkFill(profile, index),
+      // Which kerb a junction's signal heads stand on. A region property, not an area
+      // one, so it comes from here rather than out of the baked area package.
+      ...(this.region === null ? {} : { driveSide: this.region.driveSide }),
       pools: {
         tiles: new ObjectPool({
           create: () => this.add.tileSprite(0, 0, 1, 1, '__MISSING'),

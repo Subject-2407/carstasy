@@ -88,6 +88,9 @@ export function losAngelesRegion(): Region {
     id: 'losangeles',
     name: 'Los Angeles',
     country: 'US',
+    // Los Angeles is a right-hand-traffic region; it decides which kerb a
+    // junction's signal heads stand on (`signalKerbFor`).
+    driveSide: 'right',
     timezone: 'America/Los_Angeles',
     latitude: 34.0522,
     longitude: -118.2437,

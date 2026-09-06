@@ -10,6 +10,8 @@ import type { Intersection, TrafficSignal } from '../src/index.js';
 import {
   JUNCTION_TEXTURES,
   SIGNAL_DIGIT_ASSET_IDS,
+  approachAspectAt,
+  armApproach,
   crossAspectAt,
   hasArm,
   inClearance,
@@ -26,7 +28,9 @@ import {
   signalAt,
   signalBloomAssetId,
   signalCountdown,
+  roadApproach,
   signalCycleSeconds,
+  signalKerbFor,
   signalLensAssetId,
   stopLineM,
 } from '../src/index.js';
@@ -225,6 +229,62 @@ describe('signalCountdown', () => {
   it('clamps to the two digits the head has room for', () => {
     const long: TrafficSignal = { ...SIGNAL, phases: [{ aspect: 'green', seconds: 300 }] };
     expect(signalCountdown(signalAt(long, 0))).toBe(99);
+  });
+});
+
+describe('the four approaches', () => {
+  it('names the approach a vehicle is using, whichever way it came in', () => {
+    expect(roadApproach(1)).toBe('forward');
+    expect(roadApproach(-1)).toBe('backward');
+    expect(armApproach('far')).toBe('far');
+    expect(armApproach('near')).toBe('near');
+  });
+
+  it('answers each of the four separately, so a vehicle asks about its own light', () => {
+    /*
+     * The query P10-T7 makes: a car knows which way it is going, not that the boulevard
+     * runs one program and the cross street its complement. Both boulevard approaches
+     * share an aspect and both arms share the other, which is an ordinary two-phase
+     * junction — and is exactly what makes "one side red, the other side can go" true.
+     */
+    for (const seconds of [0, 15, 33, 40, 50]) {
+      const main = signalAt(SIGNAL, seconds).aspect;
+      const cross = crossAspectAt(SIGNAL, seconds);
+      expect(approachAspectAt(SIGNAL, 'forward', seconds)).toBe(main);
+      expect(approachAspectAt(SIGNAL, 'backward', seconds)).toBe(main);
+      expect(approachAspectAt(SIGNAL, 'far', seconds)).toBe(cross);
+      expect(approachAspectAt(SIGNAL, 'near', seconds)).toBe(cross);
+    }
+  });
+
+  it('never shows green to a boulevard approach and a cross approach at once', () => {
+    // The property the derived complement exists to guarantee. Two independently
+    // authored programs at one junction is how a green light and a walk signal end up
+    // lit together; this cannot.
+    for (let seconds = 0; seconds < 60; seconds += 0.25) {
+      const boulevard = approachAspectAt(SIGNAL, 'forward', seconds) === 'green';
+      const cross = approachAspectAt(SIGNAL, 'far', seconds) === 'green';
+      expect(boulevard && cross, `${seconds}s`).toBe(false);
+    }
+  });
+});
+
+describe('signalKerbFor', () => {
+  it('puts a head on the kerb its own traffic can see', () => {
+    /*
+     * Right-hand traffic: heading +x your right is the near pavement, heading -x it is
+     * the far one. That does stand a mast in the foreground at every signalled junction,
+     * and it is still the right answer — a signal on the wrong side of the road is not
+     * furniture in the wrong place, it is a rule nobody can read.
+     */
+    expect(signalKerbFor('right', 1)).toBe('near');
+    expect(signalKerbFor('right', -1)).toBe('far');
+  });
+
+  it('mirrors for a left-hand region, with no other change', () => {
+    // The whole reason this is `Region.driveSide` data rather than a constant.
+    expect(signalKerbFor('left', 1)).toBe('far');
+    expect(signalKerbFor('left', -1)).toBe('near');
   });
 });
 

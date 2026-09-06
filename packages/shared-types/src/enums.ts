@@ -115,6 +115,45 @@ export type PedestrianPathKind = (typeof PedestrianPathKind)[keyof typeof Pedest
 export const PEDESTRIAN_PATH_KINDS = values(PedestrianPathKind);
 
 /**
+ * Which side of the road a region drives on.
+ *
+ * Data rather than an assumption, because it decides geometry: on the right, the kerb
+ * to a driver's right is the near one when travelling `+x` and the far one when
+ * travelling `-x`, and a signal head belongs on the kerb its traffic can see.
+ */
+export const DriveSide = {
+  Left: 'left',
+  Right: 'right',
+} as const;
+export type DriveSide = (typeof DriveSide)[keyof typeof DriveSide];
+export const DRIVE_SIDES = values(DriveSide);
+
+/**
+ * One of the four ways into a junction, as seen by the traffic using it.
+ *
+ * A side view flattens a crossroads into two directions along the street and two into
+ * the screen, and those are the four. Named by *where the traffic goes* rather than by
+ * compass, because the boulevard does not run east-west everywhere and `Facing` already
+ * means `+x`.
+ *
+ * The point of naming them at all is that each is separately answerable: an NPC on any
+ * of the four asks what its own approach sees (`approachAspectAt`), rather than a
+ * caller having to know that the boulevard and the cross street are complements.
+ */
+export const SignalApproach = {
+  /** Boulevard traffic travelling `+x`. */
+  Forward: 'forward',
+  /** Boulevard traffic travelling `-x`. */
+  Backward: 'backward',
+  /** Cross-street traffic entering from the far arm. */
+  Far: 'far',
+  /** Cross-street traffic entering from the near arm. */
+  Near: 'near',
+} as const;
+export type SignalApproach = (typeof SignalApproach)[keyof typeof SignalApproach];
+export const SIGNAL_APPROACHES = values(SignalApproach);
+
+/**
  * What a vehicle signal is showing (SRS §9.3 "traffic rules").
  *
  * The *vehicle* aspect only. A pedestrian head is the complement of it and is derived

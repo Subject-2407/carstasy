@@ -76,19 +76,25 @@ describe('the junction set', () => {
     expect(painted.some((n) => n === 0)).toBe(true);
     // …and it fits inside the arm it lies on, clear of the boulevard.
     expect(JUNCTION_ARM_PX.crossingOffset + JUNCTION_ARM_PX.crossingDepth).toBeLessThanOrEqual(
-      JUNCTION_ARM_PX.pavementDepth + JUNCTION_ARM_PX.roadDepth,
+      JUNCTION_ARM_PX.depth,
     );
   });
 
-  it('leaves the far arm deep enough for a car to sit in, and the near arm as deep as it can be', () => {
+  it('keeps both arms exactly as deep as the pavement they replace', () => {
     /*
-     * The far arm has to hold a front-view NPC eventually (P10-T7), which is why it is
-     * more than the pavement it replaces. The near arm cannot be: the near pavement's
-     * far edge is the bottom of the world — `groundScreenYFor` puts it on the HUD's top
-     * row — so there is no screen below it to run a street into.
+     * An arm is a pathway with road on it and nothing more: somewhere a cross-street
+     * vehicle can sit and somewhere people can walk over. It does not depict the street
+     * continuing — two versions tried, one in perspective and one capped with the cross
+     * street's own kerb and pavement, and both read as a road going nowhere.
+     *
+     * Twenty-eight pixels is what the near arm can be at all (the near pavement's far
+     * edge is the bottom of the world, `groundScreenYFor`), and a front-view sedan is
+     * about twenty-three pixels tall, so it is also enough.
      */
-    expect(JUNCTION_ARM_PX.roadDepth).toBeGreaterThanOrEqual(32);
-    expect(JUNCTION_ARM_PX.pavementDepth).toBe(28);
+    expect(JUNCTION_ARM_PX.depth).toBe(28);
+    expect(JUNCTION_ARM_PX.crossingOffset + JUNCTION_ARM_PX.crossingDepth).toBeLessThanOrEqual(
+      JUNCTION_ARM_PX.depth,
+    );
   });
 
   it('draws a stop line one lane deep, so the renderer can put it anywhere', () => {

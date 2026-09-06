@@ -100,10 +100,28 @@ function streamFor(label: string): Rng {
 export const CLOUD_PX = 1024;
 export const CLOUD_HEIGHT_PX = 88;
 
-export const RIDGE_FAR_PX = 1536;
+/*
+ * The two hill layers are **wider than the area**, and that is the whole point of these
+ * numbers rather than an art decision.
+ *
+ * A tiled panel repeats, and hills that repeat are the one thing a player reads as fake
+ * immediately — the Hollywood sign coming round again is not a mountain, it is
+ * wallpaper. So each is sized to cover the entire drive at its own parallax factor:
+ * a layer at factor `f` over an area `A` pixels wide needs `A * f + NATIVE_WIDTH` of
+ * panel, and past that the tile sprite's wrap is simply never reached.
+ *
+ * Hollywood is 5,120 m — 81,920 px, plus a chunk of overscan at each end — so at 0.025
+ * the ridge needs about 2,720 px and at 0.045 the canyon about 4,390. The margin above
+ * those is deliberate slack for a camera that overshoots at an area link.
+ *
+ * The ridge is the *further* of the two and therefore the slower and the narrower, which
+ * is the relationship worth keeping if these numbers are ever retuned: a nearer layer
+ * needs a wider panel, not a narrower one.
+ */
+export const RIDGE_FAR_PX = 2816;
 export const RIDGE_FAR_HEIGHT_PX = 128;
 
-export const CANYON_PX = 1280;
+export const CANYON_PX = 4480;
 export const CANYON_HEIGHT_PX = 96;
 
 export const LOWRISE_PX = 2048;

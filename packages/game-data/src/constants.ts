@@ -147,18 +147,12 @@ export const SIGNAL_HEAD_PX = Object.freeze({
   height: 100,
   /** Centre column of the mast. Not the canvas centre — see above. */
   postX: 80,
-  /** Centre columns of the two heads' lenses, outer head first. */
-  lensX: Object.freeze([26, 58]),
+  /** Centre column of the head's lenses, out over the carriageway. */
+  lensX: 26,
   /** Centre rows of the three lenses, in `SIGNAL_ASPECTS` order: red, amber, green. */
   lensY: Object.freeze([24, 31, 38]),
   lensRadius: 2,
-  /**
-   * Top-left of the first countdown digit, under the *outer* head.
-   *
-   * One display rather than two. Both heads show the same aspect, so two counters would
-   * be the same number twice, and at three pixels a glyph the second one is clutter
-   * rather than redundancy.
-   */
+  /** Top-left of the first countdown digit, in the recess under the head. */
   digitX: 23,
   digitY: 45,
   /** One digit's cell. Two of them, `digitGap` apart, make the display. */
@@ -186,27 +180,26 @@ export const SIGNAL_HEAD_PX = Object.freeze({
  * is no screen below it to run a street into.
  */
 export const JUNCTION_ARM_PX = Object.freeze({
-  /** The kerb and pavement the mouth replaces: the same depth on both sides. */
-  pavementDepth: 28,
-  /** How much of the cross street's own carriageway the far arm shows. */
-  roadDepth: 40,
-  /** The cross street's kerb face, matching the boulevard's. */
-  kerbDepth: 4,
-  /** The strip of the cross street's pavement that closes the far arm off. */
-  capDepth: 12,
+  /**
+   * How deep an arm runs: exactly the kerb and pavement the mouth replaces, on both
+   * sides.
+   *
+   * An arm is a *pathway with road on it*, and nothing more. The two things it has to
+   * hold are somewhere for a cross-street vehicle to sit — a front-view sedan is about
+   * twenty-three pixels tall, so twenty-eight is enough — and somewhere for people to
+   * walk over. It does not depict the street continuing, and two earlier versions that
+   * tried both failed the same way: a perspective panel read as a poster hung in the
+   * frontage, and a plain band capped with the cross street's own kerb and pavement
+   * read as a road going nowhere. A side view cannot show depth it does not have, and
+   * pretending otherwise looks worse than not trying.
+   */
+  depth: 28,
   /** The kerb running up each side of an arm. */
   sideKerbWidth: 4,
   /** The compressed crossing over the arm, and how far out from the boulevard it sits. */
   crossingDepth: 12,
   crossingOffset: 8,
 });
-
-/** Total depth of the far arm, native pixels. */
-export const JUNCTION_FAR_ARM_PX =
-  JUNCTION_ARM_PX.pavementDepth +
-  JUNCTION_ARM_PX.roadDepth +
-  JUNCTION_ARM_PX.kerbDepth +
-  JUNCTION_ARM_PX.capDepth;
 
 /**
  * How close a lane change must bring a vehicle to the target centreline before it

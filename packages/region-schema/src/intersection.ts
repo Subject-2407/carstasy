@@ -53,12 +53,14 @@ import {
   STOP_LINE_SETBACK_M,
 } from '@carstasy/game-data';
 import type {
+  DriveSide,
   Facing,
   IntersectionArm,
   IntersectionId,
   NodeId,
   PedestrianPathId,
   RoadId,
+  SignalApproach,
   SignalAspect,
   SignalId,
 } from '@carstasy/shared-types';
@@ -414,6 +416,61 @@ export function crossAspectAt(signal: TrafficSignal, seconds: number): SignalAsp
   if (main.secondsRemaining <= SIGNAL_ALL_RED_SECONDS) return 'red';
   if (main.secondsRemaining <= SIGNAL_ALL_RED_SECONDS + SIGNAL_CROSS_AMBER_SECONDS) return 'amber';
   return 'green';
+}
+
+// ---------------------------------------------------------------------------
+// The four ways in
+// ---------------------------------------------------------------------------
+
+/** The approach a vehicle travelling along the boulevard is using. */
+export function roadApproach(facing: Facing): SignalApproach {
+  return facing >= 0 ? 'forward' : 'backward';
+}
+
+/** The approach a vehicle coming out of one of the arms is using. */
+export function armApproach(arm: IntersectionArm): SignalApproach {
+  return arm === 'far' ? 'far' : 'near';
+}
+
+/**
+ * What one of the four approaches sees.
+ *
+ * The query the traffic AI will actually make: a vehicle knows which way it is going
+ * and asks what *its* light says, rather than having to know that the boulevard runs
+ * one program and the cross street runs its complement.
+ *
+ * Both boulevard approaches share an aspect and both arms share the other, which is an
+ * ordinary two-phase junction and is what makes "one side red means the other side can
+ * go" true. Answering per approach rather than per *phase* is what leaves room for a
+ * junction that does not work that way — a protected turn, a staggered crossroads —
+ * without every caller having to change.
+ */
+export function approachAspectAt(
+  signal: TrafficSignal,
+  approach: SignalApproach,
+  seconds: number,
+): SignalAspect {
+  return approach === 'forward' || approach === 'backward'
+    ? signalAt(signal, seconds).aspect
+    : crossAspectAt(signal, seconds);
+}
+
+/**
+ * The kerb a signal head serving an approach stands on.
+ *
+ * Traffic reads the head on **its own side of the road**, and which side that is
+ * depends on the country: driving on the right, the kerb to your right is the near one
+ * when you are travelling `+x` and the far one when you are travelling `-x`. Los
+ * Angeles drives on the right, so the head a rightward driver reads is the one on the
+ * near pavement — in front of the car, from the camera's point of view, which is a real
+ * cost and the correct answer anyway.
+ *
+ * Region data rather than a constant (`Region.driveSide`), so a left-hand region puts
+ * its heads on the other kerb with no code change at all.
+ */
+export function signalKerbFor(driveSide: DriveSide, facing: Facing): IntersectionArm {
+  const rightHandSide: IntersectionArm = facing >= 0 ? 'near' : 'far';
+  return driveSide === 'right' ? rightHandSide : rightHandSide === 'near' ? 'far' : 'near';
 }
 
 /**

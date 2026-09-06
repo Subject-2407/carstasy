@@ -374,10 +374,13 @@ function forgeCrossing(): PixelCanvas {
   const canvas = new PixelCanvas(TILE_PX, LANE_PX);
   const rng = streamFor('crossing');
 
-  canvas.fillRect(0, 0, TILE_PX, LANE_PX, 'asphalt_02');
-  speckle(canvas, rng, { x: 0, y: 0, width: TILE_PX, height: LANE_PX }, ['asphalt_01', 'asphalt_03'], 0.06);
-
   /*
+   * **Only the paint.** The gaps between the stripes are transparent, so whatever the
+   * district has paved this stretch with shows through them — this used to fill its own
+   * `asphalt_02` base, which meant a crossing on the concrete-slab stretch at Vine, or
+   * the chipseal under the freeway, was a rectangle of asphalt painted across the road.
+   * A crossing is markings, and markings do not carry a road with them.
+   *
    * Period 8, with a three-pixel stripe rather than four. Equal bars of paint and
    * tarmac read as a fence standing across the road; leaving more tarmac than paint
    * keeps it lying flat, which is what a crossing seen from the side has to do.
