@@ -7,6 +7,7 @@ import {
   rgbToHex,
 } from '@carstasy/game-data';
 import { forgeJunctionSet } from '../src/roads/junction.js';
+import { forgeRoadSet } from '../src/roads/road-set.js';
 import type { PixelCanvas } from '../src/canvas.js';
 
 const set = forgeJunctionSet();
@@ -19,17 +20,41 @@ function opaqueInRow(canvas: PixelCanvas, y: number): number {
   return count;
 }
 
+/** Mean colour over every opaque pixel. */
+function averageRgb(canvas: PixelCanvas): { r: number; g: number; b: number } {
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let n = 0;
+  for (let y = 0; y < canvas.height; y++) {
+    for (let x = 0; x < canvas.width; x++) {
+      const pixel = canvas.get(x, y);
+      if (pixel === null) continue;
+      r += pixel.r;
+      g += pixel.g;
+      b += pixel.b;
+      n++;
+    }
+  }
+  return { r: r / n, g: g / n, b: b / n };
+}
+
 describe('the junction set', () => {
-  it('produces the side kerb, the crossing, the stop line and the countdown font', () => {
+  it('produces the side kerb, the crossing, the stop line, a flat surface per material and the countdown font', () => {
     /*
      * No mouth panels. The arm used to be two baked pictures — a far one drawn in
      * perspective with a building capping it — and both are gone: the perspective read
-     * as a poster hung in a hole in the frontage, and baking the road surface made
-     * every junction in the region asphalt while the boulevard around it changes
-     * material three times. An arm is assembled from the district's own lane tiles now,
-     * and all that is baked is the kerb and the paint.
+     * as a poster hung in a hole in the frontage, and baking the *road surface* into
+     * that picture made every junction in the region asphalt while the boulevard around
+     * it changes material three times. What is baked instead is a flat, tileable swatch
+     * per material — asphalt, concrete, chipseal — that the renderer picks by name
+     * (`junctionSurfaceAssetId`) rather than a scene baked whole; an arm is assembled
+     * from that swatch plus the kerb and the paint, at draw time.
      */
     expect([...set.keys()].sort()).toEqual([
+      'asphalt/junction_01.png',
+      'chipseal/junction_01.png',
+      'concrete/junction_01.png',
       'crossing/zebra_cross_01.png',
       'junction/side_kerb_01.png',
       'marking/stopline_01.png',
@@ -44,6 +69,34 @@ describe('the junction set', () => {
       'signal/digit_08.png',
       'signal/digit_09.png',
     ]);
+  });
+
+  it('keeps each material’s flat junction surface close in tone to its own lane', () => {
+    /*
+     * An arm sits between two runs of the district's own lane tile, so its surface has
+     * to read as the same material rather than a swatch chosen from the right family —
+     * the chipseal entry once filled with `asphalt_03` and specked `asphalt_05`, neither
+     * of which the chipseal lane itself ever paints, and the seam it left either side of
+     * every underpass junction is what this guards against.
+     */
+    const roadSet = forgeRoadSet();
+    const laneByMaterial: Readonly<Record<string, string>> = {
+      asphalt: 'asphalt/lane_01.png',
+      concrete: 'concrete/lane_01.png',
+      chipseal: 'chipseal/lane_01.png',
+    };
+    for (const [material, laneName] of Object.entries(laneByMaterial)) {
+      const lane = roadSet.get(laneName) as PixelCanvas;
+      const junction = piece(`${material}/junction_01.png`);
+      const laneAvg = averageRgb(lane);
+      const junctionAvg = averageRgb(junction);
+      const distance = Math.hypot(
+        laneAvg.r - junctionAvg.r,
+        laneAvg.g - junctionAvg.g,
+        laneAvg.b - junctionAvg.b,
+      );
+      expect(distance, `${material} junction surface strays from its own lane`).toBeLessThan(20);
+    }
   });
 
   it('turns the kerb ninety degrees, and tiles up the side of an arm', () => {

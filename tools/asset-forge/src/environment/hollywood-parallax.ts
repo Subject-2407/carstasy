@@ -110,15 +110,22 @@ export const CLOUD_HEIGHT_PX = 88;
  * a layer at factor `f` over an area `A` pixels wide needs `A * f + NATIVE_WIDTH` of
  * panel, and past that the tile sprite's wrap is simply never reached.
  *
- * Hollywood is 5,120 m — 81,920 px, plus a chunk of overscan at each end — so at 0.025
- * the ridge needs about 2,720 px and at 0.045 the canyon about 4,390. The margin above
+ * Hollywood is 5,120 m — 81,920 px, plus a chunk of overscan at each end — so at 0.005
+ * the ridge needs about 1,060 px and at 0.045 the canyon about 4,390. The margin above
  * those is deliberate slack for a camera that overshoots at an area link.
  *
  * The ridge is the *further* of the two and therefore the slower and the narrower, which
  * is the relationship worth keeping if these numbers are ever retuned: a nearer layer
  * needs a wider panel, not a narrower one.
+ *
+ * `RIDGE_FAR_PX` and the ridge's own factor are one decision, not two, and the ridge's
+ * is set by what the sign is *for* — see the note on `HOLLYWOOD_LAYOUT`'s `skyline_far`
+ * factor in the region source. At 0.005 the window slides only about 420 px along this
+ * panel across the entire drive, which is what keeps one landmark in frame from one end
+ * of the boulevard to the other, and it is also why the panel is small enough to sit
+ * comfortably under the 2,048 px texture width WebGL guarantees everywhere.
  */
-export const RIDGE_FAR_PX = 2816;
+export const RIDGE_FAR_PX = 1280;
 export const RIDGE_FAR_HEIGHT_PX = 128;
 
 export const CANYON_PX = 4480;
@@ -527,15 +534,47 @@ interface SignLayout {
 }
 
 /**
+ * The columns the sign may stand in, and why it is a band rather than a position.
+ *
+ * A background tile has no metres in it on its own, but the parallax arithmetic gives it
+ * one: the camera's 640 px window sits over panel columns
+ * `[camera * factor, camera * factor + 640)`. At `skyline_far`'s `factor = 0.005` that
+ * window slides only about 420 px along this panel across the entire 5.12 km drive — so
+ * every window the player will ever see **overlaps in one narrow band of columns**, and
+ * anything drawn outside it leaves the frame somewhere along the boulevard.
+ *
+ * For the sign that is not a nicety. It is the one landmark that has to be visible from
+ * the theatre district and from the Strip approach and from everywhere between, the way
+ * the real one is visible from most of Los Angeles. Solving the two ends against each
+ * other — the landmark's left edge must clear the *last* window's left, its right edge
+ * must fit inside the *first* window's right, with a chunk of streamer overscan at each
+ * end — leaves roughly columns 453 to 579 for the sign's centre. This is the middle of
+ * that, with ±40 px to hunt a crest in, which lands the margins at about 23 px on both
+ * sides.
+ *
+ * A test in the region builder checks the whole relationship against the *authored*
+ * factor, because that number lives in the region source and this file cannot see it.
+ */
+const SIGN_BAND_CENTRE_PX = 516;
+const SIGN_BAND_REACH_PX = 40;
+
+/**
  * Where the sign goes. Pure, so the base panel and the emissive panel agree exactly.
  *
  * The crest is searched for rather than hardcoded, so the sign keeps standing on the
- * highest ground near its position however the harmonics above are retuned.
+ * highest ground however the harmonics above are retuned — but only *within* the band,
+ * and that ordering is the point: the band is a constraint and the crest is a
+ * preference. The search used to be an unbounded hill-climb (the loop's own bound moved
+ * with `signX` as it updated, so it walked as far as the ridge kept rising) and it
+ * happily walked the sign a pixel outside the band, which put the transmitter's mast
+ * over the right edge of the frame for the first few hundred metres of the drive.
  */
 function signLayout(): SignLayout {
   const wordWidth = glyphWordWidth(SIGN_WORD, SIGN_SCALE);
-  let signX = Math.round(RIDGE_FAR_PX * 0.34);
-  for (let x = signX - 90; x <= signX + 90; x += 4) {
+  const from = SIGN_BAND_CENTRE_PX - SIGN_BAND_REACH_PX;
+  const to = SIGN_BAND_CENTRE_PX + SIGN_BAND_REACH_PX;
+  let signX = SIGN_BAND_CENTRE_PX;
+  for (let x = from; x <= to; x += 4) {
     const at = wrapX(x, RIDGE_FAR_PX);
     if (SIGN_RIDGE_HEIGHT_AT(at) > SIGN_RIDGE_HEIGHT_AT(signX)) signX = at;
   }
@@ -544,16 +583,104 @@ function signLayout(): SignLayout {
   return { signX, crestY, signTop, left: signX - Math.floor(wordWidth / 2), wordWidth };
 }
 
-/** Where the Mt Lee mast stands: the far range's own summit. Pure, for the same reason. */
-function mastLayout(): { summitX: number; summitY: number } {
-  let summitX = 0;
-  for (let x = 1; x < RIDGE_FAR_PX; x++) {
-    if (FAR_RANGE_HEIGHT_AT(x) > FAR_RANGE_HEIGHT_AT(summitX)) summitX = x;
+/** How tall the Mt Lee transmitter stands above the ridge it is bolted to, and how wide
+ *  at the base. Small on purpose: the real tower dwarfs the sign, but a mast drawn to
+ *  that ratio on a 128 px panel is a pole up the middle of the sky. Twice the sign's
+ *  letter height reads as "much taller than the sign" without becoming the subject. */
+const TOWER_HEIGHT_PX = 20;
+const TOWER_BASE_HALF_PX = 2;
+
+/**
+ * Where the Mt Lee transmitter stands: on the far range, just up-right of the sign.
+ *
+ * Not the far range's global summit, which is where the old mast went and could be
+ * anywhere in the panel — usually nowhere near the sign, which left a lone lit dot on an
+ * empty hilltop that read as a streetlamp floating in the sky rather than as a landmark.
+ * The real tower is on Mount Lee directly behind and above the sign, and putting it
+ * there gives the two of them one silhouette to share.
+ *
+ * The crest is searched for in a window to the right of the sign, so the tower stands on
+ * high ground rather than halfway down a slope however the harmonics are retuned. Pure,
+ * so the base panel and the emissive panel agree exactly.
+ */
+function towerLayout(): { towerX: number; baseY: number } {
+  const { signX, wordWidth } = signLayout();
+  /*
+   * Clear of the letters, not merely near them. The search starts past the sign's own
+   * right edge — an earlier window started from the sign's centre and put the mast
+   * directly above the last two letters, which reads as one cluttered object rather than
+   * as a tower on the ridge behind a sign.
+   */
+  const from = Math.round(wordWidth / 2) + 14;
+  let towerX = wrapX(signX + from, RIDGE_FAR_PX);
+  for (let offset = from; offset <= from + 60; offset += 2) {
+    const at = wrapX(signX + offset, RIDGE_FAR_PX);
+    if (FAR_RANGE_HEIGHT_AT(at) > FAR_RANGE_HEIGHT_AT(towerX)) towerX = at;
   }
-  return { summitX, summitY: RIDGE_FAR_HEIGHT_PX - FAR_RANGE_HEIGHT_AT(summitX) };
+  return { towerX, baseY: RIDGE_FAR_HEIGHT_PX - FAR_RANGE_HEIGHT_AT(towerX) };
 }
 
-/** The pale range on the horizon, with the Mt Lee radio mast on its summit. */
+/**
+ * The transmitter's banding, top to bottom: the aviation red-and-white a tall mast
+ * carries by law, in bands of three rows.
+ *
+ * `light_tail` rather than `alert` for the red. The alert ramp is a UI colour — it is
+ * what a warning label is drawn in — and at this size its brighter, oranger red drew the
+ * eye straight off the sign next to it. The tail-lamp red is darker and sits back into
+ * the haze the way a painted steel structure four kilometres away actually does.
+ */
+const TOWER_BAND_PX = 3;
+const TOWER_RED = 'light_tail_02';
+const TOWER_WHITE = 'white_00';
+
+/** Paint one column of the mast, banded, from `topY` down to `baseY`. */
+function towerColumn(canvas: PixelCanvas, x: number, topY: number, baseY: number): void {
+  for (let y = topY; y <= baseY; y++) {
+    const band = Math.floor((y - topY) / TOWER_BAND_PX);
+    canvas.plot(wrapX(x, RIDGE_FAR_PX), y, band % 2 === 0 ? TOWER_RED : TOWER_WHITE);
+  }
+}
+
+/**
+ * The Mt Lee transmitter: a banded lattice mast with a warning beacon on top.
+ *
+ * A centre column full height, two legs splaying to the base, and a cross brace every
+ * band — which is all a lattice is at this scale, and enough that the silhouette reads
+ * as a structure rather than as the plain grey pole it replaced. The beacon is drawn in
+ * the *unlit* end of the tail ramp and lit at runtime by the emissive panel, the same
+ * arrangement every other light in the region uses (invariant 7).
+ */
+function drawTransmitter(canvas: PixelCanvas): void {
+  const { towerX, baseY } = towerLayout();
+  const topY = baseY - TOWER_HEIGHT_PX;
+
+  towerColumn(canvas, towerX, topY, baseY);
+
+  /*
+   * The legs, splaying from the mast's top third out to the base. Drawn as a column per
+   * side stepped outward rather than as a diagonal line, so both stay banded in step
+   * with the centre and the whole mast reads as one striped object.
+   */
+  for (const side of [-1, 1] as const) {
+    for (let step = 1; step <= TOWER_BASE_HALF_PX; step++) {
+      const legTop = baseY - Math.round((TOWER_HEIGHT_PX * (TOWER_BASE_HALF_PX - step + 1)) / (TOWER_BASE_HALF_PX + 1));
+      towerColumn(canvas, towerX + side * step, legTop, baseY);
+    }
+  }
+
+  // A cross brace on every other band line, tying the legs to the mast.
+  for (let y = topY + TOWER_BAND_PX * 2; y < baseY; y += TOWER_BAND_PX * 2) {
+    const reach = Math.max(1, Math.round((TOWER_BASE_HALF_PX * (y - topY)) / TOWER_HEIGHT_PX));
+    for (let dx = -reach; dx <= reach; dx++) {
+      canvas.plot(wrapX(towerX + dx, RIDGE_FAR_PX), y, TOWER_WHITE);
+    }
+  }
+
+  // The beacon, unlit. Lit red after dark by `forgeRidgeFarGlow`.
+  canvas.plot(wrapX(towerX, RIDGE_FAR_PX), topY - 1, 'light_tail_00');
+}
+
+/** The pale range on the horizon, with the Mt Lee transmitter standing over the sign. */
 function drawFarRange(canvas: PixelCanvas, rng: Rng): void {
   const heightAt = FAR_RANGE_HEIGHT_AT;
   /*
@@ -563,12 +690,6 @@ function drawFarRange(canvas: PixelCanvas, rng: Rng): void {
    * and going green does not excuse losing it.
    */
   drawRidge(canvas, heightAt, { body: 'foliage_04', crest: 'foliage_05', rim: 'foliage_05' });
-
-  const { summitX, summitY } = mastLayout();
-  canvas.vLine(summitX, summitY - 10, 10, 'neutral_04');
-  for (const armY of [summitY - 9, summitY - 6]) canvas.hLine(summitX - 2, armY, 5, 'neutral_04');
-  // The aircraft warning lamp: drawn in the unlit end of the amber ramp, lit at runtime.
-  canvas.plot(summitX, summitY - 11, 'light_amber_00');
 
   /*
    * Sun-bleached patches, heavily weighted to dry grass. These are the Hollywood Hills
@@ -689,13 +810,24 @@ function forgeRidgeFar(): PixelCanvas {
   drawFarRange(canvas, streamFor('ridge_far_range'));
   hazeFoot(canvas, streamFor('ridge_far_haze_back'), 20, 'neutral_04');
   drawSignRidge(canvas, streamFor('ridge_far_sign'));
+  /*
+   * The transmitter goes on last, after both ridges and the haze between them.
+   *
+   * It stands on the far range, so the obvious place for it is inside `drawFarRange` —
+   * and that is where it was, until the sign ridge's own scrub pass, which speckles
+   * every opaque pixel it passes over, put dry grass through the middle of a steel mast
+   * twenty rows up in the sky. A structure is not terrain and nothing after it should be
+   * weathering it, which is easiest to guarantee by drawing it after everything that
+   * weathers. It sits above both crests, so there is nothing left for it to occlude.
+   */
+  drawTransmitter(canvas);
   hazeFoot(canvas, streamFor('ridge_far_haze_front'), 8, 'neutral_03');
 
   return canvas;
 }
 
 /**
- * The far layer's emissive companion: the sign lit, and the mast's warning lamp.
+ * The far layer's emissive companion: the sign floodlit, and the transmitter's beacon.
  *
  * Everything the runtime turns on after dark, on the same canvas at the same origin as
  * the base panel, so it is drawn at the identical position and only its alpha and blend
@@ -762,11 +894,35 @@ function forgeRidgeFarGlow(): PixelCanvas {
     cursor += 4 * SIGN_SCALE;
   }
 
-  // The aircraft warning lamp on Mt Lee, lit.
-  const { summitX, summitY } = mastLayout();
-  canvas.fillCircle(summitX, summitY - 11, 2, 'light_amber_02');
-  canvas.plot(summitX, summitY - 11, 'light_amber_03');
+  return canvas;
+}
 
+/**
+ * The transmitter's warning beacon, lit — on its own panel rather than the sign's.
+ *
+ * It used to be the last thing drawn onto `forgeRidgeFarGlow`, which was correct for
+ * how it looked and wrong for how it behaved: composited there, it could only ever be
+ * on exactly when the sign's floodlighting was, and an obstruction beacon does not
+ * glow steadily, it flashes. Giving it a separate panel — the same canvas size, so it
+ * tiles in the same lockstep as the sign's own glow and the day panel underneath both —
+ * is what lets the client drive its alpha on a blink cycle (`beaconLit`) independently
+ * of every other light in the frame.
+ *
+ * **Red, which is the one colour on either far-panel glow that is not from the warm
+ * ramps.** Every other light on this hillside is a window or a streetlamp and belongs
+ * to the sodium-and-tungsten family the rest of the night is drawn in; an obstruction
+ * beacon is red by aviation rule everywhere, and drawing it amber to match the
+ * palette's habit would make the one landmark light in the sky read as another lit
+ * window. Halo first so the core lands on top of it.
+ */
+function forgeRidgeFarBeacon(): PixelCanvas {
+  const canvas = new PixelCanvas(RIDGE_FAR_PX, RIDGE_FAR_HEIGHT_PX);
+  const { towerX, baseY } = towerLayout();
+  const beaconY = baseY - TOWER_HEIGHT_PX - 1;
+  for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+    canvas.plot(wrapX(towerX + dx, RIDGE_FAR_PX), beaconY + dy, 'light_tail_02');
+  }
+  canvas.plot(wrapX(towerX, RIDGE_FAR_PX), beaconY, 'light_brake_01');
   return canvas;
 }
 
@@ -1252,6 +1408,7 @@ export function forgeHollywoodParallax(): Map<string, PixelCanvas> {
      * the one thing on that panel that has to be lit at night.
      */
     ['hollywood/skyline_far_glow_01.png', forgeRidgeFarGlow()],
+    ['hollywood/skyline_far_beacon_01.png', forgeRidgeFarBeacon()],
     // Hillside houses: a handful of windows on, scattered up a dark canyon.
     ['hollywood/skyline_canyon_glow_01.png', forgeEmissiveFrom(canyon, streamFor('canyon_lit'), { litWindowChance: 0.55 })],
     // The boulevard's own buildings, and the lamps on their rooftop signage.
@@ -1267,6 +1424,22 @@ export function forgeHollywoodParallax(): Map<string, PixelCanvas> {
  * panel whose height changed and whose offset did not would float above the street or
  * sink into it — which is why these are imported rather than written down twice.
  */
+/**
+ * The columns the sign and the transmitter together occupy on the far panel.
+ *
+ * Exported because the property that matters about them cannot be checked here: whether
+ * the landmark stays inside the camera's window for the whole drive depends on the
+ * `skyline_far` *factor*, which is authored in the region source. The region mirrors
+ * these two numbers and a test there closes the loop — the same arrangement
+ * `nonRepeatingPanelPx` already uses for the panel widths.
+ */
+function landmarkColumns(): { fromPx: number; toPx: number } {
+  const { left, wordWidth } = signLayout();
+  const { towerX } = towerLayout();
+  // The beacon's halo reaches a pixel past the mast, and the mast a couple past centre.
+  return { fromPx: left, toPx: towerX + TOWER_BASE_HALF_PX + 1 };
+}
+
 export const HOLLYWOOD_PARALLAX = Object.freeze({
   cloudPx: CLOUD_PX,
   cloudHeightPx: CLOUD_HEIGHT_PX,
@@ -1277,4 +1450,5 @@ export const HOLLYWOOD_PARALLAX = Object.freeze({
   canyonHeightPx: CANYON_HEIGHT_PX,
   lowRisePx: LOWRISE_PX,
   lowRiseHeightPx: LOWRISE_HEIGHT_PX,
+  landmarkColumnsPx: Object.freeze(landmarkColumns()),
 });

@@ -1130,7 +1130,7 @@
         "signal": {
           "assetId": "env_hollywood_traffic_signal_01",
           "id": "signal_hollywood_1",
-          "offsetSeconds": 48.059701492537314,
+          "offsetSeconds": 47.83582089552239,
           "phases": [
             {
               "aspect": "green",
@@ -1147,7 +1147,7 @@
           ]
         },
         "widthM": 7,
-        "xM": 160
+        "xM": 163
       },
       {
         "arms": [
@@ -1162,7 +1162,7 @@
         "nodeId": "node_hollywood_junction_2",
         "roadId": "road_hollywood_main",
         "widthM": 7,
-        "xM": 320
+        "xM": 333
       },
       {
         "arms": [
@@ -1176,7 +1176,7 @@
         "nodeId": "node_hollywood_junction_3",
         "roadId": "road_hollywood_main",
         "widthM": 7,
-        "xM": 480
+        "xM": 501
       },
       {
         "arms": [
@@ -1192,7 +1192,7 @@
         "signal": {
           "assetId": "env_hollywood_traffic_signal_01",
           "id": "signal_hollywood_4",
-          "offsetSeconds": 58.80597014925373,
+          "offsetSeconds": 58.73134328358209,
           "phases": [
             {
               "aspect": "green",
@@ -1209,7 +1209,7 @@
           ]
         },
         "widthM": 7,
-        "xM": 820
+        "xM": 821
       },
       {
         "arms": [
@@ -1545,7 +1545,7 @@
           "road_hollywood_main_2",
           "road_hollywood_main_3"
         ],
-        "xM": 160,
+        "xM": 163,
         "yM": 1.875
       },
       {
@@ -1556,7 +1556,7 @@
           "road_hollywood_main_2",
           "road_hollywood_main_3"
         ],
-        "xM": 320,
+        "xM": 333,
         "yM": 1.875
       },
       {
@@ -1567,7 +1567,7 @@
           "road_hollywood_main_2",
           "road_hollywood_main_3"
         ],
-        "xM": 480,
+        "xM": 501,
         "yM": 1.875
       },
       {
@@ -1578,7 +1578,7 @@
           "road_hollywood_main_2",
           "road_hollywood_main_3"
         ],
-        "xM": 820,
+        "xM": 821,
         "yM": 1.875
       },
       {
@@ -1769,7 +1769,7 @@
         "assetId": "env_hollywood_cloud_01",
         "depth": 1,
         "driftPxPerSecond": -3,
-        "factor": 0.012,
+        "factor": 0.003,
         "id": "clouds",
         "tile": true,
         "yOffsetPx": 4
@@ -1778,9 +1778,16 @@
         "assetId": "env_hollywood_skyline_far_01",
         "depth": 2,
         "emissiveAssetId": "env_hollywood_skyline_far_glow_01",
-        "factor": 0.025,
+        "factor": 0.005,
         "id": "skyline_far",
         "tile": true,
+        "yOffsetPx": 50
+      },
+      {
+        "depth": 2.5,
+        "emissiveAssetId": "env_hollywood_skyline_far_beacon_01",
+        "factor": 0.005,
+        "id": "skyline_far_beacon",
         "yOffsetPx": 50
       },
       {
@@ -1851,10 +1858,10 @@
           "road_hollywood_main_2",
           "road_hollywood_main_3"
         ],
-        "endM": 156,
+        "endM": 159,
         "id": "path_hollywood_crossing_1a",
         "kind": "crossing",
-        "startM": 153,
+        "startM": 156,
         "widthM": 8.5
       },
       {
@@ -1869,10 +1876,10 @@
           "road_hollywood_main_2",
           "road_hollywood_main_3"
         ],
-        "endM": 167,
+        "endM": 170,
         "id": "path_hollywood_crossing_1b",
         "kind": "crossing",
-        "startM": 164,
+        "startM": 167,
         "widthM": 8.5
       },
       {
@@ -1887,10 +1894,10 @@
           "road_hollywood_main_2",
           "road_hollywood_main_3"
         ],
-        "endM": 316,
+        "endM": 329,
         "id": "path_hollywood_crossing_2a",
         "kind": "crossing",
-        "startM": 313,
+        "startM": 326,
         "widthM": 8.5
       },
       {
@@ -1905,10 +1912,10 @@
           "road_hollywood_main_2",
           "road_hollywood_main_3"
         ],
-        "endM": 327,
+        "endM": 340,
         "id": "path_hollywood_crossing_2b",
         "kind": "crossing",
-        "startM": 324,
+        "startM": 337,
         "widthM": 8.5
       },
       {
@@ -1923,10 +1930,10 @@
           "road_hollywood_main_2",
           "road_hollywood_main_3"
         ],
-        "endM": 476,
+        "endM": 497,
         "id": "path_hollywood_crossing_3a",
         "kind": "crossing",
-        "startM": 473,
+        "startM": 494,
         "widthM": 8.5
       },
       {
@@ -1941,10 +1948,10 @@
           "road_hollywood_main_2",
           "road_hollywood_main_3"
         ],
-        "endM": 487,
+        "endM": 508,
         "id": "path_hollywood_crossing_3b",
         "kind": "crossing",
-        "startM": 484,
+        "startM": 505,
         "widthM": 8.5
       },
       {
@@ -1959,10 +1966,10 @@
           "road_hollywood_main_2",
           "road_hollywood_main_3"
         ],
-        "endM": 816,
+        "endM": 817,
         "id": "path_hollywood_crossing_4a",
         "kind": "crossing",
-        "startM": 813,
+        "startM": 814,
         "widthM": 8.5
       },
       {
@@ -1977,10 +1984,10 @@
           "road_hollywood_main_2",
           "road_hollywood_main_3"
         ],
-        "endM": 827,
+        "endM": 828,
         "id": "path_hollywood_crossing_4b",
         "kind": "crossing",
-        "startM": 824,
+        "startM": 825,
         "widthM": 8.5
       },
       {
@@ -2918,6 +2925,7 @@
       "env_hollywood_skyline_canyon_01",
       "env_hollywood_skyline_canyon_glow_01",
       "env_hollywood_skyline_far_01",
+      "env_hollywood_skyline_far_beacon_01",
       "env_hollywood_skyline_far_glow_01",
       "env_hollywood_skyline_mid_01",
       "env_hollywood_skyline_mid_glow_01",

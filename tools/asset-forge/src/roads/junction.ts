@@ -90,10 +90,24 @@ function forgeSideKerb(): PixelCanvas {
 function forgeJunctionSurface(material: 'asphalt' | 'concrete' | 'chipseal'): PixelCanvas {
   const canvas = new PixelCanvas(32, 32);
   const rng = streamFor(`surface_${material}`);
+  /*
+   * Each recipe anchors to its lane's own *base* fill and reuses its grit palette —
+   * `forgeAsphaltLane`'s dominant band is `asphalt_02`, `forgeConcreteLane`'s is
+   * `concrete_01`, `forgeChipsealLane`'s is `asphalt_01` under aggregate flecks of
+   * `asphalt_00/03/04` and `neutral_00`. An earlier version of the chipseal entry filled
+   * with `asphalt_03` and specked `asphalt_05` — a shade neither of those the lane
+   * itself ever uses — which read as a visible seam where an arm met the lane either
+   * side of it, in the one district (the freeway underpass) with nothing but chipseal
+   * lanes to blend against.
+   */
   const base = {
     asphalt: { fill: 'asphalt_02', grit: ['asphalt_01', 'asphalt_03', 'asphalt_04'], density: 0.1 },
     concrete: { fill: 'concrete_01', grit: ['concrete_00', 'concrete_02'], density: 0.07 },
-    chipseal: { fill: 'asphalt_03', grit: ['asphalt_01', 'asphalt_04', 'asphalt_05'], density: 0.22 },
+    chipseal: {
+      fill: 'asphalt_01',
+      grit: ['asphalt_00', 'asphalt_03', 'asphalt_04', 'neutral_00'],
+      density: 0.2,
+    },
   }[material];
 
   canvas.fillRect(0, 0, 32, 32, base.fill);

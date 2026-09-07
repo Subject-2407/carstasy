@@ -153,6 +153,86 @@ describe('ChunkStreamer', () => {
   });
 });
 
+describe('ChunkStreamer builds a chunk across frames', () => {
+  /**
+   * A source whose chunks take a fixed number of slices to build.
+   *
+   * `advance` does one unit of work per call and reports whether it finished, which is
+   * the whole contract the streamer relies on — it never inspects the content.
+   */
+  function slicedSource(slices: number): ChunkSource<{ index: number; done: number }> & {
+    loads: number[];
+    unloads: number[];
+    deadlines: number[];
+  } {
+    const loads: number[] = [];
+    const unloads: number[] = [];
+    const deadlines: number[] = [];
+    return {
+      loads,
+      unloads,
+      deadlines,
+      load(index) {
+        loads.push(index);
+        return { index, done: 0 };
+      },
+      advance(_index, content, deadline) {
+        deadlines.push(deadline);
+        content.done++;
+        return content.done >= slices;
+      },
+      unload(index) {
+        unloads.push(index);
+      },
+    };
+  }
+
+  it('does no building in load, so crossing a boundary is not a frame that builds a chunk', () => {
+    /*
+     * The point of the whole arrangement. `load` used to generate the fill and create
+     * every display object for the chunk, in one call, inside the frame that crossed the
+     * boundary — five to fifteen milliseconds of a sixteen-millisecond budget.
+     */
+    const source = slicedSource(4);
+    const streamer = new ChunkStreamer(source);
+    streamer.update(0, 10, 0);
+    expect(source.loads.length).toBeGreaterThan(0);
+    // Budget of zero: nothing off screen was advanced at all.
+    const offScreen = source.deadlines.filter((deadline) => deadline !== Infinity);
+    expect(offScreen).toHaveLength(0);
+  });
+
+  it('finishes a part-built chunk over successive frames', () => {
+    const source = slicedSource(3);
+    const streamer = new ChunkStreamer(source);
+    for (let frame = 0; frame < 8; frame++) streamer.update(0, 10, 5);
+    const content = streamer.contentOf(0);
+    expect(content?.done).toBeGreaterThanOrEqual(3);
+  });
+
+  it('finishes a chunk that is already on screen without waiting for a budget', () => {
+    /*
+     * The safety valve. A chunk the player can see must never be half-drawn, so it is
+     * advanced with no deadline at all — the preload margin is what makes that rare, and
+     * one long frame is better than a street with holes in it.
+     */
+    const source = slicedSource(2);
+    const streamer = new ChunkStreamer(source);
+    streamer.update(0, 10, 0);
+    expect(source.deadlines).toContain(Infinity);
+  });
+
+  it('hands back a chunk that was still being built', () => {
+    // Unloading mid-build must not leak: whatever was borrowed is on the content
+    // already, so the source gets the same call it would for a finished chunk.
+    const source = slicedSource(1000);
+    const streamer = new ChunkStreamer(source, { preloadChunks: 0, unloadMarginChunks: 0 });
+    streamer.update(0, 10, 1);
+    streamer.update(100_000, 100_010, 1);
+    expect(source.unloads).toContain(0);
+  });
+});
+
 describe('ObjectPool', () => {
   interface Sprite {
     visible: boolean;

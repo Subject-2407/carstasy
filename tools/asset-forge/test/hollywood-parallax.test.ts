@@ -60,6 +60,7 @@ const SOLID_PANELS = [
  */
 const GLOW_PANELS = [
   'hollywood/skyline_far_glow_01.png',
+  'hollywood/skyline_far_beacon_01.png',
   'hollywood/skyline_canyon_glow_01.png',
   'hollywood/skyline_mid_glow_01.png',
 ] as const;
@@ -71,6 +72,9 @@ describe('the Hollywood parallax set', () => {
       'hollywood/skyline_canyon_01.png',
       'hollywood/skyline_canyon_glow_01.png',
       'hollywood/skyline_far_01.png',
+      // The transmitter's beacon is its own panel, so its blink can run on a clock the
+      // sign's own floodlighting does not share.
+      'hollywood/skyline_far_beacon_01.png',
       'hollywood/skyline_far_glow_01.png',
       'hollywood/skyline_mid_01.png',
       'hollywood/skyline_mid_glow_01.png',
@@ -117,7 +121,12 @@ describe('the Hollywood parallax set', () => {
       canyonHeightPx: CANYON_HEIGHT_PX,
       lowRisePx: LOWRISE_PX,
       lowRiseHeightPx: LOWRISE_HEIGHT_PX,
+      landmarkColumnsPx: HOLLYWOOD_PARALLAX.landmarkColumnsPx,
     });
+    // The landmark span is a real span on the panel, not a placeholder.
+    const { fromPx, toPx } = HOLLYWOOD_PARALLAX.landmarkColumnsPx;
+    expect(toPx).toBeGreaterThan(fromPx);
+    expect(toPx).toBeLessThanOrEqual(RIDGE_FAR_PX);
   });
 });
 
@@ -141,6 +150,19 @@ describe('nothing bakes in the reference’s sunset (invariant 7)', () => {
 
 describe('the panels loop slowly enough not to read as wallpaper', () => {
   /**
+   * The parallax factors the area actually authors, mirrored from the region source.
+   *
+   * Mirrored rather than imported because `region-builder` is a different tool and this
+   * one does not depend on it. The region's own test suite checks these against the real
+   * `parallaxLayers` and is the authority; they are here so that a panel width can be
+   * judged against the speed it will actually be dragged at, which is the only thing that
+   * decides whether it repeats. An earlier version of this block invented factors
+   * (0.04, 0.1, 0.18) that had not matched the area for a long time, and cheerfully
+   * passed while the real layers were an order of magnitude slower.
+   */
+  const FACTOR = { clouds: 0.003, ridgeFar: 0.005, canyon: 0.045, lowRise: 0.3 };
+
+  /**
    * How far the camera travels before a layer repeats, in metres.
    *
    * The complaint that drove this pass was that the background looked "very near" when
@@ -150,40 +172,27 @@ describe('the panels loop slowly enough not to read as wallpaper', () => {
    */
   const periodM = (panelPx: number, factor: number): number => panelPx / (16 * factor);
 
-  it('gives every layer at least a quarter of a kilometre before it comes round', () => {
-    // The old shared 512 px panel at factor 0.3 repeated every 107 m — about seven
-    // seconds at boulevard speed, and the reason it was noticeable.
-    expect(periodM(PANEL_PX, 0.3)).toBeLessThan(120);
+  /** Hollywood's own length. A layer whose period beats this never repeats in the area. */
+  const AREA_M = 5120;
 
-    expect(periodM(CLOUD_PX, 0.04)).toBeGreaterThan(1500);
-    expect(periodM(RIDGE_FAR_PX, 0.1)).toBeGreaterThan(900);
-    expect(periodM(CANYON_PX, 0.18)).toBeGreaterThan(400);
-    expect(periodM(LOWRISE_PX, 0.3)).toBeGreaterThan(400);
+  it('never brings the hills or the clouds round at all inside the area', () => {
+    /*
+     * The three distant layers are sized so their wrap is never reached — that is what
+     * `nonRepeatingPanelPx` in the region source is for, and it is why the Hollywood sign
+     * is somewhere you drive past once rather than wallpaper. Stated here in periods so
+     * that shrinking a panel or speeding a layer up fails loudly on this side too.
+     */
+    expect(periodM(CLOUD_PX, FACTOR.clouds)).toBeGreaterThan(AREA_M);
+    expect(periodM(RIDGE_FAR_PX, FACTOR.ridgeFar)).toBeGreaterThan(AREA_M);
+    expect(periodM(CANYON_PX, FACTOR.canyon)).toBeGreaterThan(AREA_M);
   });
 
-  it('gives no two layers periods that are multiples of one another', () => {
-    /*
-     * The part that matters more than any single period. Layers whose repeats are close
-     * but unequal only realign after their least common multiple, so the *composite*
-     * background effectively never repeats even though every layer in it does. Two
-     * layers on the same period would visibly lock together and undo that.
-     */
-    const periods = [
-      periodM(CLOUD_PX, 0.04),
-      periodM(RIDGE_FAR_PX, 0.1),
-      periodM(CANYON_PX, 0.18),
-      periodM(LOWRISE_PX, 0.3),
-    ];
-    for (let i = 0; i < periods.length; i++) {
-      for (let j = i + 1; j < periods.length; j++) {
-        const ratio = (periods[i] as number) / (periods[j] as number);
-        const nearest = Math.round(ratio);
-        expect(
-          nearest >= 1 && Math.abs(ratio - nearest) < 0.02,
-          `layers ${i} and ${j} repeat on periods ${ratio.toFixed(3)}x apart`,
-        ).toBe(false);
-      }
-    }
+  it('gives the low-rise band, which does repeat, a quarter of a kilometre between passes', () => {
+    // The old shared 512 px panel at factor 0.3 repeated every 107 m — about seven
+    // seconds at boulevard speed, and the reason it was noticeable. This layer is close
+    // enough that repeating is fine; repeating *quickly* is not.
+    expect(periodM(PANEL_PX, 0.3)).toBeLessThan(120);
+    expect(periodM(LOWRISE_PX, FACTOR.lowRise)).toBeGreaterThan(400);
   });
 
   it('keeps every panel within the texture width WebGL guarantees', () => {
@@ -359,6 +368,10 @@ describe('the emissive companions', () => {
   it('match their panel exactly, so a lit window lands on a window', () => {
     const pairs: readonly [string, string][] = [
       ['hollywood/skyline_far_01.png', 'hollywood/skyline_far_glow_01.png'],
+      // Its own panel rather than a slot on the sign's, but still the ridge's own
+      // canvas size — that is what keeps its beacon pixel-locked to the mast when the
+      // client scrolls the two layers by the identical factor.
+      ['hollywood/skyline_far_01.png', 'hollywood/skyline_far_beacon_01.png'],
       ['hollywood/skyline_canyon_01.png', 'hollywood/skyline_canyon_glow_01.png'],
       ['hollywood/skyline_mid_01.png', 'hollywood/skyline_mid_glow_01.png'],
     ];
@@ -379,11 +392,25 @@ describe('the emissive companions', () => {
     }
   });
 
-  it('lights only warm colours, because it is the light', () => {
+  it('lights only warm colours, because it is the light — and one red beacon', () => {
+    /*
+     * Windows and streetlamps are the warm ramps and nothing else, which is what keeps a
+     * night frame one temperature.
+     *
+     * The single exception is named rather than the rule being widened: an obstruction
+     * beacon on a transmitter mast is red by aviation rule, everywhere, and drawing it
+     * amber to match the palette's habit would turn the one landmark light in the sky
+     * into another lit window. It is three pixels on one panel, so it is listed here
+     * rather than allowed generally.
+     */
     const warm = new Set([...hexesOf('glass_lit'), ...hexesOf('light_amber')]);
+    const beacon = new Set([rampColourHex('light_brake', 1), rampColourHex('light_tail', 2)]);
     for (const name of GLOW_PANELS) {
       for (const hex of palette(asset(name))) {
-        expect(warm.has(hex), `${name} emits ${hex}, which is not a lit colour`).toBe(true);
+        expect(
+          warm.has(hex) || beacon.has(hex),
+          `${name} emits ${hex}, which is not a lit colour`,
+        ).toBe(true);
       }
     }
   });
@@ -424,13 +451,23 @@ describe('the emissive companions', () => {
     const glow = asset('hollywood/skyline_far_glow_01.png');
     const white = hexesOf('white');
 
-    // Every row the base panel paints sign-white on must be a row the glow reaches.
+    /*
+     * Every row the base panel paints *the sign* on must be a row the glow reaches.
+     *
+     * "Sign" is a row with a good many white pixels in it, not simply a row with white in
+     * it, and the difference started mattering when the transmitter went up: its bands
+     * are white too, five pixels of them at a time, twenty rows above the letters. A row
+     * of the sign carries a whole word — nine glyphs, well over thirty lit columns — so
+     * counting is enough to tell the two apart without hardcoding where either sits.
+     */
     const signRows = new Set<number>();
     for (let y = 0; y < base.height; y++) {
+      let whiteInRow = 0;
       for (let x = 0; x < base.width; x++) {
         const pixel = base.get(x, y);
-        if (pixel !== null && white.has(rgbToHex(pixel))) signRows.add(y);
+        if (pixel !== null && white.has(rgbToHex(pixel))) whiteInRow++;
       }
+      if (whiteInRow > 12) signRows.add(y);
     }
     const glowRows = new Set<number>();
     for (let y = 0; y < glow.height; y++) {
@@ -438,6 +475,45 @@ describe('the emissive companions', () => {
     }
     expect(signRows.size).toBeGreaterThan(4);
     for (const row of signRows) expect(glowRows.has(row), `sign row ${row} is unlit`).toBe(true);
+  });
+});
+
+describe('the transmitter beacon', () => {
+  it('lights the exact housing the base panel drew, and nothing beside it', () => {
+    /*
+     * The beacon moved to its own panel so its blink could run on a clock the sign's
+     * floodlighting does not share (`beaconLit` in the client). That split is only
+     * safe if the two panels still agree pixel-for-pixel on where the beacon is —
+     * otherwise the light would land beside the housing rather than on it the moment
+     * either drawing routine's own arithmetic drifted from the other's.
+     */
+    const base = asset('hollywood/skyline_far_01.png');
+    const beaconGlow = asset('hollywood/skyline_far_beacon_01.png');
+    const housing = rampColourHex('light_tail', 0);
+
+    let housingPixel: { x: number; y: number } | null = null;
+    for (let y = 0; y < base.height && housingPixel === null; y++) {
+      for (let x = 0; x < base.width; x++) {
+        const pixel = base.get(x, y);
+        if (pixel !== null && rgbToHex(pixel) === housing) {
+          housingPixel = { x, y };
+          break;
+        }
+      }
+    }
+    expect(housingPixel, 'no unlit beacon housing on the base panel').not.toBeNull();
+
+    const core = rampColourHex('light_brake', 1);
+    expect(beaconGlow.get(housingPixel!.x, housingPixel!.y)).not.toBeNull();
+    expect(rgbToHex(beaconGlow.get(housingPixel!.x, housingPixel!.y)!)).toBe(core);
+  });
+
+  it('is a handful of pixels, not a wash across the panel', () => {
+    // A beacon is a point light. Anything more than a few pixels of it would mean the
+    // halo dilation logic from the sign's own glow leaked into this panel by mistake.
+    const beaconGlow = asset('hollywood/skyline_far_beacon_01.png');
+    expect(beaconGlow.opaqueCount()).toBeGreaterThan(0);
+    expect(beaconGlow.opaqueCount()).toBeLessThan(10);
   });
 });
 

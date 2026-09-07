@@ -39,14 +39,31 @@ export const BUILDING_LIGHTABLE_PIECES = ['ground_01', 'door_01', 'floor_01', 'f
 /**
  * How many different lit patterns each lightable piece ships.
  *
- * One was not enough, and the reason is tiling. A storey is drawn as a *tile sprite*
- * repeating one 32 px module across the whole frontage, so a single companion lights
- * the identical windows in every module of every storey of every building on the
- * street — a perfect grid, which is the graph-paper look the sparse coverage inside
- * each companion was already trying to avoid. Three rolls, picked per building, per
- * storey and per span of a storey, is what breaks the grid up.
+ * Picked per building, per storey and per span of a storey, so two frontages side by
+ * side light different windows. This is variation *between* runs of window; the
+ * variation *within* one is `BUILDING_GLOW_MODULES`.
  */
 export const BUILDING_GLOW_ROLLS = 3;
+
+/**
+ * How many modules wide a lit companion is, where the piece it lights is one.
+ *
+ * The fix for the graph-paper look, and it took two goes to find the right lever. A
+ * storey is drawn as a *tile sprite* repeating one 32 px module across the whole
+ * frontage: if the companion is one module too, the same two or three panes glow every
+ * two metres for the length of the block, and no number of *rolls* helps, because a
+ * roll is chosen per span — it changes which pattern repeats, never that one repeats.
+ *
+ * So a companion is a strip of eight module copies, each rolled separately. The repeat
+ * period becomes sixteen metres instead of two: most of a frontage is covered before the
+ * pattern comes round again, and what does repeat is a whole run of eight varied bays
+ * rather than a single bay.
+ *
+ * Eight and not more because the strip is one texture either way and the cost is its
+ * width — at sixteen metres a repeat already outruns the forty metres of street on
+ * screen often enough that the eye stops finding the period.
+ */
+export const BUILDING_GLOW_MODULES = 8;
 
 /**
  * The emissive companion of a piece: `<piece>_glow_<roll>`.

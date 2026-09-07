@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { TIME_STATES, TimeState } from '@carstasy/shared-types';
-import { buildRegionTimeState, isDarkTimeState, resolveTimeState } from '../src/time-state.js';
+import {
+  DAY_CYCLE_LENGTH,
+  buildRegionTimeState,
+  dayCycleDelta,
+  dayCyclePositionOf,
+  isDarkTimeState,
+  nextTimeState,
+  resolveTimeState,
+  timePhaseAt,
+  timeStateIndex,
+  wrapDayCycle,
+} from '../src/time-state.js';
 
 const LA_TZ = 'America/Los_Angeles';
 const LA_LAT = 34.0522;
@@ -132,5 +143,74 @@ describe('isDarkTimeState', () => {
     expect(isDarkTimeState(TimeState.Dawn)).toBe(true);
     expect(isDarkTimeState(TimeState.Noon)).toBe(false);
     expect(isDarkTimeState(TimeState.Sunset)).toBe(false);
+  });
+});
+
+describe('the day as a ring', () => {
+  it('lays the keyframes out in the order the day happens', () => {
+    // Not a second ordering: `TIME_STATES` is already the sequence, and the ring is that
+    // list read as a cycle. A separate list here would be a second thing to keep in step.
+    expect(DAY_CYCLE_LENGTH).toBe(TIME_STATES.length);
+    for (const [index, state] of TIME_STATES.entries()) {
+      expect(timeStateIndex(state)).toBe(index);
+    }
+  });
+
+  it('closes the ring at midnight rather than running off the end', () => {
+    expect(nextTimeState(TimeState.Night)).toBe(TimeState.Midnight);
+    expect(nextTimeState(TimeState.Midnight)).toBe(TimeState.Dawn);
+  });
+
+  it('turns a resolved state into a position and back into the same phase', () => {
+    for (let minute = 0; minute < 1440; minute += 7) {
+      const resolved = resolveTimeState(minute / 1440, SUNRISE, SUNSET);
+      const phase = timePhaseAt(dayCyclePositionOf(resolved));
+      expect(phase.from).toBe(resolved.state);
+      expect(phase.to).toBe(nextTimeState(resolved.state));
+      expect(phase.blend).toBeCloseTo(resolved.blend, 10);
+    }
+  });
+
+  it('walks the whole day without ever jumping', () => {
+    /*
+     * The property the continuous lighting rests on. A step anywhere in here is a pop on
+     * screen, and the one place it could hide is the wrap from midnight back to dawn —
+     * which is why the sweep runs a full day and compares across the seam.
+     */
+    let previous = dayCyclePositionOf(resolveTimeState(0, SUNRISE, SUNSET));
+    for (let minute = 1; minute <= 1440; minute++) {
+      const position = dayCyclePositionOf(resolveTimeState((minute % 1440) / 1440, SUNRISE, SUNSET));
+      const step = Math.abs(dayCycleDelta(previous, position));
+      expect(step, `minute ${minute}`).toBeLessThan(0.2);
+      previous = position;
+    }
+  });
+
+  it('takes the shorter way round, in whichever direction that is', () => {
+    // Midnight to dawn is one step forward, not seven back — and dawn to midnight is one
+    // step back rather than seven forward.
+    expect(dayCycleDelta(7, 0)).toBe(1);
+    expect(dayCycleDelta(0, 7)).toBe(-1);
+    expect(dayCycleDelta(2, 4)).toBe(2);
+    for (let from = 0; from < DAY_CYCLE_LENGTH; from += 0.5) {
+      for (let to = 0; to < DAY_CYCLE_LENGTH; to += 0.5) {
+        const delta = dayCycleDelta(from, to);
+        expect(Math.abs(delta)).toBeLessThanOrEqual(DAY_CYCLE_LENGTH / 2);
+        expect(wrapDayCycle(from + delta)).toBeCloseTo(wrapDayCycle(to), 10);
+      }
+    }
+  });
+
+  it('brings any position onto the ring, including a negative one', () => {
+    // A transition running backwards past dawn produces these, and a cursor that came
+    // back negative would index the keyframe list off its front.
+    expect(wrapDayCycle(-0.5)).toBeCloseTo(7.5, 10);
+    expect(wrapDayCycle(8)).toBe(0);
+    expect(wrapDayCycle(8.25)).toBeCloseTo(0.25, 10);
+    for (const position of [-9.5, -0.001, 0, 3.3, 8, 17.75]) {
+      const wrapped = wrapDayCycle(position);
+      expect(wrapped).toBeGreaterThanOrEqual(0);
+      expect(wrapped).toBeLessThan(DAY_CYCLE_LENGTH);
+    }
   });
 });
