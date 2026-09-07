@@ -87,6 +87,9 @@ export function chunkDiff(
   };
 }
 
+/** Monotonic milliseconds. Matches the clock the sources measure their deadlines on. */
+const nowMs = (): number => (typeof performance === 'undefined' ? Date.now() : performance.now());
+
 /** Whether a chunk overlaps the visible range at all, for per-frame culling. */
 export function isChunkVisible(index: number, fromM: number, toM: number): boolean {
   const bounds = chunkBounds(index);
@@ -105,6 +108,17 @@ export interface ChunkSource<TContent> {
   unload(index: number, content: TContent): void;
   /** Called each frame for a resident chunk, so it can hide what is off screen. */
   setVisible?(index: number, content: TContent, visible: boolean): void;
+  /**
+   * Build a little more of a chunk, returning `true` when it is finished.
+   *
+   * Optional: a source without it builds everything in `load`, which is what this one
+   * used to do and what a test fixture still does. A source *with* it is expected to
+   * return quickly from `load` and do the real work here, a slice per frame, so that
+   * crossing a chunk boundary is not a frame that builds a whole chunk.
+   *
+   * `deadline` is monotonic milliseconds, and `Infinity` means finish now.
+   */
+  advance?(index: number, content: TContent, deadline: number): boolean;
 }
 
 export interface ChunkStreamerOptions extends ChunkWindowOptions {
@@ -141,8 +155,15 @@ export class ChunkStreamer<TContent> {
     return options;
   }
 
-  /** Bring the resident set in line with what the camera can see. */
-  update(fromM: number, toM: number): StreamUpdate {
+  /**
+   * Bring the resident set in line with what the camera can see.
+   *
+   * `buildBudgetMs` is how long this frame may spend continuing part-built chunks. It is
+   * shared across all of them and is a *budget*, not a guarantee: a chunk that is on
+   * screen and still unfinished ignores it entirely, because the margin exists so that
+   * cannot happen and a half-drawn street is worse than one long frame.
+   */
+  update(fromM: number, toM: number, buildBudgetMs = 0): StreamUpdate {
     const required = requiredChunks(fromM, toM, this.windowOptions(this.preloadChunks));
     const keep = requiredChunks(
       fromM,
@@ -160,6 +181,26 @@ export class ChunkStreamer<TContent> {
       if (content === undefined) continue;
       this.source.unload(index, content);
       this.loaded.delete(index);
+    }
+
+    /*
+     * Continue whatever is still being built, before culling, so that anything finished
+     * this frame gets its visibility set in the same frame rather than a frame later.
+     *
+     * The budget is spent in residency order, which is near enough to nearest-first: a
+     * chunk the player is about to reach is adjacent to the one they are in. A chunk
+     * already on screen jumps the queue with no deadline at all.
+     */
+    const advance = this.source.advance;
+    if (advance !== undefined) {
+      const deadline = nowMs() + buildBudgetMs;
+      for (const [index, content] of this.loaded) {
+        if (isChunkVisible(index, fromM, toM)) {
+          advance.call(this.source, index, content, Infinity);
+        } else if (nowMs() < deadline) {
+          advance.call(this.source, index, content, deadline);
+        }
+      }
     }
 
     /*

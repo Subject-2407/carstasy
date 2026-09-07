@@ -34,7 +34,13 @@
  * across a wide frontage would stop reading as either.
  */
 
-import { BUILDING_GLOW_ROLLS, PIXELS_PER_METER, buildingGlowAssetId, rampToneId } from '@carstasy/game-data';
+import {
+  BUILDING_GLOW_MODULES,
+  BUILDING_GLOW_ROLLS,
+  PIXELS_PER_METER,
+  buildingGlowAssetId,
+  rampToneId,
+} from '@carstasy/game-data';
 import { createRng } from '@carstasy/utilities';
 import type { Rng } from '@carstasy/utilities';
 import { PixelCanvas } from '../canvas.js';
@@ -45,8 +51,10 @@ import {
   drawPagodaCap,
   forgeEmissiveFrom,
   grain,
+  porthole,
   window,
 } from '../shapes.js';
+import type { WindowFrame, WindowPaneGrid } from '../shapes.js';
 
 /** Module width in metres, matching the road tile so a facade lines up with a kerb. */
 export const MODULE_M = 2;
@@ -162,58 +170,80 @@ function wall(canvas: PixelCanvas, style: BuildingStyle, rng: Rng): void {
 // Pieces
 // ---------------------------------------------------------------------------
 
+/**
+ * A drawn piece, plus every window in it — `window()`'s own returned bounds, collected
+ * so the emissive pass below can light each one as a single whole: all of its panes and
+ * its frame together, rather than each pane rolling its own coin.
+ *
+ * Every window, not only the cross-mullioned ones. A two-column window with one half
+ * lit and one half dark is a thing real buildings do and it did not survive the move to
+ * two-metre modules — at eight bays to a strip it read as noise rather than as
+ * occupancy. A window lights as a window.
+ */
+interface DrawnPiece {
+  canvas: PixelCanvas;
+  windows: readonly WindowFrame[];
+}
+
 /** An upper storey. */
-function forgeFloor(style: BuildingStyle, variant: number): PixelCanvas {
+function forgeFloor(style: BuildingStyle, variant: number): DrawnPiece {
   const canvas = new PixelCanvas(MODULE_PX, FLOOR_PX);
   const rng = streamFor(`${style}_floor_${variant}`);
   wall(canvas, style, rng);
   const ramp = WALL_RAMP[style];
+  const windows: WindowFrame[] = [];
 
   if (style === 'office') {
-    // A curtain wall: one big pane with a mullion down it.
-    window(canvas, 3, 6, MODULE_PX - 6, FLOOR_PX - 14, ramp);
-    canvas.vLine(Math.floor(MODULE_PX / 2), 6, FLOOR_PX - 14, tone(ramp, 'light'));
+    // A curtain wall. Big enough on both axes to land on any of plain, a single
+    // mullion or a full cross grid — an office tower is exactly the style where a mix
+    // of all three across the kit's builds reads as real variety rather than a bug.
+    windows.push(window(canvas, 3, 6, MODULE_PX - 6, FLOOR_PX - 14, ramp, undefined, rng));
   } else if (style === 'moderne') {
     // Tall narrow ribbon windows either side of the centre flute, a chrome mullion
-    // between them.
-    window(canvas, 6, 6, 8, FLOOR_PX - 16, ramp);
-    window(canvas, MODULE_PX - 14, 6, 8, FLOOR_PX - 16, ramp);
+    // between them. Narrow enough that they never divide on the column axis, so they
+    // never come back as a cross — only ever plain or split into horizontal lights.
+    windows.push(window(canvas, 6, 6, 8, FLOOR_PX - 16, ramp, undefined, rng));
+    windows.push(window(canvas, MODULE_PX - 14, 6, 8, FLOOR_PX - 16, ramp, undefined, rng));
     canvas.vLine(Math.floor(MODULE_PX / 2), 6, FLOOR_PX - 16, 'chrome_01');
   } else if (style === 'capitol_records') {
     // Round portholes — the building's real windows are circular.
-    canvas.fillCircle(10, 16, 4, 'glass_01');
-    canvas.strokeCircle(10, 16, 4, tone(ramp, 'highlight'));
-    canvas.fillCircle(22, 16, 4, 'glass_01');
-    canvas.strokeCircle(22, 16, 4, tone(ramp, 'highlight'));
+    porthole(canvas, 10, 16, 4, tone(ramp, 'highlight'));
+    porthole(canvas, 22, 16, 4, tone(ramp, 'highlight'));
   } else if (style === 'chinese_theatre') {
-    // A lattice window: a 2x2 grid of small panes behind a gold grid.
+    // A lattice window: a 2x2 grid of small panes behind a gold grid. Each cell is too
+    // small to divide further, so this stays four plain panes rather than becoming a
+    // cross of its own.
     for (let row = 0; row < 2; row++) {
       for (let col = 0; col < 2; col++) {
-        window(canvas, 6 + col * 12, 8 + row * 16, 8, 12, ramp);
+        windows.push(window(canvas, 6 + col * 12, 8 + row * 16, 8, 12, ramp, undefined, rng));
       }
     }
     canvas.vLine(MODULE_PX / 2, 6, FLOOR_PX - 12, 'light_amber_02');
     canvas.hLine(4, FLOOR_PX / 2, MODULE_PX - 8, 'light_amber_02');
   } else if (style === 'marquee') {
-    // A plain upper storey — the marquee's whole identity is at street level.
-    window(canvas, 6, 10, MODULE_PX - 12, 16, ramp);
+    // A plain-ish upper storey — the marquee's whole identity is at street level, so
+    // this only ever splits one way if it splits at all.
+    windows.push(window(canvas, 6, 10, MODULE_PX - 12, 16, ramp, undefined, rng));
   } else if (variant === 1) {
-    // Two square sash windows, the ordinary case.
-    window(canvas, 5, 10, 8, 14, ramp);
-    window(canvas, 19, 10, 8, 14, ramp);
+    // Two square sash windows, the ordinary case. Each is double-hung — an upper and a
+    // lower light divided by a centre rail, the real detail a sash window is known by,
+    // and deliberate rather than left to the random pick every other window here gets.
+    const sash: WindowPaneGrid = { cols: 1, rows: 2 };
+    windows.push(window(canvas, 5, 10, 8, 14, ramp, sash, rng));
+    windows.push(window(canvas, 19, 10, 8, 14, ramp, sash, rng));
   } else {
     // A wider opening with a balcony rail under it.
-    window(canvas, 6, 8, MODULE_PX - 12, 16, ramp);
+    windows.push(window(canvas, 6, 8, MODULE_PX - 12, 16, ramp, undefined, rng));
     canvas.hLine(4, 26, MODULE_PX - 8, 'metal_03');
     for (let x = 5; x < MODULE_PX - 4; x += 4) canvas.vLine(x, 26, 5, 'metal_02');
     canvas.hLine(4, 30, MODULE_PX - 8, 'metal_01');
   }
 
-  return canvas;
+  return { canvas, windows };
 }
 
 /** A ground floor shopfront. */
-function forgeGround(style: BuildingStyle): PixelCanvas {
+function forgeGround(style: BuildingStyle): DrawnPiece {
   const canvas = new PixelCanvas(MODULE_PX, FLOOR_PX);
   const rng = streamFor(`${style}_ground`);
   wall(canvas, style, rng);
@@ -224,29 +254,32 @@ function forgeGround(style: BuildingStyle): PixelCanvas {
   canvas.hLine(0, FLOOR_PX - 5, MODULE_PX, tone(ramp, 'light'));
 
   if (style === 'capitol_records') {
-    canvas.fillCircle(10, 16, 4, 'glass_01');
-    canvas.strokeCircle(10, 16, 4, tone(ramp, 'highlight'));
-    canvas.fillCircle(22, 16, 4, 'glass_01');
-    canvas.strokeCircle(22, 16, 4, tone(ramp, 'highlight'));
-    return canvas;
+    porthole(canvas, 10, 16, 4, tone(ramp, 'highlight'));
+    porthole(canvas, 22, 16, 4, tone(ramp, 'highlight'));
+    // Portholes are drawn as circles rather than through `window()`, so they have no
+    // frame to declare — the emissive pass finds them by flood fill instead.
+    return { canvas, windows: [] };
   }
 
   if (style === 'chinese_theatre') {
-    window(canvas, 12, 12, 8, 12, ramp);
+    const lattice = window(canvas, 12, 12, 8, 12, ramp, undefined, rng);
     drawColonnade(canvas, MODULE_PX, FLOOR_PX - 5, 18);
     // A hanging lantern either side of the window.
     canvas.fillCircle(5, 10, 2, 'light_amber_01');
     canvas.fillCircle(27, 10, 2, 'light_amber_01');
-    return canvas;
+    return { canvas, windows: [lattice] };
   }
 
   if (style === 'marquee') {
-    window(canvas, 5, 20, MODULE_PX - 10, FLOOR_PX - 30, ramp);
+    const frame = window(canvas, 5, 20, MODULE_PX - 10, FLOOR_PX - 30, ramp, undefined, rng);
     drawMarqueeCanopy(canvas, MODULE_PX, 12);
-    return canvas;
+    return { canvas, windows: [frame] };
   }
 
-  window(canvas, 4, 14, MODULE_PX - 8, FLOOR_PX - 24, ramp);
+  // A shopfront is the kit's biggest single pane and the one most worth varying: it is
+  // the window every player sees closest and most often, so it is also the one where
+  // "every stucco shop has the exact same grid" would read as the most repetitive.
+  const frame = window(canvas, 4, 14, MODULE_PX - 8, FLOOR_PX - 24, ramp, undefined, rng);
 
   if (style === 'moderne') {
     // Streamline speed-lines across the base, the other Moderne signature.
@@ -266,11 +299,11 @@ function forgeGround(style: BuildingStyle): PixelCanvas {
     canvas.fillRect(0, 8, MODULE_PX, 3, tone(ramp, 'light'));
   }
 
-  return canvas;
+  return { canvas, windows: [frame] };
 }
 
 /** A ground floor with the way in. */
-function forgeDoor(style: BuildingStyle): PixelCanvas {
+function forgeDoor(style: BuildingStyle): DrawnPiece {
   const canvas = new PixelCanvas(MODULE_PX, FLOOR_PX);
   const rng = streamFor(`${style}_door`);
   wall(canvas, style, rng);
@@ -285,13 +318,13 @@ function forgeDoor(style: BuildingStyle): PixelCanvas {
     // other one in the kit.
     const centreX = Math.floor(MODULE_PX / 2);
     const centreY = FLOOR_PX - 12;
-    window(canvas, centreX - 5, 2, 10, 8, ramp);
+    const transom = window(canvas, centreX - 5, 2, 10, 8, ramp, undefined, rng);
     canvas.vLine(centreX, 2, 8, 'light_amber_02');
     canvas.fillCircle(centreX, centreY, 11, tone(ramp, 'darkest'));
     canvas.fillCircle(centreX, centreY, 9, 'wood_02');
     canvas.strokeCircle(centreX, centreY, 11, 'light_amber_02');
     canvas.fillRect(centreX - 3, FLOOR_PX - 3, 6, 3, tone(ramp, 'light'));
-    return canvas;
+    return { canvas, windows: [transom] };
   }
 
   const doorWidth = 12;
@@ -318,7 +351,9 @@ function forgeDoor(style: BuildingStyle): PixelCanvas {
   canvas.fillRect(doorX + doorWidth - 4, doorTop + 14, 2, 2, 'chrome_02');
   canvas.fillRect(doorX - 3, FLOOR_PX - 3, doorWidth + 6, 3, tone(ramp, 'light'));
 
-  return canvas;
+  // The fanlight is a bare rectangle of glass rather than a framed `window()`, so like
+  // the portholes it declares nothing and is found by flood fill.
+  return { canvas, windows: [] };
 }
 
 /** The cap: parapet, coping and whatever sits on the roof. */
@@ -372,17 +407,23 @@ function forgeRoof(style: BuildingStyle): PixelCanvas {
 const STYLES: readonly BuildingStyle[] = [...GENERIC_STYLES, ...LANDMARK_STYLES];
 
 /**
- * How much of a lit storey's glazing is actually on.
+ * How many of a storey's windows are actually lit.
  *
- * Low, and lower than it first looks like it should be. These panes are big — a
- * shopfront window is twenty-four pixels across, where a window on a distance panel is
- * one or two — and the overlay is composited additively, so every lit pixel saturates
- * toward white regardless of the tone it is drawn in. Coverage is therefore the only
- * control over how bright a lit building reads, and at 0.72 the frontages came out as
- * solid yellow rectangles that swamped everything else in the frame. At 0.4 a pane
- * dithers into something that reads as a lit window with structure behind the glass.
+ * Per window (`forgeEmissiveFrom`'s `mode: 'panes'`), not per pixel and no longer per
+ * pane: a window lights as a window, all of its glass and its frame together, the way a
+ * room's light does.
+ *
+ * Nearly two in three, which is higher than it first sounds like it should be and is
+ * still short of what a real lit street does. The number that matters is not how many
+ * rooms in a *building* are occupied, it is how much of a night frame reads as
+ * inhabited — and at 0.4 a whole district came out mostly dark, because the windows
+ * that are unlit are also the windows that vanish entirely against an unlit wall.
+ * Brightness is no longer coupled to it either: a lit window now spends most of its
+ * area on the dark step of `glass_lit` with the structure drawn into the glass itself
+ * (`GLASS_TO_LIT_STEP`), so lighting more of them costs the frame far less than it did
+ * when coverage was the only control over how bright a facade read.
  */
-const LIT_WINDOW_CHANCE = 0.4;
+const LIT_WINDOW_CHANCE = 0.64;
 
 /**
  * Everything this generator produces, keyed by path under `assets/buildings/`.
@@ -403,39 +444,54 @@ export function forgeBuildingKit(): Map<string, PixelCanvas> {
     const floor1 = forgeFloor(style, 1);
     const floor2 = forgeFloor(style, 2);
 
-    pieces.set(`${style}/ground_01.png`, ground);
-    pieces.set(`${style}/door_01.png`, door);
-    pieces.set(`${style}/floor_01.png`, floor1);
-    pieces.set(`${style}/floor_02.png`, floor2);
+    pieces.set(`${style}/ground_01.png`, ground.canvas);
+    pieces.set(`${style}/door_01.png`, door.canvas);
+    pieces.set(`${style}/floor_01.png`, floor1.canvas);
+    pieces.set(`${style}/floor_02.png`, floor2.canvas);
     pieces.set(`${style}/roof_01.png`, forgeRoof(style));
 
     /*
-     * Three lit rolls of each piece, not one. A storey is drawn as a tile sprite
-     * repeating one module across a whole frontage, so a single companion lights the
-     * identical windows in every module of every building on the street. Three rolls,
-     * chosen per building and per span of a storey, is what breaks that grid up — and
-     * because each is an independent roll over the same piece, the *number* of lit
-     * windows varies too, not just which ones.
+     * Several lit rolls of each piece, and each roll a *strip* of module copies rather
+     * than a single module.
+     *
+     * The two do different jobs and the kit needs both. A storey is drawn as a tile
+     * sprite repeating one module across a whole frontage: the strip
+     * (`BUILDING_GLOW_MODULES`) is what varies the windows *along* one frontage, because
+     * it makes the repeat period eight bays instead of one; the rolls
+     * (`BUILDING_GLOW_ROLLS`) are what stop two frontages side by side lighting the same
+     * windows as each other. Rolls alone cannot fix the first problem — a roll is
+     * chosen per span, so it only ever changes which single-bay pattern repeats.
      */
-    const bases: readonly [string, PixelCanvas][] = [
+    const bases: readonly [string, DrawnPiece][] = [
       ['ground_01', ground],
       ['door_01', door],
       ['floor_01', floor1],
       ['floor_02', floor2],
     ];
-    for (const [piece, base] of bases) {
+    for (const [piece, drawn] of bases) {
       for (let roll = 1; roll <= BUILDING_GLOW_ROLLS; roll++) {
         pieces.set(
           `${style}/${buildingGlowAssetId(piece, roll)}.png`,
-          forgeEmissiveFrom(base, streamFor(`${style}_${piece}_lit_${roll}`), {
+          forgeEmissiveFrom(drawn.canvas, streamFor(`${style}_${piece}_lit_${roll}`), {
             litWindowChance: LIT_WINDOW_CHANCE,
             /*
-             * Dimmer than the distance panels' mix, weighted to the *bottom* of the
-             * `glass_lit` ramp. Same reasoning as the coverage above: a street frontage
-             * fills far more of the screen than a skyline does, so it has to contribute
-             * less light per pixel to end up looking equally lit.
+             * Whole panes now, not scattered pixels — a real window's glass lit as one
+             * piece rather than a dice roll per pixel, which is what read as noise.
              */
-            windowTones: ['glass_lit_00', 'glass_lit_00', 'glass_lit_01'],
+            mode: 'panes',
+            // Every window this piece drew lights as one whole rectangle — its panes,
+            // its muntins and its frame together — rather than pane by pane.
+            wholeFrames: drawn.windows,
+            /*
+             * No `windowTones` here, and that is the change worth noting: under
+             * `mode: 'panes'` the tones come from the base drawing's own glass steps
+             * rather than from a flat colour, so a curtain drawn in `glass_00` and
+             * `glass_03` lights as banded glow with dark folds through it without this
+             * file saying anything about either. The old flat `glass_lit_00` is still
+             * what most of a pane ends up as; it is now the *result* of the mapping
+             * rather than an instruction.
+             */
+            modules: BUILDING_GLOW_MODULES,
           }),
         );
       }

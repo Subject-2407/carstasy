@@ -756,7 +756,17 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
 
     /*
      * The Vine tower cluster: the one stretch with genuine height. Narrow frontages,
-     * almost no gaps, concrete underfoot.
+     * concrete underfoot, and — unlike every other district — buildings tall enough that
+     * the gaps between them are the only thing you see the hills through.
+     *
+     * That last part is why the gaps are what they are. The Hollywood Sign sits at screen
+     * rows 72-81, and a frontage of two storeys already covers rows 66 to the pavement;
+     * nothing here is shorter than seven. So in this district a gap is not decoration, it
+     * is the sightline, and at `0..2 m` there effectively wasn't one — towers touching or
+     * a 16 px slot, against a sign 70 px wide — which walled the landmark off for the
+     * whole district. `2..9 m` averages 88 px of sky between frontages, comfortably wider
+     * than the sign, so it comes and goes between the towers the way it does on the real
+     * street rather than disappearing behind them.
      */
     {
       id: 'vine_tower_cluster',
@@ -765,7 +775,7 @@ const LOSANGELES_BOULEVARD: GenerationProfile = {
         styleWeights: { office: 0.6, moderne: 0.25, brick: 0.15 },
         heightM: { min: 22, max: 64 },
         frontageM: { min: 8, max: 18 },
-        gapM: { min: 0, max: 2 },
+        gapM: { min: 2, max: 9 },
       },
       surfaces: {
         laneAssetIds: ['road_concrete_lane_01', 'road_concrete_lane_02'],

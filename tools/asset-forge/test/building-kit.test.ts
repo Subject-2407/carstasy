@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BUILDING_GLOW_MODULES,
   BUILDING_PIECES,
   PALETTE_HEX_SET,
   PIXELS_PER_METER,
@@ -99,7 +100,15 @@ describe('module geometry', () => {
     expect(FLOOR_PX).toBe(3 * PIXELS_PER_METER);
 
     for (const [name, canvas] of kit) {
-      expect(canvas.width, name).toBe(MODULE_PX);
+      /*
+       * A piece is one module; a lit companion is a strip of them (see
+       * `BUILDING_GLOW_MODULES`). Either way the width is a whole number of modules,
+       * which is the property that actually matters — a companion whose width was not
+       * a multiple would put its windows a few pixels off the piece's every time the
+       * texture wrapped, because the renderer aligns both to world position.
+       */
+      const expected = name.includes('_glow_') ? MODULE_PX * BUILDING_GLOW_MODULES : MODULE_PX;
+      expect(canvas.width, name).toBe(expected);
       expect(canvas.height, name).toBe(name.includes('roof') ? ROOF_PX : FLOOR_PX);
     }
   });
@@ -131,12 +140,18 @@ describe('module geometry', () => {
 });
 
 describe('windows light by ramp remap, not by a second asset', () => {
-  it('draws every window as a flat block of the glass ramp', () => {
+  it('draws every window in the glass ramp, and in more than one step of it', () => {
     /*
      * The mechanism, stated as a test. The runtime lights a window by remapping the
-     * `glass` ramp onto `glass_lit`, so a window shaded with wall tones along its sill
-     * would light everything except its sill and read as a hole at dusk. Every pane is
-     * therefore glass and nothing but glass.
+     * `glass` ramp onto `glass_lit`, so a window shaded with wall tones would light
+     * everything except those pixels and read as holes at dusk. Every pane is therefore
+     * glass and nothing but glass.
+     *
+     * More than one step of it, because that mapping is also what carries a window's
+     * *structure* into the night: a curtain's folds, a blind's slats, the gradient down
+     * the glass are all drawn once, in glass tones, and become the shape of the light
+     * for free. A window drawn in a single flat step would light as a flat rectangle —
+     * which is the thing that read as a sticker rather than a room.
      */
     for (const [name, canvas] of kit) {
       if (name.includes('roof')) continue;
@@ -146,22 +161,71 @@ describe('windows light by ramp remap, not by a second asset', () => {
       const glassPixels = [...palette(canvas)].filter((hex) => GLASS_HEXES.has(hex));
       expect(glassPixels.length, `${name} has no glass`).toBeGreaterThan(0);
     }
+
+    // Every style has at least one piece with real structure behind its glass. Not
+    // every piece: a porthole and a fanlight are too small to dress and stay flat.
+    for (const style of BUILDING_KIT.styles) {
+      const steps = new Set<string>();
+      for (const piece of ['ground_01', 'floor_01', 'floor_02'] as const) {
+        const canvas = kit.get(`${style}/${piece}.png`) as PixelCanvas;
+        for (const hex of palette(canvas)) if (GLASS_HEXES.has(hex)) steps.add(hex);
+      }
+      expect(steps.size, `${style} glazing is flat`).toBeGreaterThan(1);
+    }
   });
 
-  it('lights each companion’s windows on the same canvas as the piece they belong to', () => {
+  it('lights a window as one whole — its panes, its muntins and its frame together', () => {
+    /*
+     * A window lights as a window. Half a sash lit and half dark is a thing real
+     * buildings do and it did not survive two-metre modules: at eight bays to a strip it
+     * read as noise rather than as occupancy.
+     *
+     * The frame is included and is *not* excluded from the light, but it is not lit like
+     * glass either — no light comes through a mullion, so it takes the palette's dimmest
+     * warm tone and stays readable as the dark bars holding the glass. Checked here on
+     * the sash, which is the one window in the kit guaranteed to carry a muntin.
+     */
+    const frameGlow = getRamp('light_amber').colours[0]?.hex;
+    const litTones = new Set(getRamp('glass_lit').colours.map((colour) => colour.hex));
+
+    const glow = piece('brick/floor_01_glow_01.png');
+    const litColumns = new Set<number>();
+    for (let x = 0; x < glow.width; x++) {
+      for (let y = 0; y < glow.height; y++) {
+        const pixel = glow.get(x, y);
+        if (pixel === null) continue;
+        if (litTones.has(rgbToHex(pixel))) litColumns.add(x);
+      }
+    }
+    expect(litColumns.size, 'nothing lit at all').toBeGreaterThan(0);
+
+    // Somewhere in the strip a frame pixel carries the dim warm tone: the frame has
+    // light on it, and it is not the tone its glass has.
+    const framePixels = [...palette(glow)].filter((hex) => hex === frameGlow);
+    expect(framePixels.length, 'no frame anywhere carries light').toBe(1);
+  });
+
+  it('lights each companion’s windows on the piece’s own grid, a strip of modules wide', () => {
     /*
      * The companion is derived from the piece by recolouring the pixels that are already
      * `glass` or an unlit lamp, which is what makes registration free: the two are the
      * same drawing, one of them lit. A "redraw it in glow mode" pass would have to
      * reproduce the piece's random draws exactly and would break the first time anyone
      * added a `chance` call.
+     *
+     * The companion is `BUILDING_GLOW_MODULES` copies of that drawing rather than one,
+     * each lit separately, so a storey tiled across a frontage does not glow the same
+     * pane every two metres. Registration is modulo the piece, which is exactly what the
+     * renderer relies on: it world-aligns a tile sprite's texture, so texture column `n`
+     * lands wherever column `n mod width` would have.
      */
     for (const [name, glow] of kit) {
       if (!name.includes('_glow_')) continue;
       const base = kit.get(name.replace(/_glow_\d+\.png$/, '.png'));
       expect(base, `${name} has no piece to belong to`).toBeDefined();
-      expect(glow.width, name).toBe((base as typeof glow).width);
-      expect(glow.height, name).toBe((base as typeof glow).height);
+      const piece = base as typeof glow;
+      expect(glow.width, name).toBe(piece.width * BUILDING_GLOW_MODULES);
+      expect(glow.height, name).toBe(piece.height);
 
       // Something is lit, and every lit pixel sits where the piece drew something.
       expect(glow.opaqueCount(), `${name} lights nothing`).toBeGreaterThan(0);
@@ -169,11 +233,36 @@ describe('windows light by ramp remap, not by a second asset', () => {
         for (let x = 0; x < glow.width; x++) {
           if (!glow.isOpaque(x, y)) continue;
           expect(
-            (base as typeof glow).isOpaque(x, y),
+            piece.isOpaque(x % piece.width, y),
             `${name} lights ${x},${y}, where the piece is transparent`,
           ).toBe(true);
         }
       }
+    }
+  });
+
+  it('lights its module copies differently, or the strip buys nothing', () => {
+    /*
+     * The point of the strip. If every copy came out the same the texture would be
+     * eight times the bytes for exactly the graph-paper repeat it exists to break, so
+     * this asserts the thing that is easy to lose: the copies are independent draws.
+     */
+    for (const [name, glow] of kit) {
+      if (!name.includes('_glow_')) continue;
+      const piece = kit.get(name.replace(/_glow_\d+\.png$/, '.png')) as typeof glow;
+      const column = (module: number): string => {
+        let shape = '';
+        for (let y = 0; y < glow.height; y++) {
+          for (let x = 0; x < piece.width; x++) {
+            shape += glow.isOpaque(module * piece.width + x, y) ? '1' : '0';
+          }
+        }
+        return shape;
+      };
+      const distinct = new Set(
+        Array.from({ length: BUILDING_GLOW_MODULES }, (_, module) => column(module)),
+      );
+      expect(distinct.size, `${name} repeats one lit pattern across its strip`).toBeGreaterThan(1);
     }
   });
 
@@ -219,13 +308,30 @@ describe('the pieces read as what they are', () => {
     }
   });
 
-  it('makes the three original styles visibly different from each other', () => {
-    // Not a subjective claim: they draw from different ramps, so their colour sets
-    // barely overlap.
-    const stucco = palette(piece('stucco/floor_01.png'));
-    const brick = palette(piece('brick/floor_01.png'));
-    const shared = [...stucco].filter((hex) => brick.has(hex));
-    expect(shared.length).toBeLessThan(Math.min(stucco.size, brick.size) / 2);
+  it('makes the styles visibly different from each other, in their masonry', () => {
+    /*
+     * Not a subjective claim, but the claim has to be made about the right pixels.
+     *
+     * What distinguishes one style from another is its *wall*: stucco draws from the
+     * stucco ramp and brick from the brick ramp, and the two never meet. What they very
+     * much do share is their glazing — glass is glass whoever built the wall around it,
+     * and since windows gained gradients, curtains and blinds they draw from most of the
+     * `glass` ramp rather than one step of it, plus joinery from the same dark neutrals.
+     * A bare overlap count therefore stopped measuring style and started measuring how
+     * many steps of glass a window happens to use.
+     */
+    const wall = (style: string, ramp: string): Set<string> => {
+      const own = new Set(getRamp(ramp).colours.map((colour) => colour.hex));
+      return new Set([...palette(piece(`${style}/floor_01.png`))].filter((hex) => own.has(hex)));
+    };
+    const stucco = wall('stucco', 'stucco');
+    const brick = wall('brick', 'brick');
+
+    // Each is built out of its own material...
+    expect(stucco.size).toBeGreaterThan(1);
+    expect(brick.size).toBeGreaterThan(1);
+    // ...and none of the other's.
+    expect([...stucco].filter((hex) => brick.has(hex))).toEqual([]);
   });
 });
 

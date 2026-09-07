@@ -3,14 +3,17 @@ import { TIME_STATES, TimeState } from '@carstasy/shared-types';
 import { PALETTE_HEX_SET, getPaletteColour, luminance, rgbToHex } from '../src/palette.js';
 import { NATIVE_HEIGHT } from '../src/constants.js';
 import {
+  SKY_BLEND_STEPS,
   SKY_DITHER_PX,
   ambientTintFor,
   cloudTintFor,
   depthShadeFor,
   rampStops,
+  skyBlendStep,
   skyGlowStopFor,
   skyGradientStopRows,
   skyGradientTile,
+  skyStars,
   skyStopsFor,
 } from '../src/sky-gradient.js';
 
@@ -20,6 +23,26 @@ const tile = skyGradientTile({ stops: SUNSET, heightPx: NATIVE_HEIGHT, horizonPx
 
 /** Where a colour id sits in a stop list. The gradient's own coordinate. */
 const indexIn = (stops: readonly string[], colourId: string): number => stops.indexOf(colourId);
+
+/**
+ * Hue in degrees, 0 red / 120 green / 240 blue. Standard HSL hue and nothing more.
+ *
+ * Here so a sky profile can be checked on the colour it actually is rather than on which
+ * ramp its stops were named from: `ink`, `glass` and `accent_blue` are three ramps and
+ * one blue, which is exactly the distinction a hue-family assertion has to make.
+ */
+function hueDegrees(colour: { r: number; g: number; b: number }): number {
+  const r = colour.r / 255;
+  const g = colour.g / 255;
+  const b = colour.b / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const span = max - min;
+  if (span === 0) return 0;
+  const hue =
+    max === r ? ((g - b) / span) % 6 : max === g ? (b - r) / span + 2 : (r - g) / span + 4;
+  return (hue * 60 + 360) % 360;
+}
 
 describe('skyGradientTile', () => {
   it('is exactly one dither period wide and the height it was asked for', () => {
@@ -198,25 +221,44 @@ describe('the sky profiles', () => {
     expect(midnight.r / midnight.b).toBeGreaterThan(night.r / night.b);
   });
 
-  it('never puts three hue families in a dark sky', () => {
+  it('never doubles back on hue in a dark sky', () => {
     /*
-     * The banding regression. An explicit purple stop between `ink` and `light_amber`
-     * gave three hues in twenty rows and read as a rainbow — the purple is produced by
-     * dithering the blue-grey against the brown, and naming it as well is what made it a
-     * stripe. So a dark profile may draw from `ink` plus **one** other family, and that
-     * family may only appear at the end.
+     * The banding regression, restated as the thing it was actually about. An explicit
+     * purple stop between `ink` and `light_amber` gave three hues in twenty rows and read
+     * as a rainbow — the purple is produced by dithering the blue-grey against the brown,
+     * and naming it as well is what made it a stripe.
+     *
+     * This used to be asserted by counting *ramp names*, which was a proxy and has since
+     * become the wrong one: filling the middle of the profile in means night now names
+     * `ink`, `glass` and `accent_blue`, three ramps that are all the same blue at
+     * different saturations. Counting names failed that while a genuine rainbow with two
+     * names would have passed.
+     *
+     * So it is asserted on hue. A dark profile must walk one way around the wheel and
+     * never come back — cool to cooler-and-more-saturated, and at midnight on into
+     * violet, but never blue then warm then blue again. Near-neutral stops carry no
+     * usable hue and are skipped.
      */
     for (const state of [TimeState.Night, TimeState.Midnight]) {
-      const stops = skyStopsFor(state);
-      const families = stops.map((id) => id.slice(0, id.lastIndexOf('_')));
-      const others = [...new Set(families.filter((family) => family !== 'ink'))];
-      expect(others.length, `${state} mixes ${others.join(' and ')}`).toBeLessThanOrEqual(1);
+      const hues = skyStopsFor(state)
+        .map((id) => getPaletteColour(id))
+        .filter((colour) => Math.max(colour.r, colour.g, colour.b) - Math.min(colour.r, colour.g, colour.b) > 24)
+        .map((colour) => hueDegrees(colour));
 
-      // And only in the trailing stops: everything above the glow is `ink`.
-      const firstOther = families.findIndex((family) => family !== 'ink');
-      if (firstOther === -1) continue;
-      for (const family of families.slice(firstOther)) {
-        expect(family, `${state} returns to ink below its glow`).not.toBe('ink');
+      // Blue is around 210 degrees and violet around 290; a dark sky runs from one
+      // toward the other and stops. Never below blue (that way is cyan and green) and
+      // never past violet (that way is red).
+      for (const hue of hues) {
+        expect(hue, `${state} leaves the cool half of the wheel`).toBeGreaterThan(180);
+        expect(hue, `${state} runs past violet into red`).toBeLessThan(320);
+      }
+      for (let i = 1; i < hues.length; i++) {
+        // Monotonic within a tolerance, so two stops of the same blue may sit a degree
+        // either side of each other without failing.
+        expect(
+          hues[i] as number,
+          `${state} turns back toward blue after warming`,
+        ).toBeGreaterThan((hues[i - 1] as number) - 12);
       }
     }
   });
@@ -276,16 +318,48 @@ describe('cloudTintFor', () => {
     }
   });
 
-  it('is the sky’s own glow after dark', () => {
+  it('takes its colour from the sky’s own profile after dark, below the horizon glow', () => {
     /*
      * A night cloud is visible only because the city is lighting it, so it has to be the
      * colour of the light the sky is showing. These were picked independently once and
      * disagreed — amber clouds under a violet midnight, which reads as two different
-     * nights in one frame.
+     * nights in one frame. So the tint must be a stop the profile itself names.
+     *
+     * But *not* the glow stop, which is where this used to point. The glow is the rim at
+     * the horizon, directly over the city and the brightest thing in the frame; the bank
+     * hangs at the top of the frame, four pixels down. Lighting the highest thing in the
+     * picture with the lowest thing's light made the clouds glow. Somewhere below the
+     * glow, still on the same ramp, is what a cloud at that altitude is lit by.
      */
     for (const state of [TimeState.Night, TimeState.Midnight]) {
-      expect(cloudTintFor(state), state).toBe(skyGlowStopFor(state));
+      const tint = cloudTintFor(state);
+      expect(skyStopsFor(state), state).toContain(tint);
+      expect(
+        luminance(getPaletteColour(tint)),
+        `${state} clouds are as bright as its horizon`,
+      ).toBeLessThan(luminance(getPaletteColour(skyGlowStopFor(state))));
     }
+  });
+
+  it('keeps the night bank visible against the sky it hangs in', () => {
+    /*
+     * The other side of darkening them. The bank sits at the very top of the frame where
+     * the profile is still `ink`, so what it has to out-read is the *first* stop, not the
+     * average — and a cloud you cannot quite see is not a moodier cloud, it is a missing
+     * one.
+     */
+    for (const state of [TimeState.Night, TimeState.Midnight]) {
+      const tint = getPaletteColour(cloudTintFor(state));
+      const zenith = getPaletteColour(skyStopsFor(state)[0] as string);
+      expect(luminance(tint), state).toBeGreaterThan(luminance(zenith) * 2);
+    }
+  });
+
+  it('dims the bank further at midnight than at night', () => {
+    // The two dark states differ, and in the direction the hour does.
+    expect(luminance(getPaletteColour(cloudTintFor(TimeState.Midnight)))).toBeLessThan(
+      luminance(getPaletteColour(cloudTintFor(TimeState.Night))),
+    );
   });
 
   it('darkens the clouds after dark rather than leaving them white', () => {
@@ -409,6 +483,164 @@ describe('ambientTintFor', () => {
         expect(channel).toBeGreaterThanOrEqual(0);
         expect(channel).toBeLessThanOrEqual(255);
       }
+    }
+  });
+});
+
+describe('crossfading one sky into another', () => {
+  const EVENING = skyStopsFor(TimeState.Evening);
+  const NIGHT = skyStopsFor(TimeState.Night);
+  const fade = (blend: number) =>
+    skyGradientTile({
+      stops: EVENING,
+      blendStops: NIGHT,
+      blend,
+      heightPx: NATIVE_HEIGHT,
+      horizonPx: HORIZON,
+    });
+  const pure = (stops: readonly string[]) =>
+    skyGradientTile({ stops, heightPx: NATIVE_HEIGHT, horizonPx: HORIZON });
+
+  /** Share of the tile's pixels that came from the sky being faded *to*. */
+  function shareOfTo(blend: number): number {
+    const only = new Set(NIGHT.filter((id) => !EVENING.includes(id)));
+    let matched = 0;
+    let total = 0;
+    for (const row of fade(blend)) {
+      for (const id of row) {
+        if (only.has(id)) matched++;
+        total++;
+      }
+    }
+    return matched / total;
+  }
+
+  it('lands exactly on each sky at its own end of the fade', () => {
+    // Not approximately. A crossfade that leaves one pixel of yesterday's sky in the
+    // frame at blend 1 is a crossfade that never finishes.
+    expect(fade(0)).toEqual(pure(EVENING));
+    expect(fade(1)).toEqual(pure(NIGHT));
+  });
+
+  it('is a dissolve, so every pixel is still one palette colour', () => {
+    /*
+     * The reason the fade is a second dither rather than a colour blend. Mixing two
+     * palette ids invents a colour on no ramp, across the largest surface on screen —
+     * invariant 8, and the whole argument for doing it this way.
+     */
+    for (const row of fade(0.5)) {
+      for (const id of row) {
+        expect(EVENING.includes(id) || NIGHT.includes(id), id).toBe(true);
+        expect(PALETTE_HEX_SET.has(getPaletteColour(id).hex)).toBe(true);
+      }
+    }
+  });
+
+  it('hands the frame over steadily rather than in a lump', () => {
+    let previous = -1;
+    for (let step = 0; step <= SKY_BLEND_STEPS; step++) {
+      const share = shareOfTo(step / SKY_BLEND_STEPS);
+      expect(share, `step ${step}`).toBeGreaterThanOrEqual(previous);
+      previous = share;
+    }
+    // Halfway is genuinely halfway, not a threshold that flips near one end.
+    expect(shareOfTo(0.5)).toBeGreaterThan(0.3);
+    expect(shareOfTo(0.5)).toBeLessThan(0.7);
+  });
+
+  it('stays one dither period wide however far through the fade it is', () => {
+    // What lets the renderer keep painting four pixels and doubling them across the
+    // frame: both dithers have the same period in x, so a fading sky is still a tile.
+    for (let step = 0; step <= SKY_BLEND_STEPS; step++) {
+      for (const row of fade(step / SKY_BLEND_STEPS)) {
+        expect(row).toHaveLength(SKY_DITHER_PX);
+      }
+    }
+  });
+
+  it('renders the same pixels for any blend inside one step', () => {
+    /*
+     * The contract the client's repaint gate is written against. If a finer blend could
+     * change a pixel, gating on `skyBlendStep` would drop frames of the fade.
+     */
+    const step = 3 / SKY_BLEND_STEPS;
+    const nudge = 0.4 / SKY_BLEND_STEPS;
+    expect(skyBlendStep(step + nudge)).toBe(skyBlendStep(step));
+    expect(fade(step + nudge)).toEqual(fade(step));
+    expect(fade(step - nudge)).toEqual(fade(step));
+  });
+
+  it('is one sky again when there is nothing to fade to', () => {
+    expect(skyGradientTile({ stops: EVENING, blend: 0.5, heightPx: 32, horizonPx: 20 })).toEqual(
+      skyGradientTile({ stops: EVENING, heightPx: 32, horizonPx: 20 }),
+    );
+  });
+
+  it('fades between profiles of different lengths', () => {
+    // Six stops into nine. The dark states carry more stops than the daylight ones, so
+    // every fade across dusk is a fade between two different-length lists.
+    const sunset = skyStopsFor(TimeState.Sunset);
+    expect(sunset.length).not.toBe(NIGHT.length);
+    const tile = skyGradientTile({
+      stops: sunset,
+      blendStops: NIGHT,
+      blend: 0.5,
+      heightPx: NATIVE_HEIGHT,
+      horizonPx: HORIZON,
+    });
+    for (const row of tile) {
+      for (const id of row) expect(sunset.includes(id) || NIGHT.includes(id), id).toBe(true);
+    }
+  });
+});
+
+describe('skyStars', () => {
+  const stars = (from: TimeState, to: TimeState, blend: number) =>
+    skyStars({ phase: { from, to, blend }, widthPx: 640, horizonPx: HORIZON });
+
+  it('comes out one star at a time rather than all at once', () => {
+    // Evening carries none and night seventy, so the segment between them is dusk.
+    const counts = [0, 0.25, 0.5, 0.75, 1].map(
+      (blend) => stars(TimeState.Evening, TimeState.Night, blend).length,
+    );
+    expect(counts[0]).toBe(0);
+    expect(counts.at(-1)).toBe(stars(TimeState.Night, TimeState.Night, 0).length);
+    for (let i = 1; i < counts.length; i++) {
+      expect(counts[i] as number).toBeGreaterThan(counts[i - 1] as number);
+    }
+  });
+
+  it('keeps the stars it already drew where they were', () => {
+    /*
+     * Why the fade is a prefix of a deterministic list and not a re-roll at each blend.
+     * A field that reshuffles as it thickens reads as television static, and the sky is
+     * repainted every time the blend steps.
+     */
+    const few = stars(TimeState.Evening, TimeState.Night, 0.3);
+    const more = stars(TimeState.Evening, TimeState.Night, 0.8);
+    expect(more.slice(0, few.length)).toEqual(few);
+  });
+
+  it('thickens rather than swapping fields between two starry states', () => {
+    const night = stars(TimeState.Night, TimeState.Night, 0).length;
+    const midnight = stars(TimeState.Midnight, TimeState.Midnight, 0).length;
+    expect(stars(TimeState.Night, TimeState.Midnight, 0.5).length).toBeGreaterThan(night);
+    expect(stars(TimeState.Night, TimeState.Midnight, 1).length).toBe(midnight);
+  });
+
+  it('leaves the daylight sky empty', () => {
+    for (const from of [TimeState.Morning, TimeState.Noon, TimeState.Afternoon]) {
+      expect(stars(from, TimeState.Noon, 0.5)).toEqual([]);
+    }
+  });
+
+  it('keeps every star above the horizon and inside the frame', () => {
+    for (const star of stars(TimeState.Night, TimeState.Midnight, 0.5)) {
+      expect(star.x).toBeGreaterThanOrEqual(0);
+      expect(star.x).toBeLessThan(640);
+      expect(star.y).toBeGreaterThanOrEqual(0);
+      expect(star.y).toBeLessThan(HORIZON);
+      expect(PALETTE_HEX_SET.has(getPaletteColour(star.colourId).hex)).toBe(true);
     }
   });
 });

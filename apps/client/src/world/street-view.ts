@@ -33,6 +33,7 @@ import {
   JUNCTION_ARM_PX,
   LANE_SPACING_M,
   LANE_SPACING_PX,
+  NATIVE_HEIGHT,
   SIGNAL_HEAD_PX,
   buildingGlowAssetId,
   buildingStyleFromAssetId as canonicalBuildingStyle,
@@ -151,8 +152,31 @@ export interface ChunkContent {
    */
   swaying: SwayingImage[];
   glowing: GlowingImage[];
+  /**
+   * Every image in this chunk that is a *light* rather than a thing light falls on.
+   *
+   * One list, added to at creation, because the alternative was a skip-list assembled by
+   * hand inside `setLighting` — and that list knew about the prop glows and not about the
+   * traffic signals, so every lens, bloom and countdown digit got multiplied by the
+   * night's dark blue the moment the hour changed. A signal that happened to be on
+   * screen at the time went dim and stayed dim; one you drove to afterwards was built
+   * untinted and looked right, which is a maddening bug to be told about and an obvious
+   * one once the two are put side by side.
+   *
+   * A subset of `images` — the pool still owns them and still gets them all back.
+   */
+  emissiveImages: Phaser.GameObjects.Image[];
   /** Signal heads in this chunk, each told what to show every frame. */
   signals: SignalView[];
+  /** Remaining build work, or `null` once the chunk is complete. */
+  build: ChunkBuild | null;
+  /**
+   * What `setVisible` last set this chunk to, so an unchanged frame costs nothing.
+   *
+   * `null` until the first cull, which is what makes a freshly built chunk always take
+   * the first pass rather than inheriting a stale answer.
+   */
+  shownVisible: boolean | null;
 }
 
 /**
@@ -186,6 +210,29 @@ interface SignalView {
   shownAspect: SignalAspect | null;
   shownCount: number;
 }
+
+/**
+ * How far through building a chunk `advance` has got.
+ *
+ * Carried on the content rather than in a side table so that unloading a half-built
+ * chunk needs no special case: whatever was borrowed is already in `tiles` and `images`,
+ * and the streamer hands all of it back exactly as it would for a finished one.
+ */
+interface ChunkBuild {
+  bounds: { startM: number; endM: number };
+  startPx: number;
+  widthPx: number;
+  clip: PixelSpan;
+  /** Generated in the first slice, then reused by every phase after it. */
+  fill: ChunkFill | null;
+  junctions: readonly Intersection[] | null;
+  phase: number;
+  cursor: number;
+}
+
+/** Monotonic milliseconds, falling back where `performance` is not present. */
+const now = (): number =>
+  typeof performance === 'undefined' ? Date.now() : performance.now();
 
 /** A span along the street, native pixels. */
 interface PixelSpan {
@@ -259,9 +306,51 @@ export interface StreetLighting {
    * means a time-of-day change is a visibility flip rather than a full restream.
    */
   lightsOn: boolean;
+  /**
+   * `0..1`, how far up the lamps are. `lightsOn` is `artificialLight > 0`.
+   *
+   * Both, rather than one or the other, because they answer different questions.
+   * *Whether* a glow exists on screen is a visibility flip and has to stay one — an
+   * overlay at zero alpha still costs a draw call, and a hundred and eighty junctions'
+   * worth of them costs a lot of draw calls. *How bright* it is has to be continuous, or
+   * every streetlight in the district switches on in the same frame, which is the pop
+   * this exists to remove.
+   *
+   * Multiplied into the glow's own alpha rather than replacing it: `buildingGlowAlpha`
+   * is already deciding how much of a window's colour survives its ambient, and this is
+   * a second, independent question about the same pixel.
+   */
+  artificialLight: number;
 }
 
-const DAYLIGHT: StreetLighting = { ambient: 0xffffff, lightsOn: false };
+const DAYLIGHT: StreetLighting = { ambient: 0xffffff, lightsOn: false, artificialLight: 0 };
+
+/**
+ * How much of a lit window's own colour to draw, given the ambient it sits over.
+ *
+ * The glow is additive and untinted (`clearTint` — a lamp is what pushes back against
+ * the dark, not something the dark dims), so its own pixels are the only thing that can
+ * be turned down. That matters because "lights on" is not the same as "properly dark":
+ * `artificialLightsOn` is true from dawn through midnight, and dawn's ambient is barely
+ * dimmer than an overcast afternoon. Add a window's full-strength glow to a wall that
+ * bright and the red and green channels both clip to 255 — the pane stops reading as a
+ * colour and starts reading as a blown-out white rectangle, which is the "windows turn
+ * white" report this exists to fix. Full night has enough headroom that the same glow
+ * lands as the warm yellow it is drawn in; this only ever turns it down; it never boosts
+ * it, so night is unaffected.
+ */
+function buildingGlowAlphaFor(ambient: number): number {
+  const r = (ambient >> 16) & 0xff;
+  const g = (ambient >> 8) & 0xff;
+  const b = ambient & 0xff;
+  const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  // Below this, ambient is dark enough that the composite never clips; above it, turn
+  // the glow down linearly, never past a floor that would make a lit window vanish.
+  const KNEE = 0.32;
+  const MIN_ALPHA = 0.45;
+  const t = Math.max(0, Math.min(1, (luma - KNEE) / (1 - KNEE)));
+  return 1 - t * (1 - MIN_ALPHA);
+}
 
 export interface StreetViewOptions {
   scene: Phaser.Scene;
@@ -279,6 +368,14 @@ export interface StreetViewOptions {
    * turn into a street signalled on the wrong side.
    */
   driveSide?: DriveSide;
+  /**
+   * Screen row the world container is placed on (`groundScreenYFor`).
+   *
+   * Only used to work out which of a building's storeys are above the top of the frame.
+   * Handed in rather than derived because it is the *scene* that positions the container,
+   * and a renderer that computed its own answer would be a second copy of that decision.
+   */
+  groundScreenY?: number;
   /**
    * The generated fill for a chunk.
    *
@@ -303,7 +400,11 @@ export class StreetView {
   private readonly pools: StreetViewPools;
   private readonly fill: (index: number) => ChunkFill;
   private readonly driveSide: DriveSide;
+  private readonly groundScreenY: number;
   private lighting: StreetLighting = DAYLIGHT;
+  /** `buildingGlowAlphaFor(this.lighting.ambient)`, kept alongside it rather than
+   *  recomputed per window — the ambient only changes on a time-state edge. */
+  private buildingGlowAlpha = buildingGlowAlphaFor(DAYLIGHT.ambient);
 
   constructor(options: StreetViewOptions) {
     this.scene = options.scene;
@@ -312,6 +413,12 @@ export class StreetView {
     this.pools = options.pools;
     this.fill = options.fill;
     this.driveSide = options.driveSide ?? 'right';
+    /*
+     * `NATIVE_HEIGHT` as the fallback, which clips nothing: a container sitting a full
+     * frame down puts every row of every building on screen. A wrong guess here would
+     * silently saw the tops off buildings, so the safe default is to draw them all.
+     */
+    this.groundScreenY = options.groundScreenY ?? NATIVE_HEIGHT;
   }
 
   private tile(
@@ -338,7 +445,14 @@ export class StreetView {
       .setSize(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)))
       .setDepth(depth)
       .setTint(this.lighting.ambient)
-      .setVisible(true);
+      /*
+       * The *chunk's* visibility, not `true`. A chunk is built over several frames now,
+       * and some of those frames happen while it is still off screen behind the preload
+       * margin — an object that switched itself on at birth would be the one thing the
+       * cull never comes back to fix, since the cull skips a chunk whose answer has not
+       * changed since last frame.
+       */
+      .setVisible(content.shownVisible ?? true);
     /*
      * The texture scrolls with world position rather than starting at zero for every
      * chunk. Without this, each chunk restarts its dashes at its own left edge and the
@@ -367,7 +481,8 @@ export class StreetView {
       .setPosition(Math.round(x), Math.round(y))
       .setDepth(depth)
       .setTint(this.lighting.ambient)
-      .setVisible(true);
+      // As above: born into whatever state its chunk is already in.
+      .setVisible(content.shownVisible ?? true);
     this.container.add(image);
     content.images.push(image);
     return image;
@@ -375,63 +490,179 @@ export class StreetView {
 
   /** Build everything visible in one chunk. */
   load(index: number, bounds: { startM: number; endM: number }): ChunkContent {
-    const content: ChunkContent = {
+    const startPx = metresToPixels(bounds.startM);
+    return {
       index,
       tiles: [],
       images: [],
       glowTiles: [],
+      emissiveImages: [],
+      shownVisible: null,
       swaying: [],
       glowing: [],
       signals: [],
+      /*
+       * Nothing is drawn here. `load` used to build the whole chunk, and building a
+       * whole chunk is between five and fifteen milliseconds of a sixteen-millisecond
+       * frame — generation, then a hundred and fifty display objects acquired, textured,
+       * positioned, tinted and parented. That is the stutter at a chunk boundary, and it
+       * is not fixable by making the work smaller; it is fixable by not doing all of it
+       * at once. `advance` does it a slice at a time.
+       */
+      build: {
+        bounds,
+        startPx,
+        widthPx: metresToPixels(bounds.endM - bounds.startM),
+        clip: { fromPx: startPx, toPx: startPx + metresToPixels(bounds.endM - bounds.startM) },
+        fill: null,
+        junctions: null,
+        phase: 0,
+        cursor: 0,
+      },
     };
-    const startPx = metresToPixels(bounds.startM);
-    const widthPx = metresToPixels(bounds.endM - bounds.startM);
-    const fill = this.fill(index);
+  }
+
+  /**
+   * Build a little more of a chunk, stopping when the deadline passes.
+   *
+   * Returns `true` once there is nothing left to do. The streamer calls this every frame
+   * for every resident chunk that is not finished, sharing one small budget between
+   * them — and passes `Infinity` for a chunk that is *on screen* and still unbuilt,
+   * because a half-drawn street is worse than a dropped frame and the preload margin
+   * exists precisely so that should never happen.
+   *
+   * The work is a cursor over the same collections `load` used to walk in one go, so
+   * resuming costs an integer comparison and no allocation. The clock is only read every
+   * few items: `performance.now()` is not free, and checking it per prop would cost more
+   * than the props.
+   */
+  advance(_index: number, content: ChunkContent, deadline: number): boolean {
+    const build = content.build;
+    if (build === null) return true;
+    const { bounds, startPx, widthPx, clip } = build;
 
     /*
-     * Resolved once and threaded through everything below, because a junction is not
-     * one thing drawn on top of the street — it is a hole in it. The pavements, the
-     * kerbs and the lane markings all have to know where the mouths are before they
-     * draw, or the street closes over the junction and the mouth panel sits on a
-     * pavement that is still there underneath it.
+     * Phases in the order the street is assembled. Ordering is not a draw-order
+     * requirement — the gameplay container is depth-sorted every frame, so an object
+     * added late still lands in its own depth — it is a *legibility* requirement: the
+     * road and pavements first means a chunk that does come into view early reads as an
+     * unfinished street rather than as buildings floating over nothing.
      */
-    const junctions = intersectionsInSpan(
-      this.definition.intersections,
-      bounds.startM,
-      bounds.endM,
-    );
+    const PHASE_FILL = 0;
+    const PHASE_ROADS = 1;
+    const PHASE_PATHS = 2;
+    const PHASE_JUNCTIONS = 3;
+    const PHASE_AUTHORED_BUILDINGS = 4;
+    const PHASE_FILL_BUILDINGS = 5;
+    const PHASE_AUTHORED_PROPS = 6;
+    const PHASE_FILL_PROPS = 7;
+    const PHASE_DONE = 8;
 
-    for (const road of this.definition.roads) {
-      if (road.endM < bounds.startM || road.startM > bounds.endM) continue;
-      this.drawRoad(content, road, bounds, startPx, widthPx, fill.surfaces, junctions);
-      this.drawBarriers(content, road, bounds);
+    let sinceClockCheck = 0;
+    const outOfTime = (): boolean => {
+      if (deadline === Infinity) return false;
+      if (++sinceClockCheck < 4) return false;
+      sinceClockCheck = 0;
+      return now() >= deadline;
+    };
+
+    while (build.phase !== PHASE_DONE) {
+      if (build.phase === PHASE_FILL) {
+        // The generated fill, and the junctions every band below has to cut around.
+        build.fill = this.fill(content.index);
+        build.junctions = intersectionsInSpan(
+          this.definition.intersections,
+          bounds.startM,
+          bounds.endM,
+        );
+        build.phase = PHASE_ROADS;
+        build.cursor = 0;
+        if (outOfTime()) return false;
+        continue;
+      }
+
+      const fill = build.fill as ChunkFill;
+      const junctions = build.junctions as readonly Intersection[];
+
+      if (build.phase === PHASE_ROADS) {
+        const road = this.definition.roads[build.cursor];
+        if (road === undefined) {
+          build.phase = PHASE_PATHS;
+          build.cursor = 0;
+          continue;
+        }
+        build.cursor++;
+        if (road.endM >= bounds.startM && road.startM <= bounds.endM) {
+          this.drawRoad(content, road, bounds, startPx, widthPx, fill.surfaces, junctions);
+          this.drawBarriers(content, road, bounds);
+        }
+      } else if (build.phase === PHASE_PATHS) {
+        const path = this.definition.pedestrianPaths[build.cursor];
+        if (path === undefined) {
+          build.phase = PHASE_JUNCTIONS;
+          build.cursor = 0;
+          continue;
+        }
+        build.cursor++;
+        if (path.endM >= bounds.startM && path.startM <= bounds.endM) {
+          this.drawPath(content, path, bounds, fill.surfaces, junctions);
+        }
+      } else if (build.phase === PHASE_JUNCTIONS) {
+        const junction = junctions[build.cursor];
+        if (junction === undefined) {
+          build.phase = PHASE_AUTHORED_BUILDINGS;
+          build.cursor = 0;
+          continue;
+        }
+        build.cursor++;
+        const road = this.definition.roads.find((candidate) => candidate.id === junction.roadId);
+        if (road !== undefined) this.drawJunction(content, junction, road, fill.surfaces);
+      } else if (build.phase === PHASE_AUTHORED_BUILDINGS) {
+        const building = this.definition.buildings[build.cursor];
+        if (building === undefined) {
+          build.phase = PHASE_FILL_BUILDINGS;
+          build.cursor = 0;
+          continue;
+        }
+        build.cursor++;
+        if (building.xM + building.widthM >= bounds.startM && building.xM <= bounds.endM) {
+          this.drawBuilding(content, building, clip);
+        }
+      } else if (build.phase === PHASE_FILL_BUILDINGS) {
+        const building = fill.buildings[build.cursor];
+        if (building === undefined) {
+          build.phase = PHASE_AUTHORED_PROPS;
+          build.cursor = 0;
+          continue;
+        }
+        build.cursor++;
+        this.drawBuilding(content, building, clip);
+      } else if (build.phase === PHASE_AUTHORED_PROPS) {
+        const prop = this.definition.props[build.cursor];
+        if (prop === undefined) {
+          build.phase = PHASE_FILL_PROPS;
+          build.cursor = 0;
+          continue;
+        }
+        build.cursor++;
+        if (propInBounds(prop, bounds.startM, bounds.endM)) this.drawProp(content, prop);
+      } else {
+        // Generated props are already scoped to this chunk by the generator, so there is
+        // nothing to filter — the whole area's props are never in hand at once.
+        const prop = fill.props[build.cursor];
+        if (prop === undefined) {
+          build.phase = PHASE_DONE;
+          break;
+        }
+        build.cursor++;
+        this.drawProp(content, prop);
+      }
+
+      if (outOfTime()) return false;
     }
 
-    for (const path of this.definition.pedestrianPaths) {
-      if (path.endM < bounds.startM || path.startM > bounds.endM) continue;
-      this.drawPath(content, path, bounds, fill.surfaces, junctions);
-    }
-
-    for (const junction of junctions) {
-      const road = this.definition.roads.find((candidate) => candidate.id === junction.roadId);
-      if (road !== undefined) this.drawJunction(content, junction, road, fill.surfaces);
-    }
-
-    for (const building of this.definition.buildings) {
-      if (building.xM + building.widthM < bounds.startM || building.xM > bounds.endM) continue;
-      this.drawBuilding(content, building);
-    }
-    for (const building of fill.buildings) this.drawBuilding(content, building);
-
-    for (const prop of this.definition.props) {
-      if (!propInBounds(prop, bounds.startM, bounds.endM)) continue;
-      this.drawProp(content, prop);
-    }
-    // Generated props are already scoped to this chunk by the generator, so there is
-    // nothing to filter — the whole area's props are never in hand at once.
-    for (const prop of fill.props) this.drawProp(content, prop);
-
-    return content;
+    content.build = null;
+    return true;
   }
 
   private drawRoad(
@@ -763,7 +994,23 @@ export class StreetView {
   ): void {
     const { depth: armDepth, sideKerbWidth, crossingDepth, crossingOffset } = JUNCTION_ARM_PX;
     const { fromPx, widthPx, edgePx, outward } = arm;
-    const depth = depthFor(arm.depthAt, DEPTH_BIAS.kerb + 1);
+    /*
+     * Anchored to whichever end of the arm sits at the *smaller* lateral value, not to
+     * the boulevard edge unconditionally. `depthFor` sorts by lateral position scaled a
+     * hundred to the metre, and an avatar crossing the arm is sorted by its own real
+     * position — which, out at the far end of a two-metre-deep arm, is a hundred and
+     * more depth units away from the boulevard edge, dwarfing the couple of units of
+     * headroom the kerb-to-entity bias gives it. Anchoring on the boulevard edge is
+     * only safe when the arm's own outward direction *increases* lateral value (the
+     * near arm, running toward the camera): then the boulevard edge already is the
+     * smallest value the arm spans, and anything standing further out sorts above it
+     * for free. The far arm runs the other way — outward *decreases* lateral value — so
+     * its outer end, not its boulevard edge, is the smallest value, and a pedestrian
+     * standing there was sorting *underneath* the road they were standing on.
+     */
+    const outerLateralM = arm.depthAt + outward * (armDepth / PIXELS_PER_METER);
+    const anchorLateralM = Math.min(arm.depthAt, outerLateralM);
+    const depth = depthFor(anchorLateralM, DEPTH_BIAS.kerb + 1);
 
     /** Screen row of a band that starts `out` pixels from the boulevard and runs `size`. */
     const rowAt = (out: number, size: number): number =>
@@ -893,11 +1140,13 @@ export class StreetView {
         const lens = this.image(content, signalLensAssetId(signal.assetId, aspect), centreX, kerbY, depth + 2);
         if (lens !== null) {
           lens.setBlendMode(Phaser.BlendModes.ADD).clearTint().setFlipX(flip).setVisible(false);
+          content.emissiveImages.push(lens);
           lenses[aspect] = lens;
         }
         const bloom = this.image(content, signalBloomAssetId(signal.assetId, aspect), centreX, kerbY, depth + 1);
         if (bloom !== null) {
           bloom.setBlendMode(Phaser.BlendModes.ADD).clearTint().setFlipX(flip).setVisible(false);
+          content.emissiveImages.push(bloom);
           blooms[aspect] = bloom;
         }
       }
@@ -928,6 +1177,7 @@ export class StreetView {
         });
         if (digit === null) continue;
         digit.setBlendMode(Phaser.BlendModes.ADD).clearTint().setVisible(false);
+        content.emissiveImages.push(digit);
         digits.push(digit);
       }
       if (digits.length < 2) continue;
@@ -953,8 +1203,12 @@ export class StreetView {
    * images on screen for one office block. The door is the exception — it is a single
    * module placed at the entrance the region declares, because that is where the
    * player will walk up to it.
+   *
+   * `clip` is the calling chunk's own pixel span; nothing is drawn outside it. See the
+   * note at the call site for why a building is offered to two chunks and has to be cut
+   * by each rather than drawn whole by both.
    */
-  private drawBuilding(content: ChunkContent, building: Building): void {
+  private drawBuilding(content: ChunkContent, building: Building, clip: PixelSpan): void {
     const style = buildingStyleFromAssetId(building.assetId);
     const ground = `building_${style}_ground_01`;
     const roof = `building_${style}_roof_01`;
@@ -979,33 +1233,74 @@ export class StreetView {
     const heightPx = metresToPixels(building.heightM);
     const storeys = Math.max(1, Math.round((heightPx - ROOF_PX) / FLOOR_PX));
 
+    /*
+     * The part of this frontage that is this chunk's to draw. Half-open at the right, so
+     * a building ending exactly on a boundary is not drawn a column wide by the chunk
+     * that starts there.
+     */
+    const fromPx = Math.max(leftPx, clip.fromPx);
+    const toPx = Math.min(leftPx + widthPx, clip.toPx);
+    const visiblePx = toPx - fromPx;
+    if (visiblePx <= 0) return;
+
+    /*
+     * How many storeys are worth building at all.
+     *
+     * A storey is a tile sprite, and a lit one is that plus up to four more for its
+     * window spans — so a tower costs its own height in display objects whether or not
+     * anybody can see the top of it. In the Vine cluster that was the whole problem:
+     * frontages 22 to 64 m tall on a 360 px frame, twenty storeys apiece, and only the
+     * first three and a bit ever on screen. Sixty per cent of that district's tile
+     * sprites were storeys drawn above the top of the viewport, allocated and tinted on
+     * every chunk load, which is what the stutter at its chunk boundaries was.
+     *
+     * Screen row zero sits at container-local `-groundScreenY`, and storey `n` occupies
+     * local rows `baseY - FLOOR_PX * (n + 1)` up to `baseY - FLOOR_PX * n`, so a storey
+     * is on screen while its *bottom* edge is still below the top of the frame. One
+     * spare storey past that, because the container can be nudged vertically by an area
+     * that opts into vertical parallax and a missing top floor is far worse than a
+     * wasted one.
+     */
+    const roomAbovePx = baseY + this.groundScreenY;
+    const drawnStoreys = Math.max(1, Math.min(storeys, Math.ceil(roomAbovePx / FLOOR_PX) + 1));
+
     // Ground floor.
-    this.tile(content, ground, leftPx, baseY - FLOOR_PX, widthPx, FLOOR_PX, depth);
-    this.litStorey(content, building, ground, 0, leftPx, baseY - FLOOR_PX, widthPx, FLOOR_PX, depth);
+    this.tile(content, ground, fromPx, baseY - FLOOR_PX, visiblePx, FLOOR_PX, depth);
+    this.litStorey(content, building, ground, 0, leftPx, baseY - FLOOR_PX, widthPx, FLOOR_PX, depth, clip);
 
     // Upper storeys.
-    for (let storey = 1; storey < storeys; storey++) {
+    for (let storey = 1; storey < drawnStoreys; storey++) {
       const top = baseY - FLOOR_PX * (storey + 1);
       const piece = floorFor(storey);
-      this.tile(content, piece, leftPx, top, widthPx, FLOOR_PX, depth);
-      this.litStorey(content, building, piece, storey, leftPx, top, widthPx, FLOOR_PX, depth);
+      this.tile(content, piece, fromPx, top, visiblePx, FLOOR_PX, depth);
+      this.litStorey(content, building, piece, storey, leftPx, top, widthPx, FLOOR_PX, depth, clip);
     }
 
-    // Roof cap.
-    this.tile(
-      content,
-      roof,
-      leftPx,
-      baseY - FLOOR_PX * storeys - ROOF_PX,
-      widthPx,
-      ROOF_PX,
-      depth,
-    );
+    /*
+     * The roof cap, at the building's real height — skipped when that is off the top of
+     * the frame. Not moved down to the clipped height: a parapet drawn at storey four of
+     * a twenty-storey tower is a roof in the middle of a wall.
+     */
+    const roofBottom = baseY - FLOOR_PX * storeys;
+    if (roofBottom > -this.groundScreenY) {
+      this.tile(content, roof, fromPx, roofBottom - ROOF_PX, visiblePx, ROOF_PX, depth);
+    }
 
-    // The way in, where the region says it is.
+    /*
+     * The way in, where the region says it is — drawn by whichever chunk the doorway
+     * itself stands in. An image cannot be cut the way a tile sprite can, so this is
+     * ownership rather than clipping, and it is safe for the same reason clipping is:
+     * a door that is on screen is in a chunk that overlaps the screen, and an
+     * overlapping chunk is never culled.
+     */
     const entrance = building.entrance;
-    if (entrance?.interiorId !== undefined) {
-      this.image(content, door, metresToPixels(entrance.xM), baseY, depth + 1, { x: 0.5, y: 1 });
+    const doorPx = entrance === undefined ? 0 : metresToPixels(entrance.xM);
+    if (
+      entrance?.interiorId !== undefined &&
+      doorPx >= clip.fromPx &&
+      doorPx < clip.toPx
+    ) {
+      this.image(content, door, doorPx, baseY, depth + 1, { x: 0.5, y: 1 });
     }
   }
 
@@ -1039,16 +1334,26 @@ export class StreetView {
     width: number,
     height: number,
     depth: number,
+    clip: PixelSpan,
   ): void {
     // About six modules per span, and never more than four spans on one storey.
     const modules = Math.max(1, Math.round(width / MODULE_PX));
     const spans = Math.max(1, Math.min(4, Math.round(modules / 6)));
 
+    /*
+     * How lit a *building* reads, not just how lit a span does. A single fixed threshold
+     * meant every office block and every walk-up on the street was inhabited to the same
+     * degree — the only thing that varied span to span was which windows, never how many.
+     * Rolled once per building rather than per span or per storey, so the whole frontage
+     * commits to being the quiet one on the block or the busy one, instead of flickering
+     * between the two a storey at a time.
+     */
+    const occupancyRoll = hashStringToSeed(`${building.id}:occupancy`) % 100;
+    const litThreshold = 35 + (occupancyRoll % 40); // 35-74 spans in 100, building to building
+
     for (let span = 0; span < spans; span++) {
       const roll = hashStringToSeed(`${building.id}:${storey}:${span}`);
-      // Roughly three spans in five are lit. Enough that a street reads as inhabited,
-      // few enough that the dark ones still register as dark.
-      if (roll % 100 >= 58) continue;
+      if (roll % 100 >= litThreshold) continue;
 
       const glowKey = buildingGlowAssetId(pieceAssetId, (roll % BUILDING_GLOW_ROLLS) + 1);
       if (!this.scene.textures.exists(glowKey)) continue;
@@ -1057,17 +1362,30 @@ export class StreetView {
        * Span bounds from rounded fractions of the width rather than a fixed span width,
        * so the spans tile the frontage exactly and the last one cannot leave a sliver
        * of unlit wall against the edge of the building.
+       *
+       * Measured across the *whole* frontage and only then cut to the calling chunk, so
+       * which windows are lit is a property of the building rather than of where the
+       * chunk boundaries happen to fall — the two halves of a straddling frontage light
+       * the same windows they would have if one chunk had drawn the lot.
        */
-      const from = Math.round((width * span) / spans);
-      const to = Math.round((width * (span + 1)) / spans);
-      const glow = this.tile(content, glowKey, x + from, y, to - from, height, depth + 1);
+      const from = Math.max(x + Math.round((width * span) / spans), clip.fromPx);
+      const to = Math.min(x + Math.round((width * (span + 1)) / spans), clip.toPx);
+      if (to <= from) continue;
+      const glow = this.tile(content, glowKey, from, y, to - from, height, depth + 1);
       if (glow === null) continue;
       /*
        * Untinted and additive: it is the light, not something the light falls on. Hidden
        * rather than skipped when the lamps are off, so a time-of-day change is a
-       * visibility flip instead of a restream.
+       * visibility flip instead of a restream. The alpha is the other half of "untinted"
+       * — `buildingGlowAlphaFor` turns the glow down over a bright ambient so it reads as
+       * a coloured window rather than a clipped-white one; a tint would recolour it, and
+       * an untinted overlay cannot be dimmed any other way.
        */
-      glow.setBlendMode(Phaser.BlendModes.ADD).clearTint().setVisible(this.lighting.lightsOn);
+      glow
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .clearTint()
+        .setAlpha(this.buildingGlowAlpha * this.lighting.artificialLight)
+        .setVisible((content.shownVisible ?? true) && this.lighting.lightsOn);
       content.glowTiles.push(glow);
     }
   }
@@ -1127,7 +1445,11 @@ export class StreetView {
          * pushes back against it, and multiplying the glow by the darkness would make a
          * streetlight dimmest at midnight.
          */
-        glow.setBlendMode(Phaser.BlendModes.ADD).clearTint().setVisible(this.lighting.lightsOn);
+        glow
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .clearTint()
+          .setVisible((content.shownVisible ?? true) && this.lighting.lightsOn);
+        content.emissiveImages.push(glow);
         content.glowing.push({ image: glow, phase: phaseOf(prop.id, 4), shown: -1 });
       }
     }
@@ -1144,6 +1466,14 @@ export class StreetView {
    */
   animate(chunks: Iterable<ChunkContent>, elapsedSeconds: number, signalSeconds: number): void {
     for (const content of chunks) {
+      /*
+       * Nothing off screen needs animating, and skipping it is now a correctness point
+       * as well as a saving. `showSignal` sets a lens visible when its aspect comes
+       * round; it has no idea whether its chunk is on screen, and it used to be tidied up
+       * by the cull's own general pass running every frame. The cull skips unchanged
+       * chunks now, so the tidying no longer happens — the fix is not to make the mess.
+       */
+      if (content.shownVisible === false) continue;
       for (const swaying of content.swaying) {
         const frame = Math.min(swayFrameIndex(elapsedSeconds, swaying.phase), swaying.frames.length - 1);
         if (frame === swaying.shown) continue;
@@ -1155,7 +1485,15 @@ export class StreetView {
 
       if (!this.lighting.lightsOn) continue;
       for (const glowing of content.glowing) {
-        const alpha = glowAlpha(elapsedSeconds, glowing.phase);
+        /*
+         * The prop's own flicker, scaled by how far up the lamps are. Rounded before the
+         * guard compares it: the ladder `glowAlpha` walks is a handful of steps, and
+         * without rounding a continuously-drifting `artificialLight` would defeat the
+         * guard and write an alpha to every glow on every frame of a dusk.
+         */
+        const alpha =
+          Math.round(glowAlpha(elapsedSeconds, glowing.phase) * this.lighting.artificialLight * 32) /
+          32;
         if (alpha === glowing.shown) continue;
         glowing.shown = alpha;
         glowing.image.setAlpha(alpha);
@@ -1209,29 +1547,48 @@ export class StreetView {
   /**
    * Set the lighting new chunks are built under, and re-light the ones already built.
    *
-   * Called once when the time state changes rather than every frame: a tint that has
-   * not changed costs nothing to leave alone, and walking every object in every resident
-   * chunk sixty times a second to set it to the value it already has is the kind of
-   * thing that quietly eats a frame budget.
+   * Called when the light has actually moved, not every frame. Now that the ambient is
+   * continuous that distinction is the scene's to make rather than a time state's, and
+   * it makes it by quantising the colour (`AMBIENT_QUANTUM`) — walking every object in
+   * every resident chunk sixty times a second to set a tint one part in a thousand away
+   * from the one already on it is the kind of thing that quietly eats a frame budget.
    */
   setLighting(chunks: Iterable<ChunkContent>, lighting: StreetLighting): void {
     this.lighting = lighting;
+    // Recomputed here, once per time-state change, rather than per window — see
+    // `buildingGlowAlphaFor` for why a bright "lights on" ambient (dawn, sunset) still
+    // needs the glow turned down and a dark one does not.
+    this.buildingGlowAlpha = buildingGlowAlphaFor(lighting.ambient);
     for (const content of chunks) {
-      const glowImages = new Set(content.glowing.map((glowing) => glowing.image));
+      const emissive = new Set<Phaser.GameObjects.Image>(content.emissiveImages);
       const glowTiles = new Set(content.glowTiles);
       for (const tile of content.tiles) {
         if (glowTiles.has(tile)) continue;
         tile.setTint(lighting.ambient);
       }
       for (const image of content.images) {
-        if (glowImages.has(image)) continue;
+        if (emissive.has(image)) continue;
         image.setTint(lighting.ambient);
       }
+      /*
+       * And put back any that a previous pass had already tinted. Clearing here rather
+       * than only skipping above is what actually repairs a signal that has been dimmed
+       * — skipping alone would leave last hour's multiply on it forever.
+       */
+      for (const image of content.emissiveImages) image.clearTint();
+      // `&& shown`: a time-state change reaches every resident chunk, including the ones
+      // the cull has parked off screen, and must not switch their lamps on.
+      const shown = content.shownVisible ?? true;
       for (const tile of content.glowTiles) {
-        tile.clearTint().setVisible(lighting.lightsOn);
+        tile
+          .clearTint()
+          .setAlpha(this.buildingGlowAlpha * lighting.artificialLight)
+          .setVisible(shown && lighting.lightsOn);
       }
+      // A signal's lens burns at noon and its bloom does not, so neither can be switched
+      // from here — `showSignal` re-decides both, which the reset below asks it to do.
       for (const glowing of content.glowing) {
-        glowing.image.clearTint().setVisible(lighting.lightsOn);
+        glowing.image.setVisible(shown && lighting.lightsOn);
         // Force the next `animate` to write an alpha, since the visibility just changed.
         glowing.shown = -1;
       }
@@ -1260,6 +1617,7 @@ export class StreetView {
     // These held references to objects the pools have just taken back; leaving them
     // would animate or re-light a sprite that now belongs to a different chunk.
     content.glowTiles.length = 0;
+    content.emissiveImages.length = 0;
     content.swaying.length = 0;
     content.glowing.length = 0;
     content.signals.length = 0;
@@ -1279,6 +1637,24 @@ export class StreetView {
    * runs last to know about the other.
    */
   setVisible(_index: number, content: ChunkContent, visible: boolean): void {
+    /*
+     * Nothing to do when the answer has not changed, which is almost every frame.
+     *
+     * This runs per resident chunk per frame, and the loops below touch *every* tile and
+     * image in the chunk — five resident chunks of a busy district is six to eight
+     * hundred `setVisible` calls a frame, essentially all of them setting the value that
+     * was already there. It never showed up as a stutter because it is not a spike; it
+     * is a floor, and a floor is what decides whether the next real spike fits inside
+     * the frame budget.
+     *
+     * Safe to skip wholesale because nothing else turns these objects back on behind
+     * this method's back: the emissive and signal states below are re-applied here only
+     * to undo *this* method's own general pass, and `setLighting` and `showSignal` keep
+     * them right in the meantime.
+     */
+    if (content.shownVisible === visible) return;
+    content.shownVisible = visible;
+
     for (const tile of content.tiles) tile.setVisible(visible);
     for (const image of content.images) image.setVisible(visible);
 

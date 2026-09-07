@@ -10,6 +10,7 @@ import {
   chunkCountOf,
   clearGenerationCache,
   generateChunkFill,
+  intersectionClearance,
   laneAtPosition,
   laneCentreY,
   nearestEntrance,
@@ -144,12 +145,15 @@ describe('the Hollywood corridor is valid data', () => {
     // Six before the environment pass. `clouds` and `skyline_canyon` were added: the
     // first is the only thing in the renderer that moves without the camera, the second
     // is a third hillside distance between the sign's ridge and the boulevard's roofs.
-    expect(definition.parallaxLayers.length).toBe(8);
+    // `skyline_far_beacon` is the transmitter's obstruction light, split onto its own
+    // layer so it can blink on a clock the sign's own floodlighting does not share.
+    expect(definition.parallaxLayers.length).toBe(9);
     expect(definition.parallaxLayers.filter((layer) => layer.factor === 1).length).toBe(1);
     expect(definition.parallaxLayers.map((layer) => layer.id)).toEqual([
       'sky',
       'clouds',
       'skyline_far',
+      'skyline_far_beacon',
       'skyline_canyon',
       'buildings_mid',
       'buildings_main',
@@ -364,6 +368,41 @@ describe('generation is per chunk, not baked into the package (P2A-T9/T10)', () 
     }
   });
 
+  it('keeps the Hollywood Sign on screen from every district, which is what it is for', () => {
+    /*
+     * The sign is the area's one landmark, and the real one is visible from most of Los
+     * Angeles because it is four kilometres up a hill — not from one block of Vine.
+     *
+     * A background layer knows nothing about districts, but the parallax arithmetic still
+     * decides this completely. The camera's 640 px window sits over panel columns
+     * `[camera * factor, camera * factor + 640)`, so as the camera crosses the area those
+     * windows sweep `travel * factor` columns, and anything that must stay in frame the
+     * whole way has to fit in the band every window shares. That band shrinks as the
+     * factor rises, which is the trap: pushing the hills *closer* is what makes the sign
+     * come and go, and an earlier pass did exactly that and lost it from five districts.
+     *
+     * Checked at both ends plus every district boundary between, with a chunk of streamer
+     * overscan either side, because the failure this guards is one that only shows up at
+     * the extremes of the drive.
+     */
+    const layer = definition.parallaxLayers.find((candidate) => candidate.id === 'skyline_far');
+    expect(layer, 'skyline_far').toBeDefined();
+    const factor = layer?.factor ?? 0;
+    const { fromPx, toPx } = HOLLYWOOD_LAYOUT.landmarkColumnsPx;
+
+    const overscanPx = CHUNK_WIDTH_M * PIXELS_PER_METER;
+    const areaPx = HOLLYWOOD_LAYOUT.widthM * PIXELS_PER_METER;
+    for (let px = -overscanPx; px <= areaPx + overscanPx; px += HOLLYWOOD_LAYOUT.districtLengthM * PIXELS_PER_METER) {
+      // The camera's left edge, which is what the parallax offset is taken from.
+      const windowLeft = (px - NATIVE_WIDTH / 2) * factor;
+      const screenFrom = fromPx - windowLeft;
+      const screenTo = toPx - windowLeft;
+      const atM = (px / PIXELS_PER_METER).toFixed(0);
+      expect(screenFrom, `sign runs off the left at ${atM} m`).toBeGreaterThanOrEqual(0);
+      expect(screenTo, `sign runs off the right at ${atM} m`).toBeLessThanOrEqual(NATIVE_WIDTH);
+    }
+  });
+
   it('keeps the further hill layer the slower one', () => {
     // The relationship to preserve if these are ever retuned: a nearer layer needs a
     // *wider* panel, not a narrower one, and the ridge is the far one.
@@ -396,6 +435,27 @@ describe('generation is per chunk, not baked into the package (P2A-T9/T10)', () 
     }
     // And they are not all the same gap, which a fixed threshold would produce.
     expect(new Set(gaps.map((gap) => Math.round(gap))).size).toBeGreaterThan(1);
+  });
+
+  it('stands no authored building over a junction, whichever laid claim to the ground first', () => {
+    /*
+     * The junction grid and the frontages are laid out independently — one arithmetic,
+     * one hand-placed — and `authoredGaps` only ever protects a junction from a
+     * *generated* building, because it treats every authored building as ground already
+     * spoken for. It was silent about the other direction: nothing stopped the theatre
+     * district's 160 m grid landing squarely on the shop at 140-158 m, which is what the
+     * far arm at the Chinese Theatre end of the boulevard used to do. Junctions are
+     * nudged clear of every frontage for exactly this reason (`clearOfFrontages` in
+     * `hollywood.ts`); this is what keeps that nudge from silently regressing.
+     */
+    for (const junction of definition.intersections) {
+      const clearance = intersectionClearance(junction);
+      for (const building of definition.buildings) {
+        const overlaps =
+          building.xM + building.widthM > clearance.startM && building.xM < clearance.endM;
+        expect(overlaps, `${building.id} sits under ${junction.id}`).toBe(false);
+      }
+    }
   });
 
   it('divides the boulevard into eight even districts', () => {

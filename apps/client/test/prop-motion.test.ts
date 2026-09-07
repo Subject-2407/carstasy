@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BEACON_BLINK_PERIOD_SECONDS,
   GLOW_ALPHA_STEPS,
   GLOW_STEP_SECONDS,
   SWAY_CYCLE,
   SWAY_STEP_SECONDS,
+  beaconLit,
   glowAlpha,
   glowKeyFor,
   phaseOf,
@@ -144,5 +146,31 @@ describe('deriving the companion asset keys', () => {
     );
     // Which is a key nothing writes — so it resolves to no texture and nothing happens.
     // Asserted so the behaviour is deliberate rather than accidental.
+  });
+});
+
+describe('beaconLit', () => {
+  it('spends the first half of its cycle lit and the second half dark', () => {
+    expect(beaconLit(0)).toBe(true);
+    expect(beaconLit(BEACON_BLINK_PERIOD_SECONDS * 0.49)).toBe(true);
+    expect(beaconLit(BEACON_BLINK_PERIOD_SECONDS * 0.51)).toBe(false);
+    expect(beaconLit(BEACON_BLINK_PERIOD_SECONDS * 0.99)).toBe(false);
+  });
+
+  it('actually reaches off, unlike glowAlpha', () => {
+    // The one thing that makes it a different function rather than a fifth entry on
+    // GLOW_ALPHA_STEPS: an obstruction beacon switches, it does not merely dim.
+    const seen = new Set<boolean>();
+    for (let t = 0; t < BEACON_BLINK_PERIOD_SECONDS * 4; t += BEACON_BLINK_PERIOD_SECONDS / 8) {
+      seen.add(beaconLit(t));
+    }
+    expect(seen.has(true)).toBe(true);
+    expect(seen.has(false)).toBe(true);
+  });
+
+  it('repeats every period, forever', () => {
+    for (const t of [0, 0.3, 0.7, 1.19]) {
+      expect(beaconLit(t + BEACON_BLINK_PERIOD_SECONDS * 50)).toBe(beaconLit(t));
+    }
   });
 });

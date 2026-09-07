@@ -11,6 +11,7 @@
 
 export * from './constants.js';
 export * from './palette.js';
+export * from './lighting.js';
 export * from './sky-gradient.js';
 export * from './buildings.js';
 export * from './surfaces.js';

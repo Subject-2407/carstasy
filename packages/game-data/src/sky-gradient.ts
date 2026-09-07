@@ -45,6 +45,8 @@
 
 import { TimeState } from '@carstasy/shared-types';
 import type { LightingProfileEntry } from '@carstasy/shared-types';
+import type { TimePhase } from './time-state.js';
+import { createRng } from '@carstasy/utilities';
 import { getPaletteColour, getRamp, hexToRgb, rampStepId } from './palette.js';
 import type { Rgb } from './palette.js';
 import { NATIVE_HEIGHT } from './constants.js';
@@ -111,47 +113,47 @@ const SKY_PROFILES: Readonly<Record<TimeState, readonly string[]>> = {
   sunset: rampStops('sky_warm'),
   evening: ['ink_01', 'ink_02', 'sky_warm_00', 'sky_warm_01', 'sky_warm_02', 'sky_warm_03'],
   /*
-   * Eight stops rather than six, three of them the same black, and that is the whole
-   * difference between a night sky and a rainbow.
+   * Nine stops for the dark states rather than six, and the count is the whole
+   * difference between a night sky and a set of stripes.
    *
    * The daylight profiles get away with six because neighbouring `sky_day` steps are a
    * few percent apart in hue — dither two of them together across ten rows and the eye
-   * reads a smooth ramp. Night mixes three ramps, so neighbouring stops can be a long
-   * way apart (near-black to purple to sodium orange), and six stops spread over the
-   * sixty rows above the ridgeline gave each transition ten rows to cross a hue gap
-   * that wide. The result was banding: a magenta stripe and a hard orange stripe.
+   * reads a smooth ramp. The dark states have further to travel: from a near-black
+   * zenith down to a lit horizon is a long way in both value *and* saturation, and six
+   * stops spread over the sixty rows above the ridgeline gave each transition ten rows
+   * to cross it. What that produced was the thing this is the second attempt at fixing —
+   * a flat black upper sky meeting a single saturated band at the bottom, with almost
+   * nothing in between.
    *
-   * Repeating `ink_00` at the top holds the upper quarter of the sky flat black — which
-   * is what it is — and pushes the whole mixed section into the rows nearest the
-   * horizon, where the light pollution actually is. The glow ends up a rim above the
-   * hills rather than a band across the sky.
+   * So the middle of the ramp is filled in rather than the ends being moved. `ink` holds
+   * the top, then `glass` — which is a dark slate blue, borrowed for its colour the same
+   * way the old amber glow borrowed the streetlamps' own ramp — carries the sky through
+   * the middle, and only the last stops reach the saturated end. The result climbs in
+   * both brightness and saturation the whole way down instead of jumping once.
    *
-   * Each dark profile mixes `ink` with **exactly one** other family, and only in its
-   * last stops. Adding a purple stop between the blue-black `ink` and the warm
-   * `light_amber` gave three hues in twenty rows and read as a rainbow; the purple
-   * appears anyway where `ink_03` (#212936, blue-grey) dithers against `light_amber_00`
-   * (#4a2a06, dark brown), which is both cheaper and closer to what a light-polluted
-   * sky looks like than naming the colour. Midnight gets its violet by making
-   * `sky_warm_00` the *only* non-ink family it uses, not by adding it to the amber.
+   * The rule the earlier version got right and this keeps: **one hue family at a time**.
+   * Night runs ink to slate to blue, which is one hue gaining saturation; midnight runs
+   * ink to slate and then turns violet only in its last stops. Three hues in twenty rows
+   * is what read as a rainbow the first time, and adding stops is not a licence to add
+   * colours — the extra purples and indigos here are all *dithered* out of neighbouring
+   * stops rather than named.
    *
-   * Both are also a stop darker than they were: night stops at `light_amber_00` rather
-   * than `_01`, and each carries an extra `ink` stop, which pushes the glow further
-   * down and leaves less of it.
+   * Night is the brighter of the two and midnight the quieter, which is why night ends
+   * on `accent_blue_01` and midnight two steps darker on `sky_warm_00`: the sodium glow
+   * off the streets is strongest while the city is still awake, and by midnight what is
+   * left is high haze, which reads violet and dim.
    */
-  /*
-   * Night's glow is **blue**, not sodium orange.
-   *
-   * The real thing is orange, and drawing it that way was wrong anyway: the rest of a
-   * night sky here is `ink`, which is a cold blue-black, so an amber rim under it read
-   * as two lights in one sky rather than as one sky. The eye takes the large field as
-   * the truth and the small rim as the error. A deep blue rim reads as what it is —
-   * a dark sky lifted a little by the city under it — and keeps the whole frame one
-   * temperature.
-   *
-   * Midnight then goes violet below, which is the same argument continued: the sky
-   * keeps one hue at a time and changes it slowly across the night.
-   */
-  night: ['ink_00', 'ink_00', 'ink_01', 'ink_01', 'ink_02', 'ink_03', 'accent_blue_00'],
+  night: [
+    'ink_00',
+    'ink_00',
+    'ink_01',
+    'ink_02',
+    'glass_00',
+    'glass_01',
+    'accent_blue_00',
+    'accent_blue_00',
+    'accent_blue_01',
+  ],
   /*
    * Midnight's pollution is **purple, not orange**, and that is the one place the two
    * dark states genuinely differ rather than differing by brightness alone. The sodium
@@ -160,7 +162,17 @@ const SKY_PROFILES: Readonly<Record<TimeState, readonly string[]>> = {
    * were tinted `sky_warm_00` at midnight while the sky behind them glowed amber, so
    * the two halves of the same light disagreed.
    */
-  midnight: ['ink_00', 'ink_00', 'ink_00', 'ink_01', 'ink_01', 'ink_02', 'sky_warm_00'],
+  midnight: [
+    'ink_00',
+    'ink_00',
+    'ink_00',
+    'ink_01',
+    'ink_02',
+    'glass_00',
+    'glass_01',
+    'sky_warm_00',
+    'sky_warm_00',
+  ],
 };
 
 /**
@@ -188,15 +200,26 @@ export function skyStopsFor(state: TimeState): readonly string[] {
  *
  * The choices are what a cloud base actually does: white at midday, lit from beneath and
  * gone orange at either end of the day, dusky pink in the evening, and after dark lit
- * only by the city underneath — which is why the dark states take **the sky's own glow
- * stop**. That last part is a rule and not a coincidence: the clouds and the sky are two
- * halves of the same light, and picking them independently is how midnight once ended up
- * with amber clouds under a violet sky.
+ * only by the city underneath. The dark states take their colour from **the sky's own
+ * profile**, which is a rule and not a coincidence: the clouds and the sky are two halves
+ * of the same light, and picking them independently is how midnight once ended up with
+ * amber clouds under a violet sky.
  *
- * There was briefly a per-state brightness scale here as well, to dim the night bank
- * further. It went too far — a cloud you cannot quite see is not a moodier cloud, it is
- * a missing one — and it is gone rather than set to 1, because a knob every state leaves
- * alone is just something else to read.
+ * Which stop of it, though, is the part that was wrong. They took the *glow* stop — the
+ * last one, at the horizon, the rim directly above the city and the brightest thing in a
+ * night frame. The cloud bank does not hang at the horizon; it sits at the top of the
+ * frame (`yOffsetPx: 4`), where the sky is nearly black. Painting it the horizon's colour
+ * lit the highest, most distant thing in the picture with the light belonging to the
+ * lowest, nearest part of it, and the bank came out glowing.
+ *
+ * So each dark state takes the stop from **its own ramp at roughly cloud height** —
+ * `glass_01` at night, a step darker at midnight — which is the same rule applied at the
+ * right altitude, and reads as what it is: a dark bank with the city's colour in it,
+ * against a black sky it is still clearly visible against.
+ *
+ * There was briefly a per-state brightness scale here as well. It went too far — a cloud
+ * you cannot quite see is not a moodier cloud, it is a missing one — and picking the
+ * right stop instead is the same idea at a size the palette itself bounds.
  */
 const CLOUD_TINTS: Readonly<Record<TimeState, string>> = {
   dawn: 'sky_warm_03',
@@ -205,8 +228,8 @@ const CLOUD_TINTS: Readonly<Record<TimeState, string>> = {
   afternoon: 'sand_04',
   sunset: 'sky_warm_04',
   evening: 'sky_warm_02',
-  night: skyGlowStopFor(TimeState.Night),
-  midnight: skyGlowStopFor(TimeState.Midnight),
+  night: 'glass_01',
+  midnight: 'glass_00',
 };
 
 /** The palette colour id a cloud layer is tinted with, for a time state. */
@@ -278,9 +301,47 @@ export function ambientTintFor(entry: LightingProfileEntry): Rgb {
   };
 }
 
+/**
+ * How many steps the crossfade between two skies is quantised to.
+ *
+ * The temporal dither has sixteen thresholds, so a blend finer than a sixteenth changes
+ * no pixel at all — and eight is the point where the *renderer* stops repainting a
+ * texture nobody can see the difference in. It is exported because the client gates its
+ * repaint on exactly this step: rebuilding the sky is the one expensive thing a
+ * transition does, and this is the number that decides how often.
+ */
+export const SKY_BLEND_STEPS = 8;
+
+/** Snap a crossfade to the step the tile actually renders at. */
+export function skyBlendStep(blend: number): number {
+  return Math.round(Math.min(1, Math.max(0, blend)) * SKY_BLEND_STEPS);
+}
+
 export interface SkyGradientOptions {
   /** Palette colour ids, top of frame first. Two or more. */
   stops: readonly string[];
+  /**
+   * The sky being crossfaded *toward*, and how far along, `0..1`.
+   *
+   * Omit both for a sky sitting exactly on one time state.
+   *
+   * **The crossfade is a second ordered dither, not a colour blend**, and that is the
+   * only way it could work here. Mixing `ink_00` a third of the way toward `sky_day_02`
+   * invents a colour that is on no ramp in the palette, and doing it across the largest
+   * surface on screen would put a few hundred off-palette colours in a frame that is
+   * otherwise strictly on it (invariant 8). So the two skies are computed independently
+   * — each still resolving to one palette id per pixel — and a threshold decides which
+   * of the two that pixel takes. Every pixel stays a palette colour, every edge stays
+   * hard, and the eye reads a dissolve for the same reason it reads the vertical dither
+   * as a ramp.
+   *
+   * It uses the same Bayer matrix rotated by two cells. Rotating matters: sampled at the
+   * same cell as the vertical dither, the two decisions correlate, and the pixels that
+   * switch sky are exactly the pixels already at a band edge — which reads as the bands
+   * crawling rather than as a dissolve.
+   */
+  blendStops?: readonly string[];
+  blend?: number;
   /** Total tile height, native pixels. Defaults to the full viewport. */
   heightPx?: number;
   /**
@@ -316,29 +377,175 @@ export function skyGradientTile(options: SkyGradientOptions): readonly (readonly
   const { stops, horizonPx } = options;
   if (stops.length < 2) throw new Error('skyGradientTile: a sky needs at least two stops');
   const heightPx = options.heightPx ?? NATIVE_HEIGHT;
-  const stopRows = skyGradientStopRows(stops.length, Math.max(1, horizonPx));
+
+  const blend = skyBlendStep(options.blend ?? 0) / SKY_BLEND_STEPS;
+  // A crossfade with nothing to fade to, or one that has not started, is one sky.
+  const toStops = blend > 0 && options.blendStops !== undefined ? options.blendStops : null;
+  if (toStops !== null && toStops.length < 2) {
+    throw new Error('skyGradientTile: a sky needs at least two stops');
+  }
+
+  const plan = skyGradientPlan(stops, horizonPx);
+  const toPlan = toStops === null ? null : skyGradientPlan(toStops, horizonPx);
 
   const rows: string[][] = [];
   for (let y = 0; y < heightPx; y++) {
     const row: string[] = [];
-    // Which pair of stops this row falls between.
-    let upper = 0;
-    while (upper < stops.length - 2 && y >= (stopRows[upper + 1] as number)) upper++;
-    const fromRow = stopRows[upper] as number;
-    const toRow = stopRows[upper + 1] as number;
-    const span = Math.max(1, toRow - fromRow);
-    const through = Math.min(1, Math.max(0, (y - fromRow) / span));
-
+    const bayer = BAYER_4X4[y % SKY_DITHER_PX] as readonly number[];
     for (let x = 0; x < SKY_DITHER_PX; x++) {
       // `+ 0.5` centres the threshold in its own step, so `through = 0` is purely the
       // upper stop and `through = 1` purely the lower one, with no stray pixel of the
       // wrong colour at either end of a band.
-      const threshold =
-        (((BAYER_4X4[y % SKY_DITHER_PX] as readonly number[])[x % SKY_DITHER_PX] as number) + 0.5) / 16;
-      const index = y >= horizonPx ? stops.length - 1 : through > threshold ? upper + 1 : upper;
-      row.push(stops[Math.min(stops.length - 1, index)] as string);
+      const threshold = ((bayer[x] as number) + 0.5) / 16;
+      if (toPlan !== null) {
+        /*
+         * The crossfade threshold, from the same matrix two cells along in both axes.
+         * Both dithers keep a period of `SKY_DITHER_PX` in x, which is what lets the
+         * whole sky stay a four-column tile no matter what it is fading between.
+         */
+        const across =
+          (((BAYER_4X4[(y + 2) % SKY_DITHER_PX] as readonly number[])[
+            (x + 2) % SKY_DITHER_PX
+          ] as number) +
+            0.5) /
+          16;
+        if (blend > across) {
+          row.push(skyPixel(toPlan, y, horizonPx, threshold));
+          continue;
+        }
+      }
+      row.push(skyPixel(plan, y, horizonPx, threshold));
     }
     rows.push(row);
   }
   return rows;
+}
+
+/** One sky's stops with the rows they land on — everything a pixel lookup needs. */
+interface SkyPlan {
+  stops: readonly string[];
+  stopRows: readonly number[];
+}
+
+function skyGradientPlan(stops: readonly string[], horizonPx: number): SkyPlan {
+  return { stops, stopRows: skyGradientStopRows(stops.length, Math.max(1, horizonPx)) };
+}
+
+/** The palette id one sky puts at a row, given the vertical dither's threshold. */
+function skyPixel(plan: SkyPlan, y: number, horizonPx: number, threshold: number): string {
+  const { stops, stopRows } = plan;
+  // Which pair of stops this row falls between.
+  let upper = 0;
+  while (upper < stops.length - 2 && y >= (stopRows[upper + 1] as number)) upper++;
+  const fromRow = stopRows[upper] as number;
+  const toRow = stopRows[upper + 1] as number;
+  const span = Math.max(1, toRow - fromRow);
+  const through = Math.min(1, Math.max(0, (y - fromRow) / span));
+  const index = y >= horizonPx ? stops.length - 1 : through > threshold ? upper + 1 : upper;
+  return stops[Math.min(stops.length - 1, index)] as string;
+}
+
+// ---------------------------------------------------------------------------
+// Stars
+// ---------------------------------------------------------------------------
+
+/**
+ * How many stars a state's sky carries, and how bright the brightest of them get.
+ *
+ * Only the two genuinely dark states. Los Angeles is not a dark-sky site — from a lit
+ * boulevard you get the brighter constellations and nothing else, which is what the low
+ * counts are — and dawn, sunset and evening all still have enough light in the sky that
+ * a star drawn in them reads as a stuck pixel rather than as a star.
+ */
+const STAR_COUNTS: Partial<Readonly<Record<TimeState, number>>> = {
+  night: 70,
+  midnight: 110,
+};
+
+/** A star: where it goes and which palette colour it is drawn in. */
+export interface SkyStar {
+  x: number;
+  y: number;
+  colourId: string;
+}
+
+export interface SkyStarOptions {
+  /** Where the light is on the day ring; both ends contribute their own stars. */
+  phase: TimePhase;
+  /** Width to scatter across — the sky texture's own width, not the dither period. */
+  widthPx: number;
+  /** Row the sky's glow reaches; nothing is scattered below it. */
+  horizonPx: number;
+}
+
+/**
+ * The stars for a state, as positions and palette ids.
+ *
+ * Pure and seeded from the state's own name, so the same sky comes back every time it is
+ * repainted — a star field that reshuffles whenever the hour ticks over reads as static
+ * on a television, and repainting happens on every time-state change.
+ *
+ * Two things stop this looking like scattered noise:
+ *
+ * - **Nothing near the horizon.** A star's chance of being drawn falls off toward the
+ *   glow, because that is where a real one is washed out, and because the hills are
+ *   there anyway. The scatter is over the rows above `horizonPx` only, biased upward.
+ * - **A brightness mix, weighted dim.** Mostly `neutral`, a few `white`. A uniform field
+ *   of identical bright dots is the thing that reads as noise; the eye finds
+ *   constellations in a field with a range in it.
+ *
+ * Returned as data rather than drawn here for the same reason the gradient is: this
+ * package holds the palette arithmetic and something else owns the texture.
+ */
+export function skyStars(options: SkyStarOptions): readonly SkyStar[] {
+  const { from, to, blend } = options.phase;
+  /*
+   * **Stars come out one at a time, and that is the whole of the crossfade.**
+   *
+   * The field for a state is a deterministic list, so taking a prefix of it is a smaller
+   * field of the same stars in the same places — never a reshuffle. Evening carries none
+   * and night carries seventy, so an evening deepening into night walks that prefix from
+   * zero to seventy over the segment, which is exactly what dusk does. Fading the whole
+   * field's *alpha* instead would need a second texture and would put grey pixels in a
+   * sky that has none; dropping stars needs neither.
+   *
+   * Both ends contribute, so night into midnight thickens rather than swapping fields.
+   */
+  const stars = [
+    ...starsFor(from, options).slice(0, starCount(from, 1 - blend)),
+    ...starsFor(to, options).slice(0, starCount(to, blend)),
+  ];
+  return stars;
+}
+
+/** How many of a state's stars are drawn at a given share of it. */
+function starCount(state: TimeState, share: number): number {
+  return Math.round((STAR_COUNTS[state] ?? 0) * Math.min(1, Math.max(0, share)));
+}
+
+function starsFor(state: TimeState, options: SkyStarOptions): readonly SkyStar[] {
+  const count = STAR_COUNTS[state] ?? 0;
+  if (count === 0) return [];
+
+  const rng = createRng(`carstasy.sky.stars.${state}`);
+  const ceiling = Math.max(1, Math.round(options.horizonPx));
+  const stars: SkyStar[] = [];
+
+  for (let index = 0; index < count; index++) {
+    const x = rng.int(0, Math.max(0, options.widthPx - 1));
+    /*
+     * Squaring the roll pushes the scatter toward the top of the sky. A flat scatter put
+     * as many stars in the ten rows above the ridgeline as in the forty above that,
+     * where the glow is brightest and a real sky has none.
+     */
+    const through = rng.nextFloat() ** 2;
+    const y = Math.round(through * (ceiling - 2));
+    // Dim by default; the bright ones are what give the field its depth, and there are
+    // few of them for the same reason.
+    const roll = rng.nextFloat();
+    const colourId = roll > 0.92 ? 'white_01' : roll > 0.72 ? 'white_00' : 'neutral_03';
+    stars.push({ x, y, colourId });
+  }
+
+  return stars;
 }

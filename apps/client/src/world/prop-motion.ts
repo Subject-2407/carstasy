@@ -71,6 +71,27 @@ export function glowAlpha(elapsedSeconds: number, phase: number): number {
   ] as number;
 }
 
+/** Seconds one full on-off cycle of the Mt Lee transmitter's obstruction beacon takes. */
+export const BEACON_BLINK_PERIOD_SECONDS = 1.2;
+
+/** Fraction of the cycle the beacon spends lit. */
+const BEACON_DUTY = 0.5;
+
+/**
+ * Whether the transmitter's beacon is lit at a given moment.
+ *
+ * Boolean, and genuinely off between flashes — unlike `glowAlpha`, which is written to
+ * never reach zero because a sign or a lamp pulsing fully dark reads as a fault. An
+ * aviation obstruction light is the one fixture in the region this is not true of: it
+ * switches, by rule, and a beacon that only ever dimmed would not read as one. There is
+ * only the one tower in the region, so there is no phase parameter to offset it by —
+ * a second beacon sharing this exact rhythm is not a bug to guard against yet.
+ */
+export function beaconLit(elapsedSeconds: number): boolean {
+  const through = (elapsedSeconds % BEACON_BLINK_PERIOD_SECONDS) / BEACON_BLINK_PERIOD_SECONDS;
+  return through < BEACON_DUTY;
+}
+
 /**
  * The texture keys of a prop's sway frames, base frame first.
  *

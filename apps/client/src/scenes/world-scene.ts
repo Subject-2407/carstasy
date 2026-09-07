@@ -36,12 +36,15 @@ import {
   LANE_SPACING_M,
   NATIVE_WIDTH,
   VEHICLE_SEDAN_001,
-  ambientTintFor,
-  cloudTintFor,
   depthShadeFor,
+  quantiseRgb,
+  sampleLighting,
+  skyBlendStep,
+  districtAt,
   getGenerationProfile,
   getPaletteColour,
 } from '@carstasy/game-data';
+import type { GenerationProfile, LightingProfile } from '@carstasy/game-data';
 import {
   DRY_ASPHALT_ENVIRONMENT,
   createAvatarSimState,
@@ -87,14 +90,13 @@ import type {
   PedestrianPath,
   Road,
 } from '@carstasy/region-schema';
-import { Facing, NEUTRAL_INPUT_FRAME, PlayerState, SeatRole } from '@carstasy/shared-types';
+import { Facing, NEUTRAL_INPUT_FRAME, PlayerState, SeatRole, TIME_STATES } from '@carstasy/shared-types';
 import type {
   AreaLink,
   InputFrame,
   LightingProfileEntry,
   Region,
   RegionId,
-  TimeState,
   VehicleId,
 } from '@carstasy/shared-types';
 import { createFixedStep } from '@carstasy/utilities';
@@ -109,6 +111,7 @@ import { ParallaxRenderer } from '../game/parallax.js';
 import { InputManager } from '../input/input-manager.js';
 import { TimeOfDay, isRealTimeDigit, timeStateForDigit } from '../game/time-of-day.js';
 import type { RegionClock } from '../game/time-of-day.js';
+import { beaconLit } from '../world/prop-motion.js';
 import { SKY_TEXTURE_KEY, buildSkyTexture } from '../rendering/sky-gradient.js';
 import {
   InteractionPrompt,
@@ -236,6 +239,21 @@ export interface WorldSceneData {
  * Reading it here rather than inside `signalAt` is what keeps that function pure and
  * lets the server substitute its own tick timestamp without touching the schema.
  */
+/**
+ * How long a frame may spend continuing part-built chunks, milliseconds.
+ *
+ * Two and a half of a sixteen-and-two-thirds millisecond frame — small enough that
+ * spending all of it is invisible, large enough that a chunk finishes long before it is
+ * needed. The preload margin is a whole chunk, which at 100 km/h is four and a half
+ * seconds of warning; a chunk costing ten milliseconds of build is done in four frames
+ * and has two hundred and seventy to spare.
+ *
+ * Deliberately a budget rather than a count of objects. The items differ by an order of
+ * magnitude in cost — a twenty-storey frontage against a litter decal — so a count that
+ * suited one would either stall on the other or overrun the frame.
+ */
+const CHUNK_BUILD_BUDGET_MS = 2.5;
+
 function signalClock(): number {
   return Date.now() / 1000;
 }
@@ -244,6 +262,8 @@ export class WorldScene extends Phaser.Scene {
   private regionId!: RegionId;
   private baked!: BakedArea;
   private definition!: AreaDefinition;
+  /** The area's generation profile, for the district readout in the debug overlay. */
+  private generationProfile!: GenerationProfile;
   private arrival: AreaArrival | null = null;
   private region: Region | null = null;
   /** The area's own visual horizon: the row the sky's brightest step lands on. */
@@ -257,8 +277,24 @@ export class WorldScene extends Phaser.Scene {
    * a night scene because you drove into Sunset Strip would be its own small bug.
    */
   private readonly timeOfDay = new TimeOfDay(null);
-  /** What the world is currently drawn at, so a change can be detected and applied. */
-  private drawnTimeState: TimeState | null = null;
+  /**
+   * What the world is currently drawn at, so an unchanged frame can be skipped.
+   *
+   * Two keys rather than one time state, because the light is continuous now and the
+   * two expensive consumers stop being worth repeating at different moments. The sky is
+   * a texture repaint and only changes when its dither step does; everything tinted is a
+   * walk over every resident object and only changes when the quantised ambient does.
+   * Everything else — eight layer tints — is cheap enough to write every frame and is
+   * not gated at all.
+   */
+  private drawnSkyKey: string | null = null;
+  private drawnLightKey: string | null = null;
+  /**
+   * Whether artificial lights are on right now, kept for `updateBeacon` — which runs
+   * every frame and needs an answer `applyTimeState` only recomputes when the light has
+   * actually moved.
+   */
+  private lightsOn = false;
   private detachTimeKeys: (() => void) | null = null;
   /**
    * Screen row this area's ground plane sits on, fitted to the area's own depth so its
@@ -302,6 +338,16 @@ export class WorldScene extends Phaser.Scene {
    * a car never reports a violation for the whole distance between wherever the car was
    * parked and wherever the player just appeared.
    */
+  /**
+   * Frame timing for the debug overlay's `PERF` line.
+   *
+   * `worst` is over a rolling window rather than all time — a stutter is an outlier, and
+   * an all-time worst would just report whatever happened during the first load forever.
+   */
+  private frameMsLast = 0;
+  private frameMsWorst = 0;
+  private frameWindowStartMs = 0;
+  private lastFrameStartMs = 0;
   private lastRiddenPositionM: number | null = null;
   /** The most recent red or amber the player drove through, for the debug readout. */
   private lastViolation: SignalViolation | null = null;
@@ -338,7 +384,8 @@ export class WorldScene extends Phaser.Scene {
     this.timeOfDay.setRegion(this.region as RegionClock | null);
     // Force a re-apply: `create()` is about to build a sky, and after an area crossing
     // the horizon row may have moved even if the hour has not.
-    this.drawnTimeState = null;
+    this.drawnSkyKey = null;
+    this.drawnLightKey = null;
     this.groundY = groundScreenYFor(nearestSurfaceY(this.definition));
     this.pendingAreaTransition = false;
   }
@@ -411,7 +458,7 @@ export class WorldScene extends Phaser.Scene {
      */
     const sky = this.definition.parallaxLayers.find((layer) => layer.factor === 0);
     this.skyHorizonPx = sky?.gradientHorizonPx ?? Math.round(NATIVE_HEIGHT * 0.25);
-    buildSkyTexture(this, { state: this.timeOfDay.resolve(Date.now()), horizonPx: this.skyHorizonPx });
+    buildSkyTexture(this, { phase: this.timeOfDay.phase(Date.now()), horizonPx: this.skyHorizonPx });
     // Behind the gradient, for the rows the tile does not cover on an odd viewport.
     this.cameras.main.setBackgroundColor(getPaletteColour('ink_01').hex);
 
@@ -459,12 +506,19 @@ export class WorldScene extends Phaser.Scene {
      * up and the only state involved is the memo inside the generator.
      */
     const profile = getGenerationProfile(this.definition.area.generation.profile);
+    this.generationProfile = profile;
 
     this.street = new StreetView({
       scene: this,
       definition: this.definition,
       container: gameplay.container,
       fill: (index) => this.chunkFill(profile, index),
+      /*
+       * The screen row the world container sits on, so the renderer can tell which of a
+       * building's storeys are above the top of the frame and skip them. Fixed per area
+       * (`groundScreenYFor`), and passed rather than recomputed so there is one answer.
+       */
+      groundScreenY: this.groundY,
       // Which kerb a junction's signal heads stand on. A region property, not an area
       // one, so it comes from here rather than out of the baked area package.
       ...(this.region === null ? {} : { driveSide: this.region.driveSide }),
@@ -496,10 +550,22 @@ export class WorldScene extends Phaser.Scene {
               .setFlipX(false)
               .setFlipY(false),
           dispose: (tile) => tile.destroy(),
-          // Roughly a screenful, so the first second of play is not also the first
-          // second of allocation.
-          prewarm: 48,
-          maxIdle: 256,
+          /*
+           * Sized for the *resident set*, not for a screenful.
+           *
+           * 48 was a screenful and it was the wrong unit: three chunks are resident
+           * before the player has moved, and the busiest of them carries something like
+           * ninety tile sprites of road, pavement, frontage and lit windows. Prewarming
+           * under a chunk's worth meant every one of the first few chunk loads
+           * allocated real Phaser objects mid-frame, which is a stutter in the first
+           * seconds of play and again at every boundary until the pool caught up.
+           *
+           * `maxIdle` is the other half: a chunk that unloads hands back ~90 objects,
+           * and a cap below the resident set's own size would destroy them just before
+           * the next chunk asked for the same number back.
+           */
+          prewarm: 288,
+          maxIdle: 512,
         }),
         images: new ObjectPool({
           create: () => this.add.image(0, 0, '__MISSING'),
@@ -538,12 +604,17 @@ export class WorldScene extends Phaser.Scene {
     const { widthM, links } = this.definition.area;
     const startsLinked = links.some((link) => link.atM <= 0);
     const endsLinked = links.some((link) => link.atM >= widthM);
+    /*
+     * The `StreetView` itself, not an adapter object around it.
+     *
+     * It was an adapter — three arrow functions forwarding `load`, `unload` and
+     * `setVisible` — and the day `ChunkSource` grew an optional fourth method that
+     * adapter kept compiling and quietly dropped it. `advance` is where every display
+     * object is now created, so the whole world rendered as empty space with nothing to
+     * report it. A source that implements the interface directly cannot be half-wired.
+     */
     this.streamer = new ChunkStreamer<ChunkContent>(
-      {
-        load: (index, bounds) => this.street.load(index, bounds),
-        unload: (index, content) => this.street.unload(index, content),
-        setVisible: (index, content, visible) => this.street.setVisible(index, content, visible),
-      },
+      this.street,
       {
         firstChunk: startsLinked ? -1 : 0,
         lastChunk: this.baked.manifest.chunkCount - 1 + (endsLinked ? 1 : 0),
@@ -578,8 +649,9 @@ export class WorldScene extends Phaser.Scene {
     this.camera.snapTo(this.cameraTarget());
     this.detachTimeKeys = this.attachTimeKeys();
     // Paint the world at whatever hour it is before the first frame, or the opening
-    // frame of a night session is a lit sky over a daylit street.
-    this.applyTimeState(true);
+    // frame of a night session is a lit sky over a daylit street. Zero delta, so the
+    // cursor snaps to the hour rather than easing into it from the ring's zero.
+    this.applyTimeState(0, true);
     this.disposeDebug = this.registerDebug();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -1031,6 +1103,77 @@ export class WorldScene extends Phaser.Scene {
           ? [{ seatIndex: 0, role: SeatRole.Driver, playerId: 'local' }]
           : [],
     }));
+  }
+
+  /**
+   * Country, region, area and district — the four levels of the world hierarchy a
+   * position falls under, read together because a bug report that says "district is
+   * wrong" is useless without the other three to say wrong *relative to what*.
+   *
+   * District comes from the same `GenerationProfile` the chunk streamer already
+   * resolved once at scene creation (`generationProfile`) — looking it up again here
+   * would risk disagreeing with what actually generated the street underfoot.
+   */
+  /** Seconds of frames kept in the worst-frame window. */
+  private static readonly FRAME_WINDOW_MS = 3000;
+
+  /**
+   * Time since the last frame started, and the worst of the last few seconds.
+   *
+   * Measured here rather than taken from Phaser's own delta because this is meant to
+   * catch the frame the *streamer* made expensive, and it should read the same clock the
+   * build budget is spent against.
+   */
+  private measureFrame(): void {
+    const at = performance.now();
+    if (this.lastFrameStartMs !== 0) {
+      this.frameMsLast = at - this.lastFrameStartMs;
+      if (this.frameMsLast > this.frameMsWorst) this.frameMsWorst = this.frameMsLast;
+    }
+    this.lastFrameStartMs = at;
+    if (at - this.frameWindowStartMs > WorldScene.FRAME_WINDOW_MS) {
+      this.frameWindowStartMs = at;
+      this.frameMsWorst = this.frameMsLast;
+    }
+  }
+
+  /**
+   * Frame cost, as the thing the stutter hunt actually needs to see.
+   *
+   * The worst frame in a rolling window rather than an average, because a stutter *is*
+   * the outlier — an average of 8 ms hides a 40 ms hitch every few seconds, which is
+   * precisely the complaint. Reset with the window so a single bad frame at load does
+   * not sit in the readout for the rest of the session.
+   *
+   * `BUILD` is how many resident chunks are still part-built: it should flick up to one
+   * or two as you drive and settle back to zero, and a number that stays high means the
+   * budget is too small for the speed you are going.
+   */
+  private perfReadout(): string {
+    let building = 0;
+    for (const content of this.streamer.residentContents) if (content.build !== null) building++;
+    return (
+      `${this.frameMsWorst.toFixed(1)}ms WORST ` +
+      `${this.frameMsLast.toFixed(1)} NOW  BUILD ${building}  ` +
+      `OBJ ${this.residentObjectCount()}`
+    );
+  }
+
+  /** Display objects the resident chunks are holding, which is what the pools sized for. */
+  private residentObjectCount(): number {
+    let total = 0;
+    for (const content of this.streamer.residentContents) {
+      total += content.tiles.length + content.images.length;
+    }
+    return total;
+  }
+
+  private placeReadout(): string {
+    const district = districtAt(this.generationProfile, this.avatar.positionM).id;
+    const region = this.region;
+    const country = region?.country ?? '-';
+    const regionName = region?.name ?? this.regionId;
+    return `${country} / ${regionName} / ${this.definition.area.displayName} / ${district}`;
   }
 
   /**
@@ -1563,78 +1706,132 @@ export class WorldScene extends Phaser.Scene {
       const digit = Number(event.key);
       if (!Number.isInteger(digit)) return;
 
+      /*
+       * The key only names a destination. `render` is already calling `applyTimeState`
+       * every frame, and the cursor eases there over `FORCED_TRANSITION_SECONDS` — so
+       * there is deliberately no apply here, and adding one back would put a single
+       * frame of the destination on screen before the transition started from where the
+       * light actually was.
+       */
       if (isRealTimeDigit(digit)) {
         this.timeOfDay.set(null);
-        this.applyTimeState();
         return;
       }
       const state = timeStateForDigit(digit);
       if (state === null) return;
       this.timeOfDay.set(state);
-      this.applyTimeState();
     };
 
     keyboard.on('keydown', onKeyDown);
     return () => keyboard.off('keydown', onKeyDown);
   }
 
-  /** The region's lighting for a time state, or a neutral daylight stand-in. */
-  private lightingFor(state: TimeState): LightingProfileEntry {
-    const profile = this.region?.lightingProfile[state];
+  /**
+   * The region's eight lighting keyframes, or a neutral daylight stand-in.
+   *
+   * The whole profile rather than one entry, because the light is now sampled *between*
+   * two of them and `sampleLighting` wants both ends. No region in hand means full
+   * daylight with the lamps off, so an area loaded on its own looks like an ordinary
+   * afternoon rather than an unlit void — missing region data should cost the sky its
+   * accuracy and nothing else.
+   */
+  private lightingProfile(): LightingProfile {
+    const profile = this.region?.lightingProfile;
     if (profile !== undefined) return profile;
-    /*
-     * No region in hand. Full daylight with the lamps off, so an area loaded on its own
-     * looks like an ordinary afternoon rather than an unlit void — missing region data
-     * should cost the sky its accuracy and nothing else.
-     */
-    return {
+    const daylight: LightingProfileEntry = {
       ambientColour: '#ffffff',
       ambientIntensity: 1,
       worldLightColour: '#ffffff',
       worldLightIntensity: 1,
       artificialLightsOn: false,
     };
+    return Object.fromEntries(TIME_STATES.map((state) => [state, daylight])) as LightingProfile;
   }
 
   /**
-   * Redraw the world for the current time state, if it has changed.
+   * Move the day's cursor and redraw whatever the move actually changed.
    *
-   * Everything time-dependent is applied from one place and on change only: the sky
-   * texture is rebuilt, the cloud bank retinted, each background panel's emissive
-   * companion shown or hidden, and the street re-lit. Doing it per frame would rebuild
-   * a canvas texture sixty times a second to the same pixels; doing it in four places
-   * would be four chances for the sky and the streetlights to disagree about the hour,
-   * which is exactly what invariant 6 exists to prevent.
+   * Called every frame rather than on a time-state edge, because the light is a position
+   * on the day ring now and not one of eight values (`TimeOfDay`, `sampleLighting`).
+   * Everything time-dependent still comes from this one place and from one
+   * `LightingSample`: the sky, the cloud bank, every background panel's tint and
+   * emissive level, and the street. Four places would be four chances for the sky and
+   * the streetlights to disagree about the hour, which is exactly what invariant 6
+   * exists to prevent.
+   *
+   * ## What "every frame" costs
+   *
+   * Almost nothing, because the two expensive things are gated on their own output
+   * rather than on the clock:
+   *
+   * - **The sky** is a texture repaint, and the crossfade only has `SKY_BLEND_STEPS`
+   *   distinct images per keyframe interval — finer than that is literally the same
+   *   pixels. So it repaints on a step change, a few dozen times across a whole dusk.
+   *   (It is also about eighty times cheaper than it was; see the fill in
+   *   `rendering/sky-gradient.ts`.)
+   * - **The street** is a walk over every object in every resident chunk, gated on the
+   *   quantised ambient (`AMBIENT_QUANTUM`) so it runs when the colour has visibly
+   *   moved and not when it has drifted a part in a thousand.
+   *
+   * Gating on the *output* rather than on a clock tick is the part worth keeping: two
+   * keyframes that happen to share an ambient cost nothing to cross, and a forced jump
+   * straight through several of them still only repaints when the light really moves.
+   *
+   * The background layers ride on the street’s gate rather than getting their own, even
+   * though eight `setTint` calls would be cheap enough to make unconditionally. They
+   * have to: the hills and the pavement in front of them are lit from the same quantised
+   * colour, and letting one of the two update a step ahead of the other is a seam
+   * between them for exactly one frame.
    */
-  private applyTimeState(force = false): void {
-    const state = this.timeOfDay.resolve(Date.now());
-    if (!force && state === this.drawnTimeState) return;
-    this.drawnTimeState = state;
-
-    const lighting = this.lightingFor(state);
-    const ambient = ambientTintFor(lighting);
+  private applyTimeState(deltaSeconds: number, force = false): void {
+    const phase = this.timeOfDay.advance(Date.now(), deltaSeconds);
+    const sample = sampleLighting(this.lightingProfile(), phase);
+    /*
+     * Quantised once, here, and used by everything below — the street, the layers and
+     * the clouds all take the same rounded colour. Rounding only the gate and tinting
+     * with the exact value would let the street sit a step behind the hills it is
+     * standing in front of.
+     */
+    const ambient = quantiseRgb(sample.ambient);
     const ambientTint = packTint(ambient);
+    const lightsOn = sample.artificialLight > 0;
+    this.lightsOn = lightsOn;
 
-    buildSkyTexture(this, { state, horizonPx: this.skyHorizonPx });
-    // The canvas was repainted under the tile sprite, which caches its own pattern —
-    // without this the sky keeps drawing whatever hour the scene started at.
-    this.parallax.refreshLayerTexture('sky');
+    const skyKey = `${phase.from}:${phase.to}:${skyBlendStep(phase.blend)}`;
+    if (force || skyKey !== this.drawnSkyKey) {
+      this.drawnSkyKey = skyKey;
+      buildSkyTexture(this, { phase, horizonPx: this.skyHorizonPx });
+      // The canvas was repainted under the tile sprite, which caches its own pattern —
+      // without this the sky keeps drawing whatever hour the scene started at.
+      this.parallax.refreshLayerTexture('sky');
+    }
 
+    // The lamps' level is quantised too, on the same principle: a glow alpha a
+    // thirty-second apart from the last one is not worth a walk over the district.
+    const light = Math.round(sample.artificialLight * 32) / 32;
+    const lightKey = `${ambientTint}:${light}`;
+    if (!force && lightKey === this.drawnLightKey) return;
+    this.drawnLightKey = lightKey;
+
+    const cloudTint = packTint(quantiseRgb(sample.cloudTint));
     for (const view of this.parallax.layers) {
       const { id, factor } = view.layer;
       // The sky is its own gradient and the clouds carry their own per-hour colour;
       // neither wants the ambient multiply on top of what it already encodes.
       if (factor === 0) continue;
       if (id === 'clouds') {
-        view.tile?.setTint(packTint(getPaletteColour(cloudTintFor(state))));
+        view.tile?.setTint(cloudTint);
         continue;
       }
+      // The transmitter's beacon runs on its own blink clock (`updateBeacon`), not the
+      // shared day/night gate every other emissive companion answers to.
+      if (id === 'skyline_far_beacon') continue;
       /*
        * Further layers take less of the ambient once it gets dark. The street has lamps
        * on it and the hills behind it have nothing, so lighting both by one number left
        * a hillside at midnight as bright as the pavement under a streetlight.
        */
-      const shade = depthShadeFor(lighting, factor);
+      const shade = depthShadeFor(sample.entry, factor);
       this.parallax.setLayerTint(
         id,
         packTint({
@@ -1643,16 +1840,33 @@ export class WorldScene extends Phaser.Scene {
           b: Math.round(ambient.b * shade),
         }),
       );
-      this.parallax.setLayerEmissive(id, lighting.artificialLightsOn);
+      this.parallax.setLayerEmissive(id, light);
     }
 
     this.street.setLighting(this.streamer.residentContents, {
       ambient: ambientTint,
-      lightsOn: lighting.artificialLightsOn,
+      lightsOn,
+      artificialLight: light,
     });
   }
 
+  /**
+   * Flash the Mt Lee transmitter's obstruction beacon.
+   *
+   * Called every frame, unlike everything else `applyTimeState` drives — a blink is
+   * defined by never settling, so it cannot be gated behind "did the light change"
+   * the way a tint or a texture repaint is. What keeps that cheap is that there is
+   * exactly one of these in the region: one `Date.now()`-free arithmetic check and one
+   * `setVisible` call, well under anything worth a change-guard.
+   */
+  private updateBeacon(elapsedSeconds: number): void {
+    const emissive = this.parallax.view('skyline_far_beacon')?.emissive;
+    if (emissive === null || emissive === undefined) return;
+    emissive.setVisible(this.lightsOn && beaconLit(elapsedSeconds));
+  }
+
   private render(deltaSeconds: number): void {
+    this.measureFrame();
     const inside = this.activeInterior !== null;
     const view = this.camera.update(this.cameraTarget(), deltaSeconds);
     const scrollX = inside ? this.interiorView.cameraScrollX(NATIVE_WIDTH) : view.scrollX;
@@ -1666,14 +1880,15 @@ export class WorldScene extends Phaser.Scene {
     this.cameras.main.setScroll(0, 0);
     this.elapsedSeconds += deltaSeconds;
     /*
-     * Re-resolve the region clock about once a second. `applyTimeState` returns
-     * immediately unless the state actually changed, so this costs one `Date.now()` and
-     * a comparison — and it is what makes the world roll over from evening into night
-     * while the player is driving rather than only at area entry.
+     * Every frame, because the light moves every frame now. It is not the per-second
+     * poll it replaced with the guard taken off: `applyTimeState` advances the day's
+     * cursor by this frame's delta and then does only the work the move actually
+     * changed, which on most frames is eight tint writes. The region clock underneath it
+     * is still read about once a second — `TimeOfDay` caches it, because resolving one
+     * costs an `Intl` format and a solar solve.
      */
-    if (Math.floor(this.elapsedSeconds) !== Math.floor(this.elapsedSeconds - deltaSeconds)) {
-      this.applyTimeState();
-    }
+    this.applyTimeState(deltaSeconds);
+    this.updateBeacon(this.elapsedSeconds);
     this.parallax.update(scrollX, 0, this.elapsedSeconds);
     // Street furniture that moves: palm crowns swapping sway frames, marquee and lamp
     // glows stepping down their alpha ladder. Only the resident chunks, and only the
@@ -1730,7 +1945,7 @@ export class WorldScene extends Phaser.Scene {
       this.outdoorAvatar.update({ ...renderAvatar, state: PlayerState.Driving }, entityCamera);
     } else {
       const visible = this.camera.visibleRangeM(scrollX);
-      this.streamer.update(visible.fromM, visible.toM);
+      this.streamer.update(visible.fromM, visible.toM, CHUNK_BUILD_BUDGET_MS);
       this.outdoorAvatar.update(renderAvatar, entityCamera);
       this.indoorAvatar.update({ ...renderAvatar, state: PlayerState.Driving }, entityCamera);
       this.renderCars(entityCamera);
@@ -1816,6 +2031,8 @@ export class WorldScene extends Phaser.Scene {
           ),
           labelled('LANE', lane?.lane.id ?? '-'),
           labelled('INSIDE', this.activeInterior?.displayName ?? '-'),
+          labelled('PLACE', this.placeReadout()),
+          labelled('PERF', this.perfReadout()),
           // 1-8 force a time state, 9 hands the clock back to the region (`time-of-day.ts`).
           labelled('TIME', this.timeOfDay.label(Date.now())),
           labelled('SIGNAL', this.signalReadout()),

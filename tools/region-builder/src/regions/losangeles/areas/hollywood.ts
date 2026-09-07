@@ -39,6 +39,7 @@
 
 import {
   DEFAULT_INTERSECTION_MOUTH_M,
+  INTERSECTION_KERB_RETURN_M,
   LANE_SPACING_M,
   NATIVE_HEIGHT,
   PIXELS_PER_METER,
@@ -349,6 +350,35 @@ interface AuthoredJunction {
   signalled: boolean;
 }
 
+/**
+ * Push a junction candidate clear of every authored frontage.
+ *
+ * The junction grid is arithmetic (`JUNCTION_STRETCHES`' fixed spacing) and the
+ * frontages are a hand-tuned prototype street laid out before junctions existed as a
+ * feature at all — the two were never checked against each other, and the grid landing
+ * on a building by coincidence is exactly what happened at the shop (140-158 m) under
+ * the theatre district's 160 m grid. A junction can't just be dropped there — `arms`
+ * and `signalled` are rolled from its grid position and the boulevard still needs a
+ * cross street roughly every `spacingM` — so it is nudged forward instead, clear of
+ * whatever frontage it would otherwise cut through, by the same clearance a generated
+ * building already keeps (`intersectionClearance` in `packages/region-schema`).
+ */
+function clearOfFrontages(xM: number): number {
+  const half = DEFAULT_INTERSECTION_MOUTH_M / 2 + INTERSECTION_KERB_RETURN_M;
+  let candidate = xM;
+  let collided = true;
+  while (collided) {
+    collided = false;
+    for (const frontage of FRONTAGES) {
+      if (candidate + half > frontage.xM && candidate - half < frontage.xM + frontage.widthM) {
+        candidate = frontage.xM + frontage.widthM + half;
+        collided = true;
+      }
+    }
+  }
+  return candidate;
+}
+
 /** Every junction on the boulevard, in order. */
 function junctionPlan(): readonly AuthoredJunction[] {
   const junctions: AuthoredJunction[] = [];
@@ -358,10 +388,10 @@ function junctionPlan(): readonly AuthoredJunction[] {
     const untilM = Math.min(stretch.untilM, WIDTH_M);
     for (let xM = fromM + stretch.spacingM; xM < untilM; xM += stretch.spacingM) {
       /*
-       * A stream per junction, seeded from its own position. Same reasoning as the
-       * prop lattice: the shape of the junction at 3,280 m must not depend on how many
-       * junctions were laid out before it, so that inserting one early in the boulevard
-       * does not reshuffle every junction after it.
+       * A stream per junction, seeded from its own grid position rather than its
+       * (possibly nudged) placed one — so a frontage moving a few metres in a later
+       * edit changes where a junction sits without reshuffling which junctions are
+       * four-way versus T, or which get a light.
        */
       const rng = createRng(`carstasy.hollywood.junction.${Math.round(xM)}`);
       /*
@@ -374,7 +404,12 @@ function junctionPlan(): readonly AuthoredJunction[] {
       const arms: readonly ('far' | 'near')[] =
         roll < 0.4 ? ['far', 'near'] : roll < 0.72 ? ['far'] : ['near'];
 
-      junctions.push({ xM, arms, greenSeconds: stretch.greenSeconds, signalled: false });
+      junctions.push({
+        xM: clearOfFrontages(xM),
+        arms,
+        greenSeconds: stretch.greenSeconds,
+        signalled: false,
+      });
     }
     fromM = untilM;
   }
@@ -500,13 +535,15 @@ export function hollywoodArea(): AreaDefinition {
         depth: 1,
         /*
          * Slower than the ridge behind it, which is the constraint rather than a taste:
-         * layers must gain parallax factor as they come forward, and the ridge had to
-         * drop to 0.025 to cross the whole area without repeating. A cloud bank is the
-         * most distant thing in the frame after the sky itself, so it belongs below that
-         * anyway — and unlike the hills it is allowed to come round again, because it
-         * also drifts on its own and one bank of cloud looks much like the next.
+         * layers must gain parallax factor as they come forward, and the ridge sits at
+         * 0.005. A cloud bank is the most distant thing in the frame after the sky
+         * itself, so it belongs below that anyway — and unlike the hills it is allowed
+         * to come round again, because it also drifts on its own and one bank of cloud
+         * looks much like the next. Its own `driftPxPerSecond` dwarfs its parallax at
+         * this rate, which is as it should be: a cloud moves because there is weather,
+         * not because you drove somewhere.
          */
-        factor: 0.012,
+        factor: 0.003,
         assetId: 'env_hollywood_cloud_01',
         tile: true,
         yOffsetPx: 4,
@@ -523,21 +560,56 @@ export function hollywoodArea(): AreaDefinition {
        * is simply never reached, and the Hollywood sign is somewhere you drive past once
        * instead of wallpaper that recurs every kilometre.
        *
-       * 5,120 m is 81,920 px, and the streamer runs a chunk past each end. At 0.025 the
-       * 2,816 px ridge covers it with room to spare; at 0.045 the 4,480 px canyon does
+       * 5,120 m is 81,920 px, and the streamer runs a chunk past each end. At 0.005 the
+       * 1,280 px ridge covers it with room to spare; at 0.045 the 4,480 px canyon does
        * the same. The ridge is further away, so it is the slower and the narrower of the
        * two — a nearer layer needs a *wider* panel, which is the relationship to keep if
        * these are ever retuned. `HOLLYWOOD_PARALLAX` in the forge holds the widths and
        * the region-builder test checks the arithmetic.
+       *
+       * **0.005, and the number is set by the sign rather than by the hillside.** The
+       * Hollywood Sign is on a ridge four kilometres off; you can see it from most of
+       * the city, and it does not slide out of frame because you drove a block. How long
+       * any point on a background panel stays inside the 640 px camera window is
+       * `640 / (factor * PIXELS_PER_METER)` metres — independent of how wide the panel
+       * is, so the *only* control is the factor. At 0.03 that was 1,330 m and the sign
+       * appeared somewhere around Vine and was gone again by the underpass. At 0.005 it
+       * is about 8,000 m, comfortably past the 5,120 m area, so the sign is on screen
+       * from the theatre district to the Strip approach — which is what a landmark is.
+       *
+       * It still moves: the window slides ~420 px along the panel end to end, so the
+       * sign drifts about two thirds of a screen width, right to left, over the drive.
+       * Slow, but not pinned — a hill at factor zero is a painted flat.
        */
       {
         id: 'skyline_far',
         depth: 2,
-        factor: 0.025,
+        factor: 0.005,
         assetId: 'env_hollywood_skyline_far_01',
-        // The sign, floodlit, and the warning lamp on the mast above it.
+        // The sign, floodlit.
         emissiveAssetId: 'env_hollywood_skyline_far_glow_01',
         tile: true,
+        yOffsetPx: FACADE_SCREEN_Y - 128,
+      },
+      /*
+       * The transmitter's obstruction beacon, on its own layer rather than folded into
+       * `skyline_far`'s own glow. Every other emissive companion in the region is one
+       * thing: on together with the rest of the lights, or off. A beacon flashes on its
+       * own clock, which the client can only drive independently if it is a display
+       * object the client can touch on its own — sharing `skyline_far`'s `factor` and
+       * `yOffsetPx` exactly is what keeps it pixel-locked to the mast it sits on despite
+       * being a separate layer; no `assetId`, because the beacon's unlit housing is
+       * already part of `skyline_far`'s own day panel and this layer only ever draws
+       * its lit companion.
+       */
+      {
+        id: 'skyline_far_beacon',
+        depth: 2.5,
+        factor: 0.005,
+        // No `assetId`: this layer has nothing to show by day, and `tile` describes
+        // whether *that* repeats — a validator rejects a tiled layer with no day
+        // artwork, correctly, since it would otherwise be silently drawing nothing.
+        emissiveAssetId: 'env_hollywood_skyline_far_beacon_01',
         yOffsetPx: FACADE_SCREEN_Y - 128,
       },
       {
@@ -937,5 +1009,15 @@ export const HOLLYWOOD_LAYOUT = Object.freeze({
    * file checks the arithmetic, which is the part that silently breaks if the area's
    * width or a layer's factor is ever retuned.
    */
-  nonRepeatingPanelPx: Object.freeze({ skyline_far: 2816, skyline_canyon: 4480 }),
+  nonRepeatingPanelPx: Object.freeze({ skyline_far: 1280, skyline_canyon: 4480 }),
+  /**
+   * The columns the Hollywood Sign and its transmitter occupy on the far panel, mirrored
+   * from `HOLLYWOOD_PARALLAX.landmarkColumnsPx` in the forge.
+   *
+   * Duplicated for the same reason the panel widths are: the forge knows where the
+   * landmark is drawn and this file knows how fast its layer moves, and whether the
+   * landmark stays on screen for the whole drive is a fact about *both*. The test next
+   * to the panel-width one checks them against each other.
+   */
+  landmarkColumnsPx: Object.freeze({ fromPx: 517, toPx: 604 }),
 });

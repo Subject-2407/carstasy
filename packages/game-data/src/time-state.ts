@@ -7,7 +7,7 @@
  * interpolate toward the next profile continuously and never pop.
  */
 
-import { TimeState } from '@carstasy/shared-types';
+import { TIME_STATES, TimeState } from '@carstasy/shared-types';
 import type { RegionTimeState } from '@carstasy/shared-types';
 import { clamp01, computeSunTimes, dayFractionOf, getZonedTimeParts } from '@carstasy/utilities';
 
@@ -148,4 +148,95 @@ export function isDarkTimeState(state: TimeState): boolean {
     state === TimeState.Midnight ||
     state === TimeState.Dawn
   );
+}
+
+// ---------------------------------------------------------------------------
+// The day as a ring
+// ---------------------------------------------------------------------------
+
+/**
+ * The eight states are keyframes on a ring, and the light is a cursor running round it.
+ *
+ * `resolveTimeState` answers "which state is it", which is the right question for a
+ * label and the wrong one for a renderer: it makes the world's light a step function
+ * with eight values, so evening arrives all at once and the street changes colour
+ * between one frame and the next. `stateBlend` has always been there to fix that — the
+ * type has said "drives continuous lighting blends" since it was written — and nothing
+ * consumed it.
+ *
+ * What consumes it is a single number. `TIME_STATES` is already in the order the day
+ * happens, so `index(state) + blend` is a position on a ring of length eight, and every
+ * time-dependent thing in the game becomes a function of that one scalar instead of a
+ * lookup keyed by an enum. Live time walks the ring at the speed of the region's clock;
+ * a forced state is a cursor animated to a keyframe; both produce the same value and
+ * neither is a special case downstream.
+ *
+ * **Region-agnostic on purpose.** Nothing here knows about Los Angeles. A region brings
+ * its own `lightingProfile` — eight entries, one per keyframe — and its own sunrise and
+ * sunset, which is what moves the keyframes around in real time. A second region gets
+ * continuous lighting by existing.
+ */
+
+/** Keyframes on the day ring. `TIME_STATES` is already in the order the day happens. */
+export const DAY_CYCLE_LENGTH = TIME_STATES.length;
+
+/**
+ * Where the light is: between two keyframes, and how far.
+ *
+ * `from === to` with `blend` at zero is a state exactly, which is what a forced time
+ * settles on and what a keyframe boundary passes through.
+ */
+export interface TimePhase {
+  from: TimeState;
+  to: TimeState;
+  /** `0..1` from `from` toward `to`. */
+  blend: number;
+}
+
+/** A state's index on the ring, `0..7`. */
+export function timeStateIndex(state: TimeState): number {
+  const index = TIME_STATES.indexOf(state);
+  return index < 0 ? 0 : index;
+}
+
+/** The keyframe after this one, wrapping midnight round to dawn. */
+export function nextTimeState(state: TimeState): TimeState {
+  return TIME_STATES[(timeStateIndex(state) + 1) % DAY_CYCLE_LENGTH] as TimeState;
+}
+
+/** A resolved state as a position on the ring, `0..8`. */
+export function dayCyclePositionOf(resolved: ResolvedTimeState): number {
+  return timeStateIndex(resolved.state) + clamp01(resolved.blend);
+}
+
+/** Bring any real number onto the ring, `0 <= position < DAY_CYCLE_LENGTH`. */
+export function wrapDayCycle(position: number): number {
+  const wrapped = position % DAY_CYCLE_LENGTH;
+  return wrapped < 0 ? wrapped + DAY_CYCLE_LENGTH : wrapped;
+}
+
+/**
+ * The shortest way round the ring from one position to another, signed.
+ *
+ * Midnight to dawn is one step forward, not seven back — and dawn to midnight is one
+ * step *back* rather than seven forward, which is what makes forcing an adjacent state
+ * a short transition whichever direction it is in.
+ */
+export function dayCycleDelta(from: number, to: number): number {
+  const half = DAY_CYCLE_LENGTH / 2;
+  let delta = wrapDayCycle(to) - wrapDayCycle(from);
+  if (delta > half) delta -= DAY_CYCLE_LENGTH;
+  if (delta < -half) delta += DAY_CYCLE_LENGTH;
+  return delta;
+}
+
+/** The phase a ring position sits at: the keyframe below it, the one above, and how far. */
+export function timePhaseAt(position: number): TimePhase {
+  const wrapped = wrapDayCycle(position);
+  const index = Math.floor(wrapped);
+  return {
+    from: TIME_STATES[index % DAY_CYCLE_LENGTH] as TimeState,
+    to: TIME_STATES[(index + 1) % DAY_CYCLE_LENGTH] as TimeState,
+    blend: wrapped - index,
+  };
 }

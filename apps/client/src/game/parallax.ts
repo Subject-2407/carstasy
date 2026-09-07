@@ -228,9 +228,20 @@ export class ParallaxRenderer {
     this.views.get(id)?.tile?.setTint(tint);
   }
 
-  /** Show or hide one layer's emissive companion. */
-  setLayerEmissive(id: ParallaxLayerId, visible: boolean): void {
-    this.views.get(id)?.emissive?.setVisible(visible);
+  /**
+   * How far up one layer's emissive companion is, `0..1`.
+   *
+   * A level rather than a flag, so the lit windows on a skyline come up with the
+   * streetlights under them instead of every distant office switching on in the same
+   * frame. Zero still hides the tile rather than drawing it transparent: an invisible
+   * tile sprite costs nothing and a fully transparent one is still a draw call and a
+   * full-width blend.
+   */
+  setLayerEmissive(id: ParallaxLayerId, level: number): void {
+    const emissive = this.views.get(id)?.emissive;
+    if (emissive === null || emissive === undefined) return;
+    const clamped = Math.min(1, Math.max(0, level));
+    emissive.setVisible(clamped > 0).setAlpha(clamped);
   }
 
   /**
