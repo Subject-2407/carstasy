@@ -111,7 +111,7 @@ import { ParallaxRenderer } from '../game/parallax.js';
 import { InputManager } from '../input/input-manager.js';
 import { TimeOfDay, isRealTimeDigit, timeStateForDigit } from '../game/time-of-day.js';
 import type { RegionClock } from '../game/time-of-day.js';
-import { beaconLit } from '../world/prop-motion.js';
+import { beaconLit, signGlowPulse } from '../world/prop-motion.js';
 import { SKY_TEXTURE_KEY, buildSkyTexture } from '../rendering/sky-gradient.js';
 import {
   InteractionPrompt,
@@ -295,6 +295,12 @@ export class WorldScene extends Phaser.Scene {
    * actually moved.
    */
   private lightsOn = false;
+  /**
+   * The region's own artificial-light level right now, `0..1`, kept for
+   * `updateSignGlow` — which runs every frame and needs an answer `applyTimeState`
+   * only recomputes when the light has actually moved.
+   */
+  private artificialLight = 0;
   private detachTimeKeys: (() => void) | null = null;
   /**
    * Screen row this area's ground plane sits on, fitted to the area's own depth so its
@@ -1809,6 +1815,7 @@ export class WorldScene extends Phaser.Scene {
     // The lamps' level is quantised too, on the same principle: a glow alpha a
     // thirty-second apart from the last one is not worth a walk over the district.
     const light = Math.round(sample.artificialLight * 32) / 32;
+    this.artificialLight = light;
     const lightKey = `${ambientTint}:${light}`;
     if (!force && lightKey === this.drawnLightKey) return;
     this.drawnLightKey = lightKey;
@@ -1826,6 +1833,9 @@ export class WorldScene extends Phaser.Scene {
       // The transmitter's beacon runs on its own blink clock (`updateBeacon`), not the
       // shared day/night gate every other emissive companion answers to.
       if (id === 'skyline_far_beacon') continue;
+      // The sign's halo only ever shows through `updateSignGlow`'s pulse — the flat
+      // day/night level would leave it permanently on top of the sign's own core.
+      if (id === 'skyline_far_halo') continue;
       /*
        * Further layers take less of the ambient once it gets dark. The street has lamps
        * on it and the hills behind it have nothing, so lighting both by one number left
@@ -1840,7 +1850,9 @@ export class WorldScene extends Phaser.Scene {
           b: Math.round(ambient.b * shade),
         }),
       );
-      this.parallax.setLayerEmissive(id, light);
+      // The sign's own glow runs on its own pulse clock (`updateSignGlow`), not the
+      // flat day/night level every other emissive companion is set to.
+      if (id !== 'skyline_far') this.parallax.setLayerEmissive(id, light);
     }
 
     this.street.setLighting(this.streamer.residentContents, {
@@ -1863,6 +1875,40 @@ export class WorldScene extends Phaser.Scene {
     const emissive = this.parallax.view('skyline_far_beacon')?.emissive;
     if (emissive === null || emissive === undefined) return;
     emissive.setVisible(this.lightsOn && beaconLit(elapsedSeconds));
+  }
+
+  /**
+   * Breathe the Hollywood Sign's own floodlighting.
+   *
+   * `signGlowPulse` is a slow continuous sine, not `glowAlpha`'s short stepped ladder —
+   * a sign floodlit by old lamps drifts smoothly, and a fixture that visibly stair-steps
+   * every fraction of a second reads as neon signage rather than floodlighting.
+   *
+   * The core stays at a flat `artificialLight` — the same fade in at dusk and out at
+   * dawn every other emissive companion gets, and nothing more, so the sign never goes
+   * dimmer than the hour already says it should. The halo is the whole of the breath:
+   * `0` at its bottom, which is the core alone — smaller than the sign has ever read
+   * before this — up to `1` at its peak, which sums with the core back into exactly the
+   * fixed glow this pair replaces (`forgeRidgeFarGlowHalo` builds the two to add up with
+   * nothing double-counted). The pixels lit at the top of a breath are a strict superset
+   * of the pixels lit at the bottom of one, which is what makes it read as the glow
+   * growing and shrinking rather than one fixed shape turned up and down.
+   *
+   * Called every frame for the same reason `updateBeacon` is: a pulse is defined by
+   * never settling, so it cannot be gated behind "did the light change" the way a tint
+   * or a texture repaint is.
+   */
+  private updateSignGlow(elapsedSeconds: number): void {
+    const core = this.parallax.view('skyline_far')?.emissive;
+    const halo = this.parallax.view('skyline_far_halo')?.emissive;
+
+    if (core !== null && core !== undefined) {
+      core.setVisible(this.artificialLight > 0).setAlpha(this.artificialLight);
+    }
+    if (halo !== null && halo !== undefined) {
+      const level = this.artificialLight * signGlowPulse(elapsedSeconds);
+      halo.setVisible(level > 0).setAlpha(level);
+    }
   }
 
   private render(deltaSeconds: number): void {
@@ -1889,6 +1935,7 @@ export class WorldScene extends Phaser.Scene {
      */
     this.applyTimeState(deltaSeconds);
     this.updateBeacon(this.elapsedSeconds);
+    this.updateSignGlow(this.elapsedSeconds);
     this.parallax.update(scrollX, 0, this.elapsedSeconds);
     // Street furniture that moves: palm crowns swapping sway frames, marquee and lamp
     // glows stepping down their alpha ladder. Only the resident chunks, and only the

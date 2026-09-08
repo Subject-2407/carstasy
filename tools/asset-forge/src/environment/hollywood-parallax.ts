@@ -827,34 +827,60 @@ function forgeRidgeFar(): PixelCanvas {
 }
 
 /**
- * The far layer's emissive companion: the sign floodlit, and the transmitter's beacon.
+ * The far layer's two emissive companions: the sign's core, and the halo around it.
  *
- * Everything the runtime turns on after dark, on the same canvas at the same origin as
- * the base panel, so it is drawn at the identical position and only its alpha and blend
- * mode differ. Two files rather than a day panel and a night panel of the same
- * hillside (CLAUDE.md invariant 7) — and the reason the sign's position is computed by
- * `signLayout` rather than repeated here is that a glow one pixel off its letters would
- * only be visible after dark, which is the worst possible time to find out.
+ * Split rather than one combined panel because the client now breathes the sign
+ * (`signGlowPulse`) by fading the halo in and out over a *steady* core, and an overlay
+ * that never changes cannot be the thing that changes. The core alone is the floor of
+ * the breath, smaller than the sign has ever read before this; core-plus-halo at full
+ * strength is exactly the sign this pair replaces, pixel for pixel — the ceiling of the
+ * breath is the old fixed glow and nothing more than it.
  *
- * The real sign has floodlights on it and is visible from the boulevard at night, which
- * is what this draws: the letter faces in the lit end of the `glass_lit` ramp with a
- * halo around them, rather than the sun-bleached `white` the base panel uses.
+ * Both on the same canvas size and origin as the base panel, so each is drawn at the
+ * identical position and only its own alpha and blend mode differ (CLAUDE.md invariant
+ * 7) — and the reason the sign's position is computed by `signLayout` rather than
+ * repeated here is that a glow one pixel off its letters would only be visible after
+ * dark, which is the worst possible time to find out.
  */
-function forgeRidgeFarGlow(): PixelCanvas {
+function forgeRidgeFarGlowCore(): PixelCanvas {
   const canvas = new PixelCanvas(RIDGE_FAR_PX, RIDGE_FAR_HEIGHT_PX);
   const { signTop, left } = signLayout();
 
-  /*
-   * The halo is a **one-pixel dilation** of the letters: the same glyphs at the same
-   * scale, drawn four times offset by one pixel each way, with the lit faces on top.
-   *
-   * The first version drew it as a glyph one scale step *larger* (3 instead of 2),
-   * which is not a halo — a 3x glyph is 9x15 against the letter's 6x10, so it overhung
-   * by three pixels to the right and five below, and at the sign's 8 px letter pitch
-   * neighbouring halos ran into each other. The result was a solid bar of light roughly
-   * half again the size of the sign it was supposed to be lighting. Dilation keeps the
-   * glow the shape of the thing glowing, which is the only thing a halo has to do.
-   */
+  // Undithered, one step down the ramp from the brightest - the core carries the read
+  // whether or not the halo around it is showing.
+  let cursor = left;
+  for (const letter of SIGN_WORD) {
+    drawGlyph(canvas, letter, cursor, signTop, 'glass_lit_01', SIGN_SCALE);
+    cursor += 4 * SIGN_SCALE;
+  }
+
+  return canvas;
+}
+
+/**
+ * The one-pixel dilation halo around the sign's core, with the core's own pixels
+ * subtracted out of it.
+ *
+ * The same glyphs, drawn four times offset by one pixel each way. The first version
+ * drew a halo as a glyph one scale step *larger* (3 instead of 2), which is not a halo
+ * - a 3x glyph is 9x15 against the letter's 6x10, so it overhung by three pixels to the
+ * right and five below, and at the sign's 8 px letter pitch neighbouring halos ran into
+ * each other, producing a solid bar of light roughly half again the size of the sign it
+ * was supposed to be lighting. Dilation keeps the glow the shape of the thing glowing.
+ *
+ * **Subtracting `core` is not tidying, it is the whole reason this is a separate
+ * function from a flat dilation pass.** Two additive layers, drawn independently and
+ * composited on screen, do not overwrite each other the way two drawing calls onto one
+ * shared canvas do - a dilated pixel that happens to land back on a letter's own shape
+ * (real for a concave glyph) would, left in, add a second copy of that pixel's light on
+ * top of the core's, every frame, at both ends of the breath. Removing it here is what
+ * lets `core` and `halo` sum back into exactly the original combined glow at full
+ * strength, with nothing double-counted.
+ */
+function forgeRidgeFarGlowHalo(core: PixelCanvas): PixelCanvas {
+  const canvas = new PixelCanvas(RIDGE_FAR_PX, RIDGE_FAR_HEIGHT_PX);
+  const { signTop, left } = signLayout();
+
   const dilation: readonly [number, number][] = [
     [-1, 0],
     [1, 0],
@@ -886,12 +912,10 @@ function forgeRidgeFarGlow(): PixelCanvas {
     }
   }
 
-  // The faces last, undithered, and one step down the ramp from the brightest — the
-  // core carries the read and the halo only has to suggest spill.
-  let cursor = left;
-  for (const letter of SIGN_WORD) {
-    drawGlyph(canvas, letter, cursor, signTop, 'glass_lit_01', SIGN_SCALE);
-    cursor += 4 * SIGN_SCALE;
+  for (let y = 0; y < canvas.height; y++) {
+    for (let x = 0; x < canvas.width; x++) {
+      if (core.isOpaque(x, y) && canvas.isOpaque(x, y)) canvas.clear(x, y);
+    }
   }
 
   return canvas;
@@ -1390,6 +1414,7 @@ function forgeLowRise(): PixelCanvas {
 export function forgeHollywoodParallax(): Map<string, PixelCanvas> {
   const canyon = forgeCanyon();
   const lowRise = forgeLowRise();
+  const ridgeFarCore = forgeRidgeFarGlowCore();
 
   return new Map<string, PixelCanvas>([
     ['hollywood/cloud_01.png', forgeClouds()],
@@ -1407,8 +1432,9 @@ export function forgeHollywoodParallax(): Map<string, PixelCanvas> {
      * paint, not glass — so the generic pass below would not see it, and the sign is
      * the one thing on that panel that has to be lit at night.
      */
-    ['hollywood/skyline_far_glow_01.png', forgeRidgeFarGlow()],
     ['hollywood/skyline_far_beacon_01.png', forgeRidgeFarBeacon()],
+    ['hollywood/skyline_far_core_01.png', ridgeFarCore],
+    ['hollywood/skyline_far_halo_01.png', forgeRidgeFarGlowHalo(ridgeFarCore)],
     // Hillside houses: a handful of windows on, scattered up a dark canyon.
     ['hollywood/skyline_canyon_glow_01.png', forgeEmissiveFrom(canyon, streamFor('canyon_lit'), { litWindowChance: 0.55 })],
     // The boulevard's own buildings, and the lamps on their rooftop signage.

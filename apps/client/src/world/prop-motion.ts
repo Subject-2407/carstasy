@@ -92,6 +92,29 @@ export function beaconLit(elapsedSeconds: number): boolean {
   return through < BEACON_DUTY;
 }
 
+/** Seconds one full breath of the Hollywood Sign's floodlighting takes. */
+export const SIGN_GLOW_PULSE_PERIOD_SECONDS = 4;
+
+/**
+ * How far into its breath the sign's floodlighting is, `0..1`, continuously.
+ *
+ * A sine wave rather than `glowAlpha`'s short alpha ladder, and deliberately the one
+ * departure from this file's own rule that a fade on pixel art has to be stepped. What
+ * that rule is actually protecting is *position* — a tween lands a sprite on a fraction
+ * of a pixel, which nearest-neighbour sampling then has to lie about (invariant 8). An
+ * additive overlay's alpha is not a position; it is how much of a colour that is
+ * already fully decided gets added to the frame, and a continuous value there paints no
+ * pixel that a stepped one would not, it just doesn't visibly stair-step doing it. A
+ * sign floodlit by old lamps breathes smoothly, not four times a second — this is
+ * flooding, not neon signage, which is what `glowAlpha`'s coarser ladder is for.
+ *
+ * Only the one sign in the region, so — like `beaconLit` — there is no phase parameter.
+ */
+export function signGlowPulse(elapsedSeconds: number): number {
+  const through = (elapsedSeconds % SIGN_GLOW_PULSE_PERIOD_SECONDS) / SIGN_GLOW_PULSE_PERIOD_SECONDS;
+  return (1 - Math.cos(through * Math.PI * 2)) / 2;
+}
+
 /**
  * The texture keys of a prop's sway frames, base frame first.
  *
