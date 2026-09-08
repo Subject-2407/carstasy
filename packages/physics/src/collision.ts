@@ -58,11 +58,11 @@ export type ImpactSide = (typeof ImpactSide)[keyof typeof ImpactSide];
  * sit anywhere across the carriageway, "same lane" is no longer a thing to compare, and
  * an overlap test is what replaces it.
  */
-export const VEHICLE_LATERAL_EXTENT_M = 1;
+export const VEHICLE_LATERAL_EXTENT_M = 0.62;
 
 /** The minimum a collidable thing must tell the solver about itself. */
 export interface CollisionBody {
-  /** World position of the ground-contact centreline, metres. */
+  /** World position of the ground-contact centreline, metres. */ 
   positionM: number;
   /**
    * Position across the depth of the scene, metres. Optional, defaulting to zero, so a
