@@ -22,6 +22,8 @@ import { forgeAvatarSet } from './avatars/avatar-set.js';
 import { forgeHollywoodParallax } from './environment/hollywood-parallax.js';
 import { forgeHollywoodProps } from './environment/hollywood-props.js';
 import { forgeLosAngelesParallax } from './environment/losangeles-parallax.js';
+import { forgePartIcons } from './ui/part-icons.js';
+import { forgePickupSet } from './props/pickup.js';
 import type { PixelCanvas } from './canvas.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -42,6 +44,11 @@ const SHARED_GENERATORS: readonly [string, () => Map<string, PixelCanvas>][] = [
   ['environment', forgeLosAngelesParallax],
   ['environment', forgeHollywoodParallax],
   ['environment', forgeHollywoodProps],
+  // Inventory and shop icons: one per catalogue entry, so a part authored today has a
+  // picture in the bag today.
+  ['UI', forgePartIcons],
+  // Markers for parts and items lying in the street.
+  ['props', forgePickupSet],
 ];
 
 interface WriteReport {

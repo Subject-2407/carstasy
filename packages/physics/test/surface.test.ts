@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { REFERENCE_AIR_TEMPERATURE_C } from '@carstasy/game-data';
 import { SURFACE_TYPES, SurfaceType } from '@carstasy/shared-types';
 import { VEHICLE_SEDAN_001, getSurfaceProperties } from '@carstasy/game-data';
 import {
@@ -73,6 +74,9 @@ describe('DRY_ASPHALT_ENVIRONMENT', () => {
       gripMultiplier: 1,
       slopeRatio: 0,
       lane: SINGLE_LANE_ENVIRONMENT,
+      // The reference day the vehicle data is quoted at, so the thermal model has an
+      // ambient to work against without every fixture having to supply one.
+      ambientTemperatureC: REFERENCE_AIR_TEMPERATURE_C,
     });
   });
 

@@ -915,7 +915,7 @@ export function hollywoodInteriors(): readonly InteriorDefinition[] {
       id: 'interior_hollywood_garage_001',
       areaId: 'hollywood',
       buildingId: 'building_hollywood_garage_001',
-      displayName: 'Meridian Garage',
+      displayName: 'Touya Garage',
       startM: 0,
       endM: 22,
       floorY: 0,

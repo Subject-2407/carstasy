@@ -28,9 +28,20 @@ export const FRONT_BRAKE_BIAS = 0.65;
  * `v * |v|` rather than `v * v` so the force reverses with the car instead of always
  * pushing one way — a detail that matters the moment reverse exists.
  */
-export function computeDragForceN(chassis: ChassisSpec, velocityMs: number): number {
+export function computeDragForceN(
+  chassis: ChassisSpec,
+  velocityMs: number,
+  /**
+   * Fraction of the drag that is actually acting, `0..1`.
+   *
+   * Below one when the vehicle is sheltering in another's wake (`slipstream.ts`). A
+   * scale on the existing force rather than a second force, because drafting does not
+   * push you — it removes some of what was pushing back.
+   */
+  scale = 1,
+): number {
   return normalizeZero(
-    -0.5 * AIR_DENSITY_KGM3 * chassis.dragAreaM2 * velocityMs * Math.abs(velocityMs),
+    -0.5 * AIR_DENSITY_KGM3 * chassis.dragAreaM2 * velocityMs * Math.abs(velocityMs) * scale,
   );
 }
 
@@ -109,15 +120,23 @@ export function computeBrakeTorques(
   handbrake: boolean,
   nonDrivenLoadN: number,
   peakFrictionCoefficient: number,
+  /**
+   * Fraction of the brakes' torque still available, `0..1` — what heat has left them.
+   *
+   * A multiplier here rather than a modified `ChassisSpec`, because building a fresh
+   * chassis object every tick to change one number would allocate once per vehicle per
+   * tick at 60 Hz for a value that is almost always exactly one.
+   */
+  fadeScale = 1,
 ): BrakeTorques {
   const pedal = brakePedal < 0 ? 0 : brakePedal > 1 ? 1 : brakePedal;
-  const totalTorqueNm = chassis.maxBrakeTorqueNm * pedal;
+  const totalTorqueNm = chassis.maxBrakeTorqueNm * pedal * fadeScale;
 
   const frontTorqueNm = totalTorqueNm * FRONT_BRAKE_BIAS;
   const rearTorqueNm = totalTorqueNm * (1 - FRONT_BRAKE_BIAS);
   // The handbrake acts on the rear wheels only, which is what makes it useful for
   // deliberately breaking traction rather than just stopping.
-  const handbrakeTorqueNm = handbrake ? chassis.handbrakeTorqueNm : 0;
+  const handbrakeTorqueNm = handbrake ? chassis.handbrakeTorqueNm * fadeScale : 0;
 
   if (driveType === DriveType.Awd) {
     return {

@@ -17,7 +17,9 @@
     "assets:forge": "turbo run forge --filter=@carstasy/asset-forge --filter=@carstasy/audio-forge",
     "assets:validate": "turbo run validate --filter=@carstasy/asset-validator",
     "assets:atlas": "turbo run atlas --filter=@carstasy/sprite-atlas-builder",
-    "regions:build": "turbo run build:regions --filter=@carstasy/region-builder"
+    "regions:build": "turbo run build:regions --filter=@carstasy/region-builder",
+    "vehicle:new": "pnpm --filter @carstasy/vehicle-forge exec tsx src/cli.ts",
+    "part:new": "pnpm --filter @carstasy/vehicle-forge exec tsx src/cli.ts part"
   },
   "devDependencies": {
     "turbo": "^2.3.3",

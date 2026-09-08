@@ -1,0 +1,384 @@
+/**
+ * The shape of a catalogue part.
+ *
+ * A part never contains logic and never contains a final statistic. It declares
+ * **what it changes about a vehicle**, and one resolver in `@carstasy/game-data`
+ * folds every fitted part into an effective `VehicleModel` that the physics package
+ * then runs unchanged. That separation is the whole design:
+ *
+ * - the catalogue is data, so a new part is a data edit;
+ * - the sim never learns what a turbo is, so `stepVehicle` stays a pure function of
+ *   one model;
+ * - and "what does this build actually do" has exactly one answer, computed in one
+ *   place, which is what §46's warning against "simply summing arbitrary part
+ *   bonuses" is asking for.
+ *
+ * ## How effects compose
+ *
+ * Three phases, in this fixed order, because they mean different things:
+ *
+ * 1. **Replace** — a part that *is* the component hands over the whole spec block.
+ *    An engine is not a scaled version of the engine it displaces; a gearbox is not
+ *    a scaled gearbox. At most one fitted part may replace any given block, and slots
+ *    are visited in `PART_SLOTS` order so the result never depends on map insertion
+ *    order.
+ * 2. **Scale** — bolt-ons multiply. Every fitted part's scales for one quantity are
+ *    multiplied together, which is commutative, so the fold is order-independent by
+ *    construction rather than by convention.
+ * 3. **Delta** — offsets are summed last, on top of the scaled value, for the
+ *    quantities where "plus 400 rpm" is the honest description and "times 1.06" is
+ *    not.
+ *
+ * Phases 2 and 3 are what let a clutch and a gearbox both act on `TransmissionSpec`
+ * without fighting: the gearbox replaces the block, the clutch scales two fields of
+ * whatever block ended up there.
+ *
+ * ## Mass is not an effect
+ *
+ * There is deliberately no mass entry in `PartEffects`. A part's `massKg` is its own
+ * absolute mass, and the resolver computes the car's mass as its kerb mass plus the
+ * difference between what is fitted and what the factory fitted. Every slot has a
+ * stock part, so that difference is always well defined — and it is impossible to
+ * double-count, which a "+12 kg" effect on a part that also replaces a 30 kg one is
+ * not. Stripping the interior is a lighter part in the `interior_gutting` slot, not
+ * a negative number.
+ */
+
+import type { LicenseId, PartId, VehicleModelId } from './ids.js';
+import type {
+  Aspiration,
+  DriveType,
+  FuelType,
+  PanelMaterial,
+  PartCategory,
+  PartLabel,
+  PartSlot,
+  PartTier,
+  TyreCompound,
+  VehicleAudioFamily,
+  VehicleSizeClass,
+} from './enums.js';
+import type {
+  DifferentialSpec,
+  EngineSpec,
+  InductionSpec,
+  NitrousSpec,
+  PowertrainSpec,
+  SetupRange,
+  TransmissionSpec,
+  TyreSpec,
+} from './vehicle.js';
+
+// ---------------------------------------------------------------------------
+// Effects
+// ---------------------------------------------------------------------------
+
+/**
+ * Whole spec blocks handed over by a part that *is* that component.
+ *
+ * Whole blocks rather than partials, on purpose. A 5.0 V8 shares nothing meaningful
+ * with the 2.5 four it replaced — not its curve, not its inertia, not its redline —
+ * and letting a part supply half a block invites a definition that is coherent only
+ * against the engine it happened to be authored against.
+ */
+export interface PartReplacements {
+  engine?: EngineSpec;
+  powertrain?: PowertrainSpec;
+  transmission?: TransmissionSpec;
+  tyres?: TyreSpec;
+  induction?: InductionSpec;
+  differential?: DifferentialSpec;
+  nitrous?: NitrousSpec;
+  /** A drivetrain conversion (§19) — a major change with strict compatibility. */
+  driveType?: DriveType;
+}
+
+/**
+ * Multiplicative effects. `1` is "leaves it alone", and omitting a field means `1`.
+ *
+ * Every entry names a physical quantity rather than a stat, because a stat is a
+ * consequence: nothing here says "acceleration", because acceleration is what falls
+ * out of torque, mass, gearing and grip once the resolver is done.
+ */
+export interface PartScales {
+  // Engine
+  /** Multiplies the whole torque curve. Intakes, exhausts, headers and tunes. */
+  engineTorque?: number;
+  /** Lighter internals rev faster and are easier to stall. */
+  engineInertia?: number;
+  engineBraking?: number;
+  /** Below `1` the throttle is sharper. */
+  throttleResponseTime?: number;
+
+  // Driveline
+  clutchTorqueCapacity?: number;
+  /** Below `1` the clutch grabs faster — quicker shifts, less forgiving launches. */
+  clutchEngagementTime?: number;
+  drivetrainEfficiency?: number;
+  drivelineInertia?: number;
+  /** Scales every forward ratio together. Below `1` is taller gearing. */
+  gearRatios?: number;
+  finalDrive?: number;
+
+  // Tyres, wheels and brakes
+  tyreGrip?: number;
+  tyrePeakSlip?: number;
+  tyreFalloffSharpness?: number;
+  rollingResistance?: number;
+  wheelInertia?: number;
+  brakeTorque?: number;
+  handbrakeTorque?: number;
+
+  // Body
+  dragArea?: number;
+  /** How well the vehicle survives impacts. Carbon is light and brittle. */
+  toughness?: number;
+
+  // Energy
+  energyCapacity?: number;
+  /** Scales both efficiency figures together. */
+  efficiency?: number;
+  idleDraw?: number;
+
+  // Heat
+  engineHeatCapacity?: number;
+  engineCooling?: number;
+  brakeHeatCapacity?: number;
+  brakeCooling?: number;
+  /** Raises both fade thresholds. Race pads take far more heat before letting go. */
+  brakeFadeThreshold?: number;
+  tyreHeatCapacity?: number;
+  tyreCooling?: number;
+  /** Widens the tyre's usable temperature window. */
+  tyreWindow?: number;
+
+  /**
+   * Widens or narrows the "Carstasy!" perfect-shift window.
+   *
+   * The one place a part is allowed to touch the signature mechanic, and it may only
+   * change how *forgiving* the window is — never how much it pays out. A part that
+   * increased the reward would be buying skill, which is the opposite of the point.
+   */
+  shiftWindow?: number;
+}
+
+/** Additive effects, applied last. Omitting a field means `0`. */
+export interface PartDeltas {
+  redlineRpm?: number;
+  maxRpm?: number;
+  idleRpm?: number;
+  /** Downforce coefficient. Wings, splitters and diffusers. */
+  downforceCoefficient?: number;
+  /** Frontal drag area, m². Almost everything that makes downforce also costs this. */
+  dragAreaM2?: number;
+  centreOfGravityHeightM?: number;
+  /** Shifts static weight toward the driven axle. `+0.02` is two percent forward. */
+  drivenAxleWeightFraction?: number;
+  /** Gauge boost, bar. A tune turning the wick up on an already-fitted turbo. */
+  boostBar?: number;
+  boostSpoolSeconds?: number;
+  /** Passenger seats gained or lost. Interior gutting takes the back seats out. */
+  passengerSeats?: number;
+}
+
+/**
+ * Setup ranges unlocked by hardware.
+ *
+ * Ride height is the clearest case: how low the car can go is a property of the
+ * suspension bolted to it, not a slider the player is free to drag. Declaring the
+ * range on the part is what keeps that rule in data instead of in a UI condition.
+ */
+export interface PartSetupLimits {
+  rideHeightM?: SetupRange;
+  tyrePressureBar?: SetupRange;
+  aeroBalance?: SetupRange;
+  finalDriveTrim?: SetupRange;
+}
+
+/** Everything one part does to a vehicle. Every phase is optional. */
+export interface PartEffects {
+  replace?: PartReplacements;
+  scale?: PartScales;
+  delta?: PartDeltas;
+  setupLimits?: PartSetupLimits;
+}
+
+// ---------------------------------------------------------------------------
+// Compatibility
+// ---------------------------------------------------------------------------
+
+/**
+ * What a part will and will not go on.
+ *
+ * Every field is a *restriction*, and omitting one means "no restriction on this
+ * axis". Stated that way round because the common case — a set of tyres, a paint —
+ * fits everything, and a scheme where the permissive case has to enumerate the world
+ * rots the moment a new vehicle is added.
+ *
+ * §48's fuel matrix falls entirely out of `fuelTypes`: an exhaust lists petrol and
+ * diesel, a motor controller lists electric, and the shop filter that never shows an
+ * EV an exhaust is one predicate rather than a table someone has to maintain.
+ */
+export interface PartCompatibility {
+  fuelTypes?: readonly FuelType[];
+  /** Restricts by canvas class, which is what makes a sedan part fit every sedan. */
+  sizeClasses?: readonly VehicleSizeClass[];
+  /** Last resort: a part authored for one specific car. */
+  modelIds?: readonly VehicleModelId[];
+  driveTypes?: readonly DriveType[];
+  /** An intercooler is meaningless without something forcing air through it. */
+  aspirations?: readonly Aspiration[];
+  /** Slots that must already hold a part of at least the given tier. */
+  requires?: readonly PartRequirement[];
+  /** Parts this one refuses to sit alongside, in any slot. */
+  conflictsWith?: readonly PartId[];
+  /** Gated behind a licence. */
+  requiresLicense?: LicenseId;
+}
+
+export interface PartRequirement {
+  slot: PartSlot;
+  minTier: PartTier;
+}
+
+/** Why a part cannot be fitted. Ordered so the UI can show the first blocker. */
+export const PartFitProblem = {
+  WrongSlotForVehicle: 'wrong_slot_for_vehicle',
+  IncompatibleFuelType: 'incompatible_fuel_type',
+  IncompatibleSizeClass: 'incompatible_size_class',
+  IncompatibleModel: 'incompatible_model',
+  IncompatibleDriveType: 'incompatible_drive_type',
+  IncompatibleAspiration: 'incompatible_aspiration',
+  MissingRequirement: 'missing_requirement',
+  Conflict: 'conflict',
+  MissingLicense: 'missing_license',
+} as const;
+export type PartFitProblem = (typeof PartFitProblem)[keyof typeof PartFitProblem];
+
+/** One reason a fit was refused, with enough detail to say so in words. */
+export interface PartFitIssue {
+  problem: PartFitProblem;
+  /** Human-readable explanation, already phrased for the player. */
+  message: string;
+  /** The slot or part the problem is about, when there is one. */
+  relatedSlot?: PartSlot;
+  relatedPartId?: PartId;
+}
+
+// ---------------------------------------------------------------------------
+// Presentation
+// ---------------------------------------------------------------------------
+
+/**
+ * How a part draws.
+ *
+ * There is no position here, and that is the payoff of the shared canvas contract
+ *: every part sprite is authored on the *vehicle's* canvas at the
+ * vehicle's origin, so composing it is adding an image at the same coordinates as
+ * the body. The anchor names the attachment point the artist aligned to — it is what
+ * the validator checks and what the prompt pack tells a generator, not a translate
+ * the renderer applies.
+ */
+export interface PartSpriteSpec {
+  /**
+   * Variant name, not a finished asset id.
+   *
+   * The id is composed with whichever vehicle the part is fitted to —
+   * `<model_id>_<slot>_<variant>` — because the same catalogue entry looks different
+   * on different cars. A ducktail spoiler is one part the player buys once and one
+   * shape on every car it fits, and baking a single asset id into the definition would
+   * have meant either one spoiler that only suits one car, or a separate catalogue
+   * entry per car for what is obviously the same thing.
+   *
+   * Draw order is deliberately **not** here. It is a property of the slot, and lives
+   * once in `PART_SLOT_INFO` — a part that could choose its own layer could put a
+   * bumper in front of a headlight.
+   */
+  variant: string;
+  /** Attachment point on `VehicleSpriteSpec.attachmentPoints` this aligns to. */
+  anchor: PartSlot;
+  /** Whether the vehicle's paint tint applies. Chrome, rubber and glass say no. */
+  tintable: boolean;
+  /**
+   * Drawn additively and exempt from the ambient darkening.
+   *
+   * A lamp multiplied by the night it is pushing back is dimmest at midnight, which
+   * is exactly backwards. Emissive layers must be declared, never inferred at tint
+   * time from a skip-list somebody has to remember to update.
+   */
+  emissive: boolean;
+  /**
+   * Whether this layer covers stock artwork baked into the body sprite.
+   *
+   * The stock body draws its own exhaust tip, mirror and lamps. An aftermarket part
+   * that does not fully cover what it replaces leaves the factory item poking out
+   * from behind it, so this is declared and checked rather than hoped for.
+   */
+  coversStock: boolean;
+}
+
+/**
+ * How a part sounds.
+ *
+ * A part never ships a finished vehicle sound. It names the layer family it speaks
+ * through and how it colours it, and the audio director mixes the families into one
+ * identity — which is what §42 means by "do not generate each sound independently".
+ */
+export interface PartAudioSpec {
+  family: VehicleAudioFamily;
+  /** Identity token folded into the vehicle's composed audio profile name. */
+  profile: string;
+  /** Linear gain on that family. `1` leaves it where the base vehicle had it. */
+  gain: number;
+  /** Playback-rate bias on that family. Above `1` is brighter and busier. */
+  pitchScale: number;
+  /**
+   * Low-pass corner for the family, Hz.
+   *
+   * The single most legible dial for exhaust character: a stock silencer is a low
+   * corner, a straight-through system is a high one, and the difference is audible
+   * without either of them being louder.
+   */
+  brightnessHz: number;
+}
+
+// ---------------------------------------------------------------------------
+// The part
+// ---------------------------------------------------------------------------
+
+/**
+ * One entry in the catalogue.
+ *
+ * `identity` is the fragment this part contributes to the vehicle's composed name
+ * (§5) — "Twin Turbo", "6-Speed Close-Ratio" — and is deliberately shorter than
+ * `displayName`, because the identity line has to stay readable when four parts
+ * contribute to it and the shop list does not.
+ */
+export interface PartDefinition {
+  id: PartId;
+  slot: PartSlot;
+  category: PartCategory;
+  tier: PartTier;
+  labels: readonly PartLabel[];
+  identity: string;
+  displayName: string;
+  description: string;
+  priceCredits: number;
+  /**
+   * Absolute mass of the component, kg.
+   *
+   * Absolute rather than a delta — see this module's header. It is also what the
+   * inventory weighs when the part is in the player's hands rather than on a car.
+   */
+  massKg: number;
+  effects: PartEffects;
+  compatibility: PartCompatibility;
+  sprite: PartSpriteSpec | null;
+  audio: PartAudioSpec | null;
+  /** Inventory/shop icon asset id. `null` only for parts with no item form. */
+  iconAssetId: string | null;
+  /** Set on `tyre` parts. What decides wet, dirt and drift behaviour (§15). */
+  tyreCompound?: TyreCompound;
+  /** Set on panel parts. Drives the mass-versus-toughness trade (§12.2). */
+  panelMaterial?: PanelMaterial;
+}

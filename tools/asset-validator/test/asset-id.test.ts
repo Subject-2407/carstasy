@@ -49,12 +49,12 @@ describe('deriveAssetIdentity', () => {
     // folder contributes nothing to the id or the owner — same treatment as a
     // structural folder like `sprites/` or `base/`.
     const identity = deriveAssetIdentity(
-      'vehicles/meridian/vehicle_sedan_001/sprites/base/body_right.png',
+      'vehicles/touya/vehicle_sedan_001/sprites/base/body_right.png',
     );
     expect(identity?.id).toBe('vehicle_sedan_001_body_right');
     expect(identity?.ownerId).toBe('vehicle_sedan_001');
 
-    expect(idOf('vehicles/meridian/vehicle_sedan_001/audio/engine/high_01.ogg')).toBe(
+    expect(idOf('vehicles/touya/vehicle_sedan_001/audio/engine/high_01.ogg')).toBe(
       'sfx_vehicle_sedan_001_engine_high_01',
     );
   });

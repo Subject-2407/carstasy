@@ -53,7 +53,20 @@ export class InputManager {
   private sequence = 0;
   private gamepadIndex: number | null;
 
+  /**
+   * Whether the driving controls are being ignored.
+   *
+   * Set while the player is typing into an overlay panel. This listener is on `window`,
+   * not on the canvas, so without it every keystroke in a search box would also reach
+   * the car — typing "turbo" would floor the throttle and select reverse.
+   *
+   * Only *typing* suspends. A panel merely being open leaves the controls live on
+   * purpose: reading telemetry while driving is the entire point of a telemetry panel.
+   */
+  private suspended = false;
+
   private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (this.suspended) return;
     // Repeat events fire while a key is held; latching them would produce a gear
     // change every few milliseconds.
     if (event.repeat) return;
@@ -280,6 +293,9 @@ export class InputManager {
       walk: quantizeSignedAxis(clampSigned(this.walkAxis)),
       walkDepth: quantizeSignedAxis(clampSigned(this.walkDepthAxis)),
       handbrake: this.isActionHeld(InputAction.Handbrake),
+      // Held, not edged: a nitrous valve is something you hold, and letting go part way
+      // through to save the rest of the bottle is exactly the decision it exists for.
+      nitrous: this.isActionHeld(InputAction.Nitrous),
       shiftUp: consumeEdges && this.wasPressed(InputAction.ShiftUp),
       shiftDown: consumeEdges && this.wasPressed(InputAction.ShiftDown),
       toggleReverse: consumeEdges && this.wasPressed(InputAction.ToggleReverse),
@@ -306,6 +322,19 @@ export class InputManager {
 
   get gamepadConnected(): boolean {
     return this.readGamepad() !== null;
+  }
+
+  /**
+   * Stop or resume reading the keyboard.
+   *
+   * Suspending also clears what is currently held, because the alternative is a
+   * throttle key that was down when a field took focus staying down until the player
+   * happens to press and release it again — the car driving itself while they type.
+   */
+  setSuspended(suspended: boolean): void {
+    if (this.suspended === suspended) return;
+    this.suspended = suspended;
+    if (suspended) this.reset();
   }
 
   /** Clear all held keys and pending edges, e.g. when a menu opens. */

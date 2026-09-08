@@ -9,13 +9,13 @@ import type {
   ClanId,
   CosmeticId,
   GarageId,
-  ItemId,
   LicenseId,
   PlayerId,
   RegionId,
   VehicleId,
 } from './ids.js';
 import type { Facing, PlayerState, SeatRole } from './enums.js';
+import type { InventoryEntry } from './inventory.js';
 
 /** Modular avatar composition. Slots reference cosmetic asset ids. */
 export interface AvatarAppearance {
@@ -45,11 +45,6 @@ export interface PlayerStatistics {
   topSpeedMs: number;
 }
 
-export interface InventoryEntry {
-  itemId: ItemId;
-  quantity: number;
-}
-
 /** A persisted player profile. */
 export interface Player {
   id: PlayerId;
@@ -61,6 +56,14 @@ export interface Player {
   reputation: number;
   licenses: readonly LicenseId[];
   inventory: readonly InventoryEntry[];
+  /**
+   * What the player can carry at once, kg (The vehicle design label **I**).
+   *
+   * A limit rather than an unbounded bag, because a gearbox and a bumper are heavy and
+   * a decision about what to carry back from a scrapyard is more interesting than no
+   * decision. On the player rather than on the inventory so progression can raise it.
+   */
+  carryCapacityKg: number;
   vehicleIds: readonly VehicleId[];
   garageIds: readonly GarageId[];
   cosmetics: readonly CosmeticId[];

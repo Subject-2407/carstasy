@@ -40,6 +40,16 @@ export interface EngineAudioSources {
 export class EngineAudio {
   private readonly layers = new Map<string, Phaser.Sound.BaseSound>();
   private started = false;
+  /**
+   * How loud this engine is allowed to be, `0..1`.
+   *
+   * Settable rather than the fixed constant it was, because the family mix is now a
+   * property of what is *fitted* — an aggressive exhaust makes the whole car louder —
+   * and of whether the player is in this car or hearing it go past. Defaults to the
+   * original constant, so an `EngineAudio` nobody sets a level on behaves exactly as it
+   * always did.
+   */
+  private mixLevel = ENGINE_MIX_LEVEL;
   /** Advances only while the limiter is active, so the wobble is deterministic-ish. */
   private limiterPhase = 0;
 
@@ -104,7 +114,7 @@ export class EngineAudio {
     for (const [name, sound] of this.layers) {
       const gain =
         name === gains.lower ? gains.lowerGain : name === gains.upper ? gains.upperGain : 0;
-      this.setVolume(sound, gain * load * ENGINE_MIX_LEVEL);
+      this.setVolume(sound, gain * load * this.mixLevel);
       this.setRate(sound, rate);
     }
   }
@@ -121,6 +131,11 @@ export class EngineAudio {
     // Clamped: an extreme rate on a short loop is a chirp, and a non-finite one throws.
     const safe = Number.isFinite(rate) ? Math.min(2, Math.max(0.5, rate)) : 1;
     if (typeof adjustable.rate === 'number') adjustable.rate = safe;
+  }
+
+  /** Set by the vehicle audio director from the resolved `engine` family gain. */
+  setLevel(level: number): void {
+    this.mixLevel = level < 0 ? 0 : level > 1 ? 1 : level;
   }
 
   destroy(): void {

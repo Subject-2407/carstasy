@@ -79,6 +79,14 @@ export interface InputFrame {
   walkDepth: number;
 
   handbrake: boolean;
+  /**
+   * Asking for nitrous.
+   *
+   * Held rather than edged: it is a valve, not a switch, and letting go part way
+   * through a shot to save the rest of the bottle is exactly the decision the system
+   * is there to create.
+   */
+  nitrous: boolean;
   shiftUp: boolean;
   shiftDown: boolean;
   toggleReverse: boolean;
@@ -121,6 +129,7 @@ export const NEUTRAL_INPUT_FRAME: Readonly<InputFrame> = Object.freeze({
   walk: 0,
   walkDepth: 0,
   handbrake: false,
+  nitrous: false,
   shiftUp: false,
   shiftDown: false,
   toggleReverse: false,
@@ -137,6 +146,7 @@ export const InputAction = {
   SteerLeft: 'steer_left',
   SteerRight: 'steer_right',
   Handbrake: 'handbrake',
+  Nitrous: 'nitrous',
   ShiftUp: 'shift_up',
   ShiftDown: 'shift_down',
   ToggleReverse: 'toggle_reverse',

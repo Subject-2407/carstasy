@@ -19,6 +19,7 @@
  */
 
 import { splitBuildingAssetId } from '@carstasy/game-data';
+import { PART_SLOTS } from '@carstasy/shared-types';
 import type { BakedArea, BakedRegion, InteriorDefinition } from '@carstasy/region-schema';
 
 /** Where the asset tree is served from. Vite serves the repository's `assets/` at root. */
@@ -65,17 +66,25 @@ export function spritePathFor(assetId: string, vehicleBrandId?: string): string 
     const owner = `vehicle_${rest.slice(0, 2).join('_')}`;
     const leaf = rest.slice(2).join('_');
     /*
-     * Which sprite folder a part lives in, from the part's own name. The forge groups a
-     * vehicle's sprites by what they are — `base`, `wheels`, `lights` — and the id keeps
-     * that grouping rather than restating it, so `vehicle_sedan_001_wheel_03` resolves
-     * without a lookup table to maintain alongside the forge.
+     * Two shapes, and which one it is comes from the *slot vocabulary* rather than from
+     * a guess about where the underscores fall. `front_bumper` and `side_skirt` are one
+     * token each in `PartSlot` and two in the id, so a "first segment is the group"
+     * split would have produced `components/front/bumper_aggressive.png` — the exact
+     * multi-word failure that has already bitten this file once, on building styles.
+     *
+     * Matching the longest declared slot prefix is what makes it safe: the vocabulary is
+     * the same one the catalogue, the artwork and the validator use, so the three cannot
+     * disagree about where a bumper lives.
      */
-    const folder = leaf.startsWith('wheel_')
-      ? 'wheels'
-      : leaf.startsWith('lights')
-        ? 'lights'
-        : 'base';
-    return `${ASSET_BASE}/${root}/${vehicleBrandId}/${owner}/sprites/${folder}/${leaf}.png`;
+    const slot = PART_SLOTS.find(
+      (candidate) => leaf === candidate || leaf.startsWith(`${candidate}_`),
+    );
+    if (slot !== undefined) {
+      const variant = leaf.slice(slot.length + 1);
+      const file = variant === '' ? slot : variant;
+      return `${ASSET_BASE}/${root}/${vehicleBrandId}/${owner}/sprites/components/${slot}/${file}.png`;
+    }
+    return `${ASSET_BASE}/${root}/${vehicleBrandId}/${owner}/sprites/base/${leaf}.png`;
   }
 
   if (token === 'avatar') {

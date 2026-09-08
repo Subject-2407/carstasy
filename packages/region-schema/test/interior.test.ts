@@ -19,7 +19,7 @@ function garage(overrides: Partial<InteriorDefinition> = {}): InteriorDefinition
     id: 'interior_testville_garage',
     areaId: 'testville_main',
     buildingId: 'building_garage',
-    displayName: 'Meridian Garage',
+    displayName: 'Touya Garage',
     startM: 0,
     endM: 20,
     floorY: 0,

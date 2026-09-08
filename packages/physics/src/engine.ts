@@ -55,6 +55,29 @@ export interface EngineTorqueInput {
   engineRunning: boolean;
   /** Whether the limiter was already cutting fuel last tick, for hysteresis. */
   revLimiterLatched: boolean;
+  /**
+   * Multiplier on combustion torque, from everything outside the curve itself.
+   *
+   * Boost, heat derate, thin air on a hot day, a nearly-empty tank. All of them are the
+   * same kind of statement — "this engine cannot make all of what it could today" — so
+   * they arrive as one number rather than as four separate branches in here. The curve
+   * remains the only source of engine *character* (see this module's header); this only
+   * says how much of that character is available.
+   *
+   * Defaults to `1`, so every existing caller and fixture is unaffected.
+   */
+  torqueScale?: number;
+  /**
+   * Torque added on top, N*m. Nitrous, and nothing else so far.
+   *
+   * Added rather than multiplied because a shot of nitrous is a fixed quantity of
+   * oxidiser and does not care how hard the engine was already working — which is also
+   * why it is worth proportionally far more to a slow car than to a fast one.
+   *
+   * Cut by the rev limiter along with everything else: no amount of chemistry gets past
+   * a fuel cut.
+   */
+  addedTorqueNm?: number;
 }
 
 export interface EngineTorqueTerms {
@@ -104,7 +127,11 @@ export function computeEngineTorque(
     ? rpm > engine.redlineRpm - REV_LIMITER_RELEASE_BAND_RPM
     : rpm >= engine.redlineRpm;
 
-  const driveTorqueNm = revLimiterLatched ? 0 : wideOpenTorqueNm * throttle;
+  const torqueScale = input.torqueScale ?? 1;
+  const addedTorqueNm = input.addedTorqueNm ?? 0;
+  const driveTorqueNm = revLimiterLatched
+    ? 0
+    : wideOpenTorqueNm * throttle * torqueScale + addedTorqueNm;
 
   const engineBrakingNm = normalizeZero(
     -engine.engineBrakingNmPer1000Rpm * (rpm / 1000) * (1 - throttle),

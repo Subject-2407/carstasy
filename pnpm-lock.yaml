@@ -164,6 +164,21 @@ importers:
         specifier: workspace:*
         version: link:../../packages/utilities
 
+  tools/vehicle-forge:
+    dependencies:
+      '@carstasy/asset-forge':
+        specifier: workspace:*
+        version: link:../asset-forge
+      '@carstasy/audio-forge':
+        specifier: workspace:*
+        version: link:../audio-forge
+      '@carstasy/game-data':
+        specifier: workspace:*
+        version: link:../../packages/game-data
+      '@carstasy/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
+
   tools/version-info: {}
 
 packages:

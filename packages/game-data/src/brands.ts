@@ -14,11 +14,11 @@ import type { BrandId, VehicleBrand } from '@carstasy/shared-types';
 
 export const VEHICLE_BRANDS: readonly VehicleBrand[] = Object.freeze([
   {
-    id: 'meridian',
-    displayName: 'Meridian',
-    countryOfOrigin: 'United States',
+    id: 'touya',
+    displayName: 'Touya',
+    countryOfOrigin: 'Japan',
     tier: 'mainstream',
-    tagline: 'Wherever the road goes.',
+    tagline: 'Every road, considered.',
     focusCategories: ['sedan', 'suv', 'hatchback'],
   },
   {
@@ -35,7 +35,7 @@ export const VEHICLE_BRANDS: readonly VehicleBrand[] = Object.freeze([
     countryOfOrigin: 'Japan',
     tier: 'mainstream',
     tagline: 'Precision, obsessively.',
-    focusCategories: ['hatchback', 'coupe'],
+    focusCategories: ['hatchback', 'coupe', 'sport'],
   },
   {
     id: 'wolfsberg',

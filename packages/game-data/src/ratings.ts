@@ -12,6 +12,8 @@
 
 import type {
   ChassisSpec,
+  DifferentialSpec,
+  DriveType,
   EngineSpec,
   TransmissionSpec,
   TyreSpec,
@@ -26,6 +28,25 @@ export interface RatingInputs {
   engine: EngineSpec;
   transmission: TransmissionSpec;
   tyres: TyreSpec;
+  /**
+   * Which axle is driven.
+   *
+   * Declared rather than inferred. This used to be guessed from
+   * `drivenAxleWeightFraction < 0.5`, which is right for a transverse front-drive
+   * saloon and wrong for everything else: a rear-drive car with 55% of its weight over
+   * the back axle got the load-transfer sign backwards, and every all-wheel-drive car
+   * was simply misread. The value was always on the model — the rating was just never
+   * handed it, and a drivetrain conversion would have made that visible immediately.
+   */
+  driveType: DriveType;
+  /**
+   * What the differential lets the driven axle actually use.
+   *
+   * A launch figure that ignored it would claim an open-diff car and a plate-LSD car
+   * accelerate identically, which is the most obvious thing a driver feels after
+   * fitting one.
+   */
+  differential: DifferentialSpec;
 }
 
 const torqueAt = (engine: EngineSpec, rpm: number): number =>
@@ -68,10 +89,14 @@ export function computeTopSpeedMs(inputs: RatingInputs): {
   // resistance. Swept rather than solved: the torque curve is piecewise linear, so
   // there is no closed form, and a sweep is exact enough for a 0-100 rating.
   let dragLimitedMs = 0;
+  let sweptToRedline = false;
   for (let speed = 1; speed <= 140; speed += 0.25) {
     const wheelRpm = radPerSecondToRpm(speed / tyres.radiusM);
     const engineRpm = wheelRpm * topRatio;
-    if (engineRpm > engine.redlineRpm) break;
+    if (engineRpm > engine.redlineRpm) {
+      sweptToRedline = true;
+      break;
+    }
 
     const wheelPower =
       ((torqueAt(engine, engineRpm) * engineRpm * Math.PI) / 30) * transmission.drivetrainEfficiency;
@@ -83,9 +108,17 @@ export function computeTopSpeedMs(inputs: RatingInputs): {
     else break;
   }
 
-  return dragLimitedMs > 0 && dragLimitedMs < gearLimitedMs
-    ? { topSpeedMs: dragLimitedMs, limitedBy: 'drag' }
-    : { topSpeedMs: gearLimitedMs, limitedBy: 'gearing' };
+  /*
+   * The sweep stops either because power ran out or because the revs did, and only the
+   * first of those is a drag limit. Without `sweptToRedline` a gear-limited car
+   * reported "drag": the sweep halts one 0.25 m/s step short of the gearing limit, and
+   * a value that close but lower still compares as smaller. The speed was near enough
+   * right; the label was wrong — and the label is exactly what a player reads when
+   * deciding whether taller gearing would buy them anything.
+   */
+  return sweptToRedline || dragLimitedMs <= 0 || dragLimitedMs >= gearLimitedMs
+    ? { topSpeedMs: gearLimitedMs, limitedBy: 'gearing' }
+    : { topSpeedMs: dragLimitedMs, limitedBy: 'drag' };
 }
 
 /**
@@ -99,7 +132,7 @@ export function computeLaunchAccelerationMs2(inputs: RatingInputs): {
   accelerationMs2: number;
   limitedBy: 'engine' | 'traction';
 } {
-  const { chassis, engine, transmission, tyres } = inputs;
+  const { chassis, engine, transmission, tyres, driveType, differential } = inputs;
   const firstRatio = (transmission.forwardRatios[0] as number) * transmission.finalDriveRatio;
 
   // Engine limit at the torque peak, which is what a launch settles onto.
@@ -113,17 +146,25 @@ export function computeLaunchAccelerationMs2(inputs: RatingInputs): {
   // Traction limit with load transfer, solved for the acceleration that is
   // consistent with the load it itself produces.
   const weightN = chassis.massKg * GRAVITY_MS2;
-  const staticLoadN = weightN * chassis.drivenAxleWeightFraction;
+  /*
+   * All-wheel drive has the whole car's weight under it and no transfer to lose, which
+   * is the entire reason it launches the way it does.
+   */
+  const isAllWheelDrive = driveType === 'awd';
+  const staticLoadN = isAllWheelDrive ? weightN : weightN * chassis.drivenAxleWeightFraction;
   const transferPerMs2 = (chassis.massKg * chassis.centreOfGravityHeightM) / chassis.wheelbaseM;
   // Front-driven axles *lose* load under acceleration; rear-driven axles gain it.
-  const isRearDriven = chassis.drivenAxleWeightFraction < 0.5;
-  const signedTransfer = isRearDriven ? transferPerMs2 : -transferPerMs2;
+  const signedTransfer = isAllWheelDrive
+    ? 0
+    : driveType === 'rwd'
+      ? transferPerMs2
+      : -transferPerMs2;
 
-  const denominator = chassis.massKg - tyres.peakFrictionCoefficient * signedTransfer;
+  // An open differential cannot use everything under the axle (§33).
+  const usableGrip = tyres.peakFrictionCoefficient * differential.tractionFraction;
+  const denominator = chassis.massKg - usableGrip * signedTransfer;
   const tractionLimited =
-    denominator <= 0
-      ? engineLimited
-      : (tyres.peakFrictionCoefficient * staticLoadN) / denominator;
+    denominator <= 0 ? engineLimited : (usableGrip * staticLoadN) / denominator;
 
   return tractionLimited < engineLimited
     ? { accelerationMs2: tractionLimited, limitedBy: 'traction' }

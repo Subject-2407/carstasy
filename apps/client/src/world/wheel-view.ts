@@ -46,9 +46,17 @@ export class WheelView {
     scene: Phaser.Scene,
     container: Phaser.GameObjects.Container,
     private readonly model: VehicleModel,
+    /**
+     * Which rim is fitted. `null` means the factory one.
+     *
+     * Held rather than re-derived per frame: `render` runs sixty times a second and
+     * rebuilding the key list from a part lookup each time would be work for an answer
+     * that only changes when somebody visits a garage.
+     */
+    private readonly variant: string | null = null,
   ) {
     const { sprite } = model;
-    const keys = wheelTextureKeys(model);
+    const keys = this.keys();
     const first = keys[0] as string;
 
     const make = (): Phaser.GameObjects.Image =>
@@ -78,7 +86,7 @@ export class WheelView {
     // Mirrored with the body, so the rear wheel stays at the rear either way round.
     const rearX = x + (flipped ? -this.rearOffsetPx : this.rearOffsetPx);
 
-    const keys = wheelTextureKeys(this.model);
+    const keys = this.keys();
     const frontKey = keys[wheelFrameFor(this.angles.frontTurns)] as string;
     const rearKey = keys[wheelFrameFor(this.angles.rearTurns)] as string;
 
@@ -92,6 +100,12 @@ export class WheelView {
       .setFlipX(flipped)
       .setPosition(Math.round(rearX), Math.round(y))
       .setDepth(depth);
+  }
+
+  private keys(): string[] {
+    return this.variant === null
+      ? wheelTextureKeys(this.model)
+      : wheelTextureKeys(this.model, this.variant);
   }
 
   /** Whether either axle is marking the road, for the skid VFX and tyre audio. */

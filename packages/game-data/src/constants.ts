@@ -301,6 +301,93 @@ export const CAMERA_LOOKAHEAD_SMOOTHING = 2.5;
 export const CAMERA_FOLLOW_SMOOTHING = 8;
 
 // ---------------------------------------------------------------------------
+// Energy, heat and air
+// ---------------------------------------------------------------------------
+
+/**
+ * Fraction of an engine's waste heat that goes into the coolant.
+ *
+ * The rest leaves down the exhaust pipe, where the cooling system never sees it. This
+ * is the number that decides whether a build cooks: a 400 kW engine at 34% efficiency
+ * is throwing away 780 kW, and the difference between the radiator having to deal with
+ * a third of that or all of it is the difference between a hard lap and a hard hour.
+ *
+ * A single constant rather than a per-vehicle field because it barely varies between
+ * engines, and a value every car would set identically is a canonical constant, not
+ * data.
+ */
+export const ENGINE_COOLANT_WASTE_FRACTION = 0.45;
+
+/**
+ * How wide the thermostat's opening ramp is, kelvin.
+ *
+ * A cold engine has to warm up, which means it must reject almost nothing until it is
+ * near operating temperature. Without a thermostat the whole cooling system runs
+ * flat out from the first tick and the engine sits a few degrees above ambient
+ * forever — which would make warm-up invisible and heat soak impossible.
+ *
+ * Ramped rather than switched, because a hard threshold at 60 Hz chatters the cooling
+ * on and off across a tick boundary and shows up as a temperature that buzzes.
+ */
+export const THERMOSTAT_OPEN_BAND_C = 12;
+
+/**
+ * The least grip a tyre keeps when it is far outside its temperature window.
+ *
+ * A floor rather than a slope to zero, because a slick on a cold morning should be
+ * genuinely alarming and not literally undriveable — the player has to be able to get
+ * far enough to put heat in them, or the tyre is not a choice, it is a trap.
+ */
+export const TYRE_MIN_GRIP_FRACTION = 0.55;
+
+/**
+ * The air temperature every aerodynamic and combustion figure is quoted at, °C.
+ *
+ * Drag areas, torque curves and cooling rates in vehicle data are all measured here,
+ * so ambient temperature acts as a *ratio* against it rather than as an absolute.
+ */
+export const REFERENCE_AIR_TEMPERATURE_C = 20;
+
+/** Celsius offset of absolute zero. Air density is a ratio of absolute temperatures. */
+export const ABSOLUTE_ZERO_C = -273.15;
+
+/**
+ * The most drag a vehicle can shed by sitting directly in another's wake (§38).
+ *
+ * Real slipstreaming is worth rather more than this at racing speeds, but a large
+ * number turns every race into a rubber band: the car behind always closes, and
+ * position stops being earned. Kept subtle enough to reward a driver who holds a line
+ * and small enough that it never overtakes for them.
+ */
+export const SLIPSTREAM_MAX_DRAG_REDUCTION = 0.4;
+
+/**
+ * How far back a wake reaches, in leading-vehicle body lengths.
+ *
+ * Expressed in body lengths rather than metres because a truck leaves a far bigger
+ * hole in the air than a hatchback, and a fixed distance would have made drafting
+ * behind an articulated lorry worth exactly as much as drafting behind a Kei car.
+ */
+export const SLIPSTREAM_RANGE_BODY_LENGTHS = 5;
+
+/**
+ * How close two vehicles must be across the road to count as in line, metres.
+ *
+ * A wake is a tube of still air behind a car, not a field. Two cars in adjacent lanes
+ * are side by side, and neither is in the other's.
+ */
+export const SLIPSTREAM_LATERAL_TOLERANCE_M = 1.1;
+
+/**
+ * Speed below which slipstream stops mattering, m/s.
+ *
+ * Drag scales with the square of speed, so at town pace there is almost nothing to
+ * save. The floor exists so that a queue of cars crawling in traffic does not quietly
+ * hand the back of it a physics advantage.
+ */
+export const SLIPSTREAM_MIN_SPEED_MS = 12;
+
+// ---------------------------------------------------------------------------
 // Vehicle sprite contract
 // ---------------------------------------------------------------------------
 

@@ -36,7 +36,18 @@ import {
   LANE_SPACING_M,
   NATIVE_WIDTH,
   VEHICLE_SEDAN_001,
+  COOLANT_BOTTLE_DROP_C,
+  PART_CATALOGUE,
+  REFERENCE_AIR_TEMPERATURE_C,
+  REFUEL_ITEM_ENERGY_MJ,
+  REPAIR_KIT_STRENGTH,
+  VEHICLE_MODELS,
   depthShadeFor,
+  getItem,
+  getPart,
+  getVehicleModel,
+  hasPart,
+  resolveVehicleBuild,
   quantiseRgb,
   sampleLighting,
   skyBlendStep,
@@ -48,6 +59,7 @@ import type { GenerationProfile, LightingProfile } from '@carstasy/game-data';
 import {
   DRY_ASPHALT_ENVIRONMENT,
   createAvatarSimState,
+  bestSlipstreamFraction,
   createVehicleSimState,
   disembarkPosition,
   isRiding,
@@ -133,7 +145,16 @@ import { signalViolations } from '../world/signal-watch.js';
 import type { SignalViolation } from '../world/signal-watch.js';
 import type { ChunkContent } from '../world/street-view.js';
 import { loadBakedArea, loadInterior, spritePathFor } from '../world/region-source.js';
-import { WheelView, wheelTextureKeys } from '../world/wheel-view.js';
+import { VehicleView, vehicleTextureKeys } from '../world/vehicle-view.js';
+import { wheelTextureKeys } from '../world/wheel-motion.js';
+import { WorldItemView, PICKUP_TEXTURE_KEYS } from '../world/world-item-view.js';
+import { OwnedVehicle } from '../game/owned-vehicle.js';
+import { PlayerInventory } from '../game/player-inventory.js';
+import { GameOverlay } from '../ui/dom/game-overlay.js';
+import { VehicleAudio } from '../audio/vehicle-audio.js';
+import engineManifest from '../../../../assets/vehicles/touya/vehicle_sedan_001/metadata/audio.json';
+import type { EngineAudioManifest } from '@carstasy/audio-forge';
+import type { ActiveVehicleView, OverlayContext, WorldSnapshot } from '../ui/dom/overlay-context.js';
 import {
   DEPTH_BIAS,
   GROUND_SCREEN_Y,
@@ -143,6 +164,16 @@ import {
   localPositionOnCamera,
 } from '../world/world-geometry.js';
 import type { CameraSnapshot, InterpolatablePose } from '../world/world-geometry.js';
+import { ITEM_PICKUP_RADIUS_M, VehicleMotionState } from '@carstasy/shared-types';
+import type {
+  ItemId,
+  PartId,
+  PartSlot,
+  TimeState,
+  VehicleModelId,
+  VehicleSetup,
+  WorldItem,
+} from '@carstasy/shared-types';
 
 export const WORLD_SCENE_KEY = 'world';
 
@@ -179,20 +210,95 @@ const PARKED_CAR_PAINTS = ['ui_accent_01', 'accent_blue_02'] as const;
  * surfaces still take a moment longer to stop, exactly as pressing it while driving
  * would.
  */
+/**
+ * The player's bag, and what is lying about in each area.
+ *
+ * Module-level rather than scene fields, because `WorldScene.create()` re-runs on every
+ * area crossing (`scene.restart`) and anything held on the scene is destroyed with it.
+ * A player whose inventory emptied itself at a boulevard junction would be a memorable
+ * bug for the wrong reasons.
+ *
+ * Keyed by area for the dropped items: a bumper left in Hollywood is still in Hollywood
+ * when you come back, and is not also in Venice.
+ */
+const PLAYER_INVENTORY = new PlayerInventory();
+const AREA_WORLD_ITEMS = new Map<string, WorldItem[]>();
+
+/** Monotonic, so two items dropped on the same tick get different ids. */
+let worldItemSequence = 0;
+
+/**
+ * Every texture any build of any vehicle could need.
+ *
+ * Walks the catalogue rather than a fitted configuration, because Phaser's loader does
+ * not run after `create()` and a part fitted from the inventory an hour later still has
+ * to have somewhere to get its picture from. Cheap: a part sprite is a mostly-transparent
+ * 128 x 64, and the whole set is about a hundred of them.
+ */
+function allVehicleTextureKeys(): readonly string[] {
+  const keys = new Set<string>();
+  for (const model of VEHICLE_MODELS) {
+    for (const key of vehicleTextureKeys(resolveVehicleBuild(model))) keys.add(key);
+    for (const part of PART_CATALOGUE) {
+      if (part.sprite === null) continue;
+      if (model.sprite.attachmentPoints[part.slot] === undefined) continue;
+      if (part.slot === 'wheel') {
+        for (const key of wheelTextureKeys(model, part.sprite.variant)) keys.add(key);
+        continue;
+      }
+      keys.add(`${model.id}_${part.slot}_${part.sprite.variant}`);
+    }
+  }
+  return [...keys];
+}
+
+/**
+ * Air temperature by hour of the region's day, °C.
+ *
+ * A stand-in for the live weather that arrives at P4-T2, and deliberately shaped like
+ * one: a table keyed by the region's own time state, read through the same clock
+ * everything else in the world reads, so replacing it with a real `WeatherState` is a
+ * change of *source* rather than of every call site.
+ *
+ * The spread matters more than the absolute values. Fourteen degrees between a cold
+ * dawn and a hot afternoon is worth about five percent of a naturally aspirated
+ * engine's torque through air density, and it changes how long tyres take to reach
+ * their window — enough that a player notices the car feels different in the morning
+ * without ever being told why.
+ */
+const AMBIENT_TEMPERATURE_C: Readonly<Record<TimeState, number>> = Object.freeze({
+  dawn: 14,
+  morning: 19,
+  noon: 26,
+  afternoon: 28,
+  sunset: 24,
+  evening: 20,
+  night: 17,
+  midnight: 15,
+});
+
 const PARKED_INPUT_FRAME: Readonly<InputFrame> = Object.freeze({
   ...NEUTRAL_INPUT_FRAME,
   handbrake: true,
 });
 
-/** A parked or driven car: its simulation state and everything drawing it needs. */
+/**
+ * A parked or driven car.
+ *
+ * Three things and no more: what the car *is* (`OwnedVehicle` — its parts, its damage,
+ * its fuel and its live simulation state), where it was last tick so the renderer has
+ * something to interpolate from, and the display objects drawing it. The model, the
+ * resolved build and the derated simulation model all live inside `owned` and are kept
+ * in step there, because three of them are derived from the first and a stale one is a
+ * car that drives like the parts it used to have.
+ */
 interface VehicleInstance {
-  /** Distinct per instance, even though every car here shares one model. */
+  /** Distinct per instance. Parking-spot ids for the area's cars, minted for spawns. */
   id: VehicleId;
-  state: VehicleSimState;
+  owned: OwnedVehicle;
   /** Pose as of the tick before this one, for render-time interpolation. */
   previousPose: InterpolatablePose;
-  car: Phaser.GameObjects.Image;
-  wheels: WheelView;
+  view: VehicleView;
 }
 
 /**
@@ -204,8 +310,14 @@ export interface AreaArrival {
   positionM: number;
   lateralM: number;
   facing: Facing;
-  /** Present when the player crossed while driving — the car comes with them. */
-  vehicle?: { id: VehicleId; state: VehicleSimState };
+  /**
+   * Present when the player crossed while driving — the car comes with them.
+   *
+   * The whole `OwnedVehicle`, not just its physics state. A crossing that carried only
+   * the state would arrive with the parts, the damage and the fuel level reset to
+   * factory, which is a fairly dramatic thing for a boulevard to do to a car.
+   */
+  vehicle?: { id: VehicleId; owned: OwnedVehicle };
 }
 
 export interface WorldSceneData {
@@ -370,6 +482,33 @@ export class WorldScene extends Phaser.Scene {
   private indoorAvatar!: AvatarView;
   private interiorView!: InteriorView;
   private prompt!: InteractionPrompt;
+  /**
+   * The ambient multiply the street is currently painted with.
+   *
+   * A field rather than a local, because `applyTimeState` only runs when the hour has
+   * moved far enough to be worth a repaint, while cars are drawn every frame and spawned
+   * at any moment — one created between two of those walks still has to be able to ask
+   * what colour the world is right now.
+   */
+  private ambientVehicleTint = 0xffffff;
+  /** Parts and items lying in this area. Drawn by `worldItems`, owned by the module map. */
+  private items: WorldItem[] = [];
+  private worldItems!: WorldItemView;
+  /** The HTML panels. `null` until `create()` has run. */
+  private overlay: GameOverlay | null = null;
+  /** Spawned cars need ids that cannot collide with a parking spot's or the carried one's. */
+  private spawnSequence = 0;
+  /**
+   * The engine note of whichever car the player is in.
+   *
+   * One director rather than one per vehicle. Every parked car in the area is simulated,
+   * but only the one being driven is worth a set of Web Audio nodes — the design specification is explicit
+   * that sources are pooled rather than instantiated freely, and eight idling saloons
+   * would be eight silent loops each holding five of them.
+   */
+  private vehicleAudio: VehicleAudio | null = null;
+  /** Which car the director is currently voicing, so it is rebuilt only on a change. */
+  private voicedVehicleId: string | null = null;
 
   private readonly camera = new FollowCamera();
   private interiors!: InteriorLoader;
@@ -439,9 +578,25 @@ export class WorldScene extends Phaser.Scene {
      */
     for (const assetId of this.baked.manifest.assetIds) queue(assetId);
 
-    queue(`${VEHICLE_SEDAN_001.id}_body_right`, VEHICLE_SEDAN_001.manufacturer);
-    for (const key of wheelTextureKeys(VEHICLE_SEDAN_001)) {
-      queue(key, VEHICLE_SEDAN_001.manufacturer);
+    /*
+     * Every texture any build of any vehicle could need, not just the stock one.
+     *
+     * Phaser's loader does not run after `create()`, so a part fitted at runtime whose
+     * sprite was never queued is a silent missing texture. Resolving each model against
+     * the whole catalogue here is the only place that can be answered — and it is cheap,
+     * because a part sprite is a mostly-transparent 128 x 64 and there are about a
+     * hundred of them.
+     */
+    for (const key of allVehicleTextureKeys()) queue(key, VEHICLE_SEDAN_001.manufacturer);
+    for (const key of PICKUP_TEXTURE_KEYS) queue(key);
+
+    /*
+     * The engine loops. Queued here for the same reason every texture is: Phaser's loader
+     * does not run after `create()`, and a car the player gets into two minutes from now
+     * still has to have something to make a noise with.
+     */
+    for (const layer of VehicleAudio.preloadKeys(engineManifest as EngineAudioManifest)) {
+      this.load.audio(layer.key, layer.url);
     }
   }
 
@@ -649,8 +804,15 @@ export class WorldScene extends Phaser.Scene {
 
     this.prompt = new InteractionPrompt(this);
 
+    this.worldItems = new WorldItemView(this, gameplay.container);
+    this.items = AREA_WORLD_ITEMS.get(this.definition.area.id) ?? [];
+    AREA_WORLD_ITEMS.set(this.definition.area.id, this.items);
+
     this.buildVehicles(gameplay.container);
     this.spawnPlayer();
+    this.overlay = new GameOverlay(this.overlayContext(), (suspended) =>
+      this.controls.setSuspended(suspended),
+    );
 
     this.camera.snapTo(this.cameraTarget());
     this.detachTimeKeys = this.attachTimeKeys();
@@ -673,10 +835,237 @@ export class WorldScene extends Phaser.Scene {
       this.interiorView.destroy();
       this.prompt.destroy();
       this.parallax.destroy();
+      this.worldItems.destroy();
+      this.vehicleAudio?.destroy();
+      this.vehicleAudio = null;
+      this.voicedVehicleId = null;
+      this.overlay?.destroy();
+      this.overlay = null;
     });
 
     this.scene.launch('debug-overlay');
     this.exposeDevProbe();
+  }
+
+  /**
+   * What the HTML panels are allowed to see and do.
+   *
+   * Built once and handed to the overlay, which passes it to three panels that between
+   * them never hold a reference to this scene. Every verb reports what happened rather
+   * than assuming it worked, which is the shape a server-authoritative session needs
+   * anyway — today the client is standing in for that authority, and the call
+   * sites will not change when it stops.
+   */
+  private overlayContext(): OverlayContext {
+    const active = (): VehicleInstance | null => this.describedVehicle();
+
+    return {
+      inventory: PLAYER_INVENTORY,
+
+      activeVehicle: (): ActiveVehicleView | null => {
+        const instance = active();
+        if (instance === null) return null;
+        const { owned } = instance;
+        return {
+          id: instance.id,
+          build: owned.build,
+          state: owned.state,
+          telemetry: this.vehicleTelemetry,
+          fitted: owned.vehicle.fitted,
+          setup: owned.vehicle.setup,
+          setupLimits: owned.build.setupLimits,
+          paint: owned.paint,
+          damage: {
+            cosmetic: owned.vehicle.damage.cosmetic,
+            engine: owned.vehicle.damage.engine,
+            transmission: owned.vehicle.damage.transmission,
+            brakes: owned.vehicle.damage.brakes,
+            suspension: owned.vehicle.damage.suspension,
+            tyres: owned.vehicle.damage.tyres,
+          },
+          mileageM: owned.vehicle.mileageM,
+          driving: this.avatar.vehicleId === instance.id && isRiding(this.avatar.state),
+        };
+      },
+
+      world: (): WorldSnapshot => {
+        const now = Date.now();
+        return {
+          areaId: this.definition.area.id,
+          areaName: this.definition.area.displayName,
+          regionId: this.regionId,
+          timeState: this.timeOfDay.resolve(now),
+          localTimeLabel: this.timeOfDay.label(now),
+          ambientTemperatureC: this.ambientTemperatureC(),
+          surface: this.describedVehicle()?.owned.state.surface ?? 'asphalt',
+          gripMultiplier: this.describedVehicle()?.owned.state.gripCoefficient ?? 1,
+          tick: this.clock.tick,
+          fps: this.game.loop.actualFps,
+          vehicleCount: this.vehicles.length,
+          worldItemCount: this.items.length,
+        };
+      },
+
+      spawnVehicle: (modelId: VehicleModelId): string => this.spawnVehicle(modelId),
+      spawnPart: (partId: PartId): void => this.dropWorldItem(partId, 1),
+      spawnItem: (itemId: ItemId): void => this.dropWorldItem(itemId, 1),
+
+      fitPart: (partId: PartId) => {
+        const instance = active();
+        if (instance === null || !hasPart(partId)) {
+          return { ok: false, reasons: ['No car in range.'] };
+        }
+        if (PLAYER_INVENTORY.count(partId) === 0) {
+          return { ok: false, reasons: ['You are not carrying one.'] };
+        }
+        const result = instance.owned.fit(getPart(partId));
+        if (!result.ok) return { ok: false, reasons: result.issues.map((issue) => issue.message) };
+
+        PLAYER_INVENTORY.remove(partId, 1);
+        /*
+         * Whatever came off goes straight back into the bag. A part with nowhere to go
+         * must not simply vanish, and if the bag will not take it the difference is put
+         * on the ground rather than destroyed.
+         */
+        if (result.removed !== null) {
+          const taken = PLAYER_INVENTORY.add(result.removed, 1);
+          if (taken.added === 0) this.dropWorldItem(result.removed, 1);
+        }
+        instance.view.rebuild(instance.owned.build);
+        this.overlay?.vehicleChanged();
+        return { ok: true, reasons: [] };
+      },
+
+      unfitPart: (slot: PartSlot): PartId | null => {
+        const instance = active();
+        if (instance === null) return null;
+        const removed = instance.owned.unfit(slot);
+        if (removed === null) return null;
+        const taken = PLAYER_INVENTORY.add(removed, 1);
+        if (taken.added === 0) this.dropWorldItem(removed, 1);
+        instance.view.rebuild(instance.owned.build);
+        this.overlay?.vehicleChanged();
+        return removed;
+      },
+
+      useItem: (itemId: ItemId): string | null => this.useItem(itemId),
+      dropItem: (itemId: ItemId, quantity = 1): void => {
+        const removed = PLAYER_INVENTORY.remove(itemId, quantity);
+        if (removed > 0) this.dropWorldItem(itemId, removed);
+      },
+
+      tune: (setup: Partial<VehicleSetup>): void => {
+        const instance = active();
+        if (instance === null) return;
+        instance.owned.tune(setup);
+        instance.view.rebuild(instance.owned.build);
+        this.overlay?.vehicleChanged();
+      },
+
+      setPaint: (paletteId: string): void => {
+        const instance = active();
+        if (instance === null) return;
+        instance.owned.setPaint(paletteId);
+        instance.view.setPaint(paletteId);
+      },
+
+      toast: (message: string): void => this.overlay?.say(message),
+    };
+  }
+
+  /**
+   * Put a car on the road next to the player.
+   *
+   * Ids are minted from a sequence rather than from a spawn point, because a spawned
+   * car has no parking spot and colliding with one — or with the reserved carried-car id
+   * — is the documented "teleported into another car" bug waiting to happen again.
+   */
+  private spawnVehicle(modelId: VehicleModelId): string {
+    const gameplay = this.parallax.view('gameplay');
+    if (gameplay === null) throw new Error('region declares no gameplay layer');
+    const container = gameplay.container;
+    const model = getVehicleModel(modelId);
+    const id = `spawn_${this.spawnSequence++}`;
+    const paint = PARKED_CAR_PAINTS[this.vehicles.length % PARKED_CAR_PAINTS.length] as string;
+
+    const owned = new OwnedVehicle({
+      id,
+      model,
+      paint,
+      state: {
+        positionM: this.avatar.positionM + 6 * this.avatar.facing,
+        lateralM: this.avatar.lateralM,
+        targetLateralM: this.avatar.lateralM,
+        facing: this.avatar.facing,
+        engineRunning: false,
+        engineRpm: 0,
+      },
+    });
+
+    this.vehicles.push({
+      id,
+      owned,
+      previousPose: {
+        positionM: owned.state.positionM,
+        lateralM: owned.state.lateralM,
+        altitudeM: owned.state.altitudeM,
+      },
+      view: new VehicleView(this, container, owned.build, { paintPaletteId: paint }),
+    });
+    return id;
+  }
+
+  /**
+   * Use a consumable on the car in front of you.
+   *
+   * Returns the message the player sees, so the panel does not have to work out what a
+   * jerry can does to an electric vehicle — the one place that knows is the one place
+   * that acts.
+   */
+  private useItem(itemId: ItemId): string | null {
+    const instance = this.describedVehicle();
+    if (instance === null) return 'No car in range.';
+    if (PLAYER_INVENTORY.count(itemId) === 0) return 'You are not carrying one.';
+
+    const { owned } = instance;
+    const electric = owned.simModel.powertrain.fuelType === 'electric';
+
+    if (itemId === 'item_fuel_can' || itemId === 'item_charge_pack') {
+      const wantsCharge = itemId === 'item_charge_pack';
+      if (wantsCharge !== electric) {
+        return electric ? 'That car needs charge, not petrol.' : 'That car does not take a charge.';
+      }
+      const added = owned.refuel(REFUEL_ITEM_ENERGY_MJ[itemId] ?? 0);
+      if (added <= 0) return 'It is already full.';
+      PLAYER_INVENTORY.remove(itemId, 1);
+      return 'Topped it up.';
+    }
+
+    if (itemId === 'item_repair_kit') {
+      owned.repair(REPAIR_KIT_STRENGTH);
+      PLAYER_INVENTORY.remove(itemId, 1);
+      return 'Patched up the worst of it.';
+    }
+
+    if (itemId === 'item_coolant_bottle') {
+      owned.cool(COOLANT_BOTTLE_DROP_C);
+      PLAYER_INVENTORY.remove(itemId, 1);
+      return 'Brought the temperature down.';
+    }
+
+    if (itemId === 'item_nitrous_refill') {
+      if (!owned.refillNitrous()) return 'There is no bottle to fill.';
+      PLAYER_INVENTORY.remove(itemId, 1);
+      return 'Bottle refilled.';
+    }
+
+    if (itemId === 'item_tool_tyre_warmer') {
+      // A tool, so it is used rather than consumed.
+      owned.state.tyreTemperatureC = owned.simModel.thermal.tyreOptimalC;
+      return 'Tyres up to temperature.';
+    }
+
+    return 'Nothing to use it on.';
   }
 
   /**
@@ -692,7 +1081,10 @@ export class WorldScene extends Phaser.Scene {
     if (!import.meta.env.DEV) return;
     (globalThis as unknown as { carstasy?: unknown }).carstasy = {
       avatar: () => ({ ...this.avatar }),
-      vehicles: () => this.vehicles.map((vehicle) => ({ id: vehicle.id, ...vehicle.state })),
+      vehicles: () => this.vehicles.map((vehicle) => ({ id: vehicle.id, ...vehicle.owned.state })),
+      build: () => this.describedVehicle()?.owned.build.specLine ?? null,
+      inventory: () => PLAYER_INVENTORY.lines.map((entry) => ({ ...entry })),
+      worldItems: () => this.items.map((item) => ({ ...item })),
       interiorId: () => this.activeInterior?.id ?? null,
       /** Where this area's ground plane was fitted, and how deep the area is. */
       ground: () => ({
@@ -731,26 +1123,20 @@ export class WorldScene extends Phaser.Scene {
     container: Phaser.GameObjects.Container,
     carried: NonNullable<AreaArrival['vehicle']>,
   ): VehicleInstance {
-    const { sprite, id } = VEHICLE_SEDAN_001;
-    const car = this.add
-      .image(0, 0, `${id}_body_right`)
-      .setOrigin(sprite.origin.x / sprite.canvasWidth, sprite.origin.y / sprite.canvasHeight);
-    // The same paint every time: this is always the player's own car, never one of the
-    // area's parked ones, so there is no index to cycle through.
-    car.setTint(Number.parseInt(getPaletteColour(PARKED_CAR_PAINTS[0]).hex.slice(1), 16));
-    container.add(car);
-    const wheels = new WheelView(this, container, VEHICLE_SEDAN_001);
+    // The car itself came across the boundary intact; only its pictures are new.
+    const view = new VehicleView(this, container, carried.owned.build, {
+      paintPaletteId: carried.owned.paint,
+    });
 
     return {
       id: carried.id,
-      state: carried.state,
+      owned: carried.owned,
       previousPose: {
-        positionM: carried.state.positionM,
-        lateralM: carried.state.lateralM,
-        altitudeM: carried.state.altitudeM,
+        positionM: carried.owned.state.positionM,
+        lateralM: carried.owned.state.lateralM,
+        altitudeM: carried.owned.state.altitudeM,
       },
-      car,
-      wheels,
+      view,
     };
   }
 
@@ -759,44 +1145,36 @@ export class WorldScene extends Phaser.Scene {
     spot: AreaDefinition['spawnPoints'][number],
     index: number,
   ): VehicleInstance {
-    const { sprite, id } = VEHICLE_SEDAN_001;
-    const key = `${id}_body_right`;
-    const car = this.add
-      .image(0, 0, key)
-      /*
-       * The contract states the origin in pixels and Phaser wants a fraction of the
-       * canvas. Converting here rather than hardcoding a fraction means changing the
-       * contract moves the art with it.
-       */
-      .setOrigin(sprite.origin.x / sprite.canvasWidth, sprite.origin.y / sprite.canvasHeight);
-    const paintId = PARKED_CAR_PAINTS[index % PARKED_CAR_PAINTS.length] as string;
-    car.setTint(Number.parseInt(getPaletteColour(paintId).hex.slice(1), 16));
-    container.add(car);
-
-    // After the body, so the rolling wheels cover the resting pair baked into it.
-    const wheels = new WheelView(this, container, VEHICLE_SEDAN_001);
-
     const placement = spot.laneId === undefined ? null : this.findLane(spot.laneId);
     const lateralM = placement === null ? 0 : laneCentreY(placement.road, placement.lane);
+    const paintId = PARKED_CAR_PAINTS[index % PARKED_CAR_PAINTS.length] as string;
 
-    const state = createVehicleSimState(VEHICLE_SEDAN_001, {
-      positionM: spot.xM,
-      lateralM,
-      targetLateralM: lateralM,
-      facing: spot.facing,
-      // Parked and cold: the player has to start it, which is what the clutch and the
-      // starter are for.
-      engineRunning: false,
-      engineRpm: 0,
+    const owned = new OwnedVehicle({
+      id: spot.id,
+      model: VEHICLE_SEDAN_001,
+      paint: paintId,
+      state: {
+        positionM: spot.xM,
+        lateralM,
+        targetLateralM: lateralM,
+        facing: spot.facing,
+        // Parked and cold: the player has to start it, which is what the clutch and the
+        // starter are for.
+        engineRunning: false,
+        engineRpm: 0,
+      },
     });
 
     return {
       id: spot.id,
-      state,
-      // Same as `state` at spawn, so the first frame has nothing to interpolate from.
-      previousPose: { positionM: state.positionM, lateralM: state.lateralM, altitudeM: state.altitudeM },
-      car,
-      wheels,
+      owned,
+      // Same as the state at spawn, so the first frame has nothing to interpolate from.
+      previousPose: {
+        positionM: owned.state.positionM,
+        lateralM: owned.state.lateralM,
+        altitudeM: owned.state.altitudeM,
+      },
+      view: new VehicleView(this, container, owned.build, { paintPaletteId: paintId }),
     };
   }
 
@@ -857,21 +1235,74 @@ export class WorldScene extends Phaser.Scene {
   // Environments — the resolved answers each simulation is handed
   // -------------------------------------------------------------------------
 
-  /** What a car can see: the lane it is in, and how far across it may go. */
-  private vehicleEnvironment(vehicle: VehicleSimState): VehicleEnvironment {
+  /**
+   * What a car can see: the lane it is in, how far across it may go, how warm the air
+   * is and whether it is sheltering behind anybody.
+   *
+   * Every one of those is *resolved here* and handed to the sim as a number. The
+   * simulation never reads a weather state, never looks at the other vehicles, and
+   * therefore cannot disagree with the renderer or the audio about any of it
+   *.
+   */
+  private vehicleEnvironment(instance: VehicleInstance): VehicleEnvironment {
+    const vehicle = instance.owned.state;
     const placement = laneAtPosition(this.definition, vehicle.positionM, vehicle.lateralM);
     const roadBounds = this.roadBounds();
-    if (placement === null) return { ...DRY_ASPHALT_ENVIRONMENT, roadBounds };
+    const ambientTemperatureC = this.ambientTemperatureC();
+    const slipstreamFraction = this.slipstreamFor(instance);
+
+    if (placement === null) {
+      return { ...DRY_ASPHALT_ENVIRONMENT, roadBounds, ambientTemperatureC, slipstreamFraction };
+    }
 
     return {
       ...DRY_ASPHALT_ENVIRONMENT,
       surface: placement.lane.surface ?? placement.road.surface,
       lane: {
         currentLaneY: laneCentreY(placement.road, placement.lane),
-        ...this.drivableBand(placement, vehicle),
+        ...this.drivableBand(placement, instance),
       },
       roadBounds,
+      ambientTemperatureC,
+      slipstreamFraction,
     };
+  }
+
+  /**
+   * The air temperature the whole area is running at, °C.
+   *
+   * Derived from the region's own clock rather than from the player's machine, and from
+   * one place so the thermal model, the debug panel and eventually the weather VFX all
+   * quote the same number. A real `WeatherState` replaces the day curve at P4-T2; the
+   * shape of the call site does not change when it does.
+   */
+  private ambientTemperatureC(): number {
+    return AMBIENT_TEMPERATURE_C[this.timeOfDay.resolve(Date.now())] ?? REFERENCE_AIR_TEMPERATURE_C;
+  }
+
+  /**
+   * How much of this car's drag another car is taking off it (§38).
+   *
+   * Resolved here because only the scene knows the other vehicles exist. The sim is
+   * handed a fraction and never asks where it came from, which is what keeps one step
+   * replayable on its own.
+   */
+  private slipstreamFor(instance: VehicleInstance): number {
+    const follower = {
+      positionM: instance.owned.state.positionM,
+      lateralM: instance.owned.state.lateralM,
+      velocityMs: instance.owned.state.velocityMs,
+      bodyLengthM: instance.owned.simModel.chassis.bodyLengthM,
+    };
+    const others = this.vehicles
+      .filter((other) => other !== instance)
+      .map((other) => ({
+        positionM: other.owned.state.positionM,
+        lateralM: other.owned.state.lateralM,
+        velocityMs: other.owned.state.velocityMs,
+        bodyLengthM: other.owned.simModel.chassis.bodyLengthM,
+      }));
+    return bestSlipstreamFraction(follower, others);
   }
 
   /**
@@ -905,15 +1336,18 @@ export class WorldScene extends Phaser.Scene {
    */
   private drivableBand(
     from: { road: Road; lane: Lane },
-    vehicle: VehicleSimState,
+    instance: VehicleInstance,
   ): {
     lateralMinY: number;
     lateralMaxY: number;
   } {
+    const vehicle = instance.owned.state;
     const reach = (travelDirection: -1 | 1, towards: -1 | 1): number => {
+      // The *fitted* car's handling, not the showroom model's: a set of slicks and a
+      // stiffer chassis genuinely change how quickly it can cross a line.
       const request = {
-        handling: VEHICLE_SEDAN_001.ratings.handling,
-        category: VEHICLE_SEDAN_001.category,
+        handling: instance.owned.simModel.ratings.handling,
+        category: instance.owned.simModel.category,
         travelDirection,
       };
       let placement = from;
@@ -982,7 +1416,7 @@ export class WorldScene extends Phaser.Scene {
     const beside =
       described === null
         ? { positionM: this.avatar.positionM, lateralM: this.avatar.lateralM }
-        : disembarkPosition(described.state);
+        : disembarkPosition(described.owned.state);
     // Put the player down on a pavement beside the car, not in the lane it is parked in.
     const pavement = pathAt(this.definition, beside.positionM, beside.lateralM);
 
@@ -1101,9 +1535,9 @@ export class WorldScene extends Phaser.Scene {
   private boardableVehicles(): BoardableVehicle[] {
     return this.vehicles.map((vehicle) => ({
       id: vehicle.id,
-      positionM: vehicle.state.positionM,
-      lateralM: vehicle.state.lateralM,
-      seats: VEHICLE_SEDAN_001.seats,
+      positionM: vehicle.owned.state.positionM,
+      lateralM: vehicle.owned.state.lateralM,
+      seats: vehicle.owned.simModel.seats,
       occupancy:
         this.avatar.vehicleId === vehicle.id && isRiding(this.avatar.state)
           ? [{ seatIndex: 0, role: SeatRole.Driver, playerId: 'local' }]
@@ -1193,10 +1627,10 @@ export class WorldScene extends Phaser.Scene {
     const junctions = this.definition.intersections;
     if (junctions.length === 0) return '-';
     const ridden = this.riddenVehicle();
-    const atM = ridden?.state.positionM ?? this.avatar.positionM;
+    const atM = ridden?.owned.state.positionM ?? this.avatar.positionM;
     const facing: Facing = ridden === undefined || ridden === null
       ? 1
-      : ridden.state.velocityMs >= 0
+      : ridden.owned.state.velocityMs >= 0
         ? 1
         : -1;
 
@@ -1234,15 +1668,15 @@ export class WorldScene extends Phaser.Scene {
     }
 
     const fromM = this.lastRiddenPositionM;
-    const toM = ridden.state.positionM;
+    const toM = ridden.owned.state.positionM;
     this.lastRiddenPositionM = toM;
     if (fromM === null) return;
 
     for (const violation of signalViolations(this.definition.intersections, {
       fromM,
       toM,
-      facing: ridden.state.velocityMs >= 0 ? 1 : -1,
-      speedKph: Math.abs(ridden.state.velocityMs) * 3.6,
+      facing: ridden.owned.state.velocityMs >= 0 ? 1 : -1,
+      speedKph: Math.abs(ridden.owned.state.velocityMs) * 3.6,
       seconds: signalClock(),
     })) {
       this.lastViolation = violation;
@@ -1322,22 +1756,37 @@ export class WorldScene extends Phaser.Scene {
     const isDriving = isRiding(this.avatar.state);
     for (const vehicle of this.vehicles) {
       vehicle.previousPose = {
-        positionM: vehicle.state.positionM,
-        lateralM: vehicle.state.lateralM,
-        altitudeM: vehicle.state.altitudeM,
+        positionM: vehicle.owned.state.positionM,
+        lateralM: vehicle.owned.state.lateralM,
+        altitudeM: vehicle.owned.state.altitudeM,
       };
 
       const driven = isDriving && vehicle === ridden;
       const handbrake = driven ? frame.handbrake : true;
-      vehicle.wheels.advance(vehicle.state, handbrake, FIXED_TIMESTEP_SECONDS);
+      vehicle.view.advance(vehicle.owned.state, handbrake, FIXED_TIMESTEP_SECONDS);
 
+      /*
+       * `simModel` rather than the base model: parts folded in, damage taken off. It is
+       * cached on the owned car and only rebuilt when the configuration or the damage
+       * actually moves, because resolving a build allocates a whole `VehicleModel` and
+       * doing that per vehicle per tick at 60 Hz is exactly the cost the cache exists
+       * to avoid.
+       */
+      const previousPositionM = vehicle.owned.state.positionM;
       const result = stepVehicle(
-        vehicle.state,
+        vehicle.owned.state,
         driven ? frame : PARKED_INPUT_FRAME,
-        VEHICLE_SEDAN_001,
-        this.vehicleEnvironment(vehicle.state),
+        vehicle.owned.simModel,
+        this.vehicleEnvironment(vehicle),
       );
-      vehicle.state = result.state;
+      vehicle.owned.state = result.state;
+      /*
+       * Wear is folded in here rather than by the sim, which only ever *measures*
+       * stress. Deciding what that stress costs is the authority's call, and on a
+       * client-only build the client is standing in for it.
+       */
+      vehicle.owned.wear(result.telemetry.wear, FIXED_TIMESTEP_SECONDS);
+      vehicle.owned.addMileage(Math.abs(result.state.positionM - previousPositionM));
       if (driven) this.vehicleTelemetry = result.telemetry;
     }
 
@@ -1347,10 +1796,10 @@ export class WorldScene extends Phaser.Scene {
        * out work with no special case: the state machine puts the player down relative
        * to wherever the car ended up, which is the entire point of parking somewhere.
        */
-      this.avatar.positionM = ridden.state.positionM;
-      this.avatar.lateralM = ridden.state.lateralM;
-      this.avatar.targetLateralM = ridden.state.lateralM;
-      this.avatar.facing = ridden.state.facing;
+      this.avatar.positionM = ridden.owned.state.positionM;
+      this.avatar.lateralM = ridden.owned.state.lateralM;
+      this.avatar.targetLateralM = ridden.owned.state.lateralM;
+      this.avatar.facing = ridden.owned.state.facing;
     }
 
     // Two cars occupying the same stretch of road push each other apart, driven or not.
@@ -1359,6 +1808,7 @@ export class WorldScene extends Phaser.Scene {
     const before = this.avatar.state;
     const result = stepAvatar(this.avatar, frame, this.avatarEnvironment());
     this.avatar = result.state;
+    this.collectWorldItems();
 
     if (result.telemetry.enteredInterior) void this.enterInterior();
     /*
@@ -1386,16 +1836,16 @@ export class WorldScene extends Phaser.Scene {
      * starter still exists on its own control for the far more interesting case, which
      * is recovering from a stall.
      */
-    if (result.telemetry.enteredVehicle && ridden !== null && !ridden.state.engineRunning) {
-      ridden.state.engineRunning = true;
-      ridden.state.engineRpm = VEHICLE_SEDAN_001.engine.idleRpm;
+    if (result.telemetry.enteredVehicle && ridden !== null && !ridden.owned.state.engineRunning) {
+      ridden.owned.state.engineRunning = true;
+      ridden.owned.state.engineRpm = ridden.owned.simModel.engine.idleRpm;
     }
 
     // Getting out leaves the car where it stands rather than idling away without a
     // driver. The engine keeps running; that is the player's business.
     if (result.telemetry.exitedVehicle && ridden !== null) {
-      ridden.state.velocityMs = 0;
-      ridden.state.targetLateralM = ridden.state.lateralM;
+      ridden.owned.state.velocityMs = 0;
+      ridden.owned.state.targetLateralM = ridden.owned.state.lateralM;
     }
 
     // Taking the wheel of a cold car snaps the camera rather than sweeping the length
@@ -1487,7 +1937,7 @@ export class WorldScene extends Phaser.Scene {
     const lateralM =
       ridden === null
         ? this.remapWalkingLateralM(baked.definition)
-        : this.remapDrivingLateralM(ridden.state.lateralM, baked.definition, link.arrivalM);
+        : this.remapDrivingLateralM(ridden.owned.state.lateralM, baked.definition, link.arrivalM);
 
     const arrival: AreaArrival = {
       positionM: link.arrivalM,
@@ -1498,7 +1948,13 @@ export class WorldScene extends Phaser.Scene {
         : {
             vehicle: {
               id: WorldScene.CARRIED_VEHICLE_ID,
-              state: { ...ridden.state, positionM: link.arrivalM, lateralM, targetLateralM: lateralM },
+              /*
+               * The car object itself crosses, not a copy of its physics. Its state is
+               * moved to the arrival point in place, which is safe precisely because this
+               * scene is about to be destroyed — there is nobody left to observe the
+               * mutation.
+               */
+              owned: this.relocateCarried(ridden, link.arrivalM, lateralM),
             },
           }),
     };
@@ -1512,6 +1968,26 @@ export class WorldScene extends Phaser.Scene {
       ...(this.region === null ? {} : { region: this.region }),
     };
     this.scene.restart(data);
+  }
+
+  /**
+   * Move a car to where it will arrive, and hand the whole thing over.
+   *
+   * Mutating the state in place is safe here and only here: this scene is being torn
+   * down on the next line, so there is nobody left to observe the car in an inconsistent
+   * position. Committing first is what persists the fuel level across the crossing —
+   * without it the arriving car would report whatever was last written to `Vehicle`.
+   */
+  private relocateCarried(
+    ridden: VehicleInstance,
+    arrivalM: number,
+    lateralM: number,
+  ): OwnedVehicle {
+    ridden.owned.commit();
+    ridden.owned.state.positionM = arrivalM;
+    ridden.owned.state.lateralM = lateralM;
+    ridden.owned.state.targetLateralM = lateralM;
+    return ridden.owned;
   }
 
   /**
@@ -1559,7 +2035,7 @@ export class WorldScene extends Phaser.Scene {
    *
    * Previously always `0` — the road's own centreline, i.e. mid-traffic — regardless
    * of which pavement the player actually crossed on, because the expression this
-   * replaced (`ridden?.state.lateralM ?? 0`) was written for the driving case and
+   * replaced (`ridden?.owned.state.lateralM ?? 0`) was written for the driving case and
    * never handled `ridden === null` beyond that fallback. This instead keeps the same
    * *side*: whichever of the departure area's sidewalks the avatar was on maps to the
    * same relative sidewalk (far stays far, near stays near) in the destination, so a
@@ -1590,19 +2066,30 @@ export class WorldScene extends Phaser.Scene {
    * each other: the AABB test fails immediately and nothing else runs.
    */
   private resolveVehicleCollisions(): void {
-    const { chassis } = VEHICLE_SEDAN_001;
     for (let i = 0; i < this.vehicles.length; i++) {
       for (let j = i + 1; j < this.vehicles.length; j++) {
         const a = this.vehicles[i] as VehicleInstance;
         const b = this.vehicles[j] as VehicleInstance;
-        const bodyA = { ...a.state, ...chassis };
-        const bodyB = { ...b.state, ...chassis };
+        // Each car's *own* chassis: mass and body length are build-dependent now, and a
+        // stripped shell being shoved by a truck should not be resolved as two saloons.
+        const bodyA = { ...a.owned.state, ...a.owned.simModel.chassis };
+        const bodyB = { ...b.owned.state, ...b.owned.simModel.chassis };
         const result = resolveVehicleCollision(bodyA, bodyB);
         if (!result.collided) continue;
-        a.state.positionM += result.separationA;
-        b.state.positionM += result.separationB;
-        a.state.velocityMs = result.velocityA;
-        b.state.velocityMs = result.velocityB;
+        a.owned.state.positionM += result.separationA;
+        b.owned.state.positionM += result.separationB;
+        a.owned.state.velocityMs = result.velocityA;
+        b.owned.state.velocityMs = result.velocityB;
+        /*
+         * The solver returns a severity and leaves the consequences to whoever owns the
+         * cars — exactly as `collision.ts` documents, and exactly where the server will
+         * take over. Toughness is what decides how much of it lands, so a roll cage and a
+         * carbon door genuinely produce different outcomes from the same impact.
+         */
+        // `null` when the contact was too gentle to count as an impact — a car rolling
+        // into another at walking pace should not cost anybody a gearbox.
+        if (result.impactA !== null) a.owned.impact(result.impactA);
+        if (result.impactB !== null) b.owned.impact(result.impactB);
       }
     }
   }
@@ -1656,7 +2143,7 @@ export class WorldScene extends Phaser.Scene {
     const avatarPose = interpolatePose(this.previousAvatarPose, this.avatar, this.clock.alpha);
     const ridden = this.riddenVehicle();
     const riddenPose =
-      ridden === null ? null : interpolatePose(ridden.previousPose, ridden.state, this.clock.alpha);
+      ridden === null ? null : interpolatePose(ridden.previousPose, ridden.owned.state, this.clock.alpha);
 
     return handoffTarget({
       playerState: this.avatar.state,
@@ -1674,9 +2161,9 @@ export class WorldScene extends Phaser.Scene {
           ? null
           : {
               positionM: riddenPose.positionM,
-              velocityMs: ridden.state.velocityMs,
+              velocityMs: ridden.owned.state.velocityMs,
               altitudeM: riddenPose.altitudeM,
-              facing: ridden.state.facing,
+              facing: ridden.owned.state.facing,
             },
     });
   }
@@ -1800,6 +2287,7 @@ export class WorldScene extends Phaser.Scene {
      */
     const ambient = quantiseRgb(sample.ambient);
     const ambientTint = packTint(ambient);
+    this.ambientVehicleTint = ambientTint;
     const lightsOn = sample.artificialLight > 0;
     this.lightsOn = lightsOn;
 
@@ -1959,10 +2447,8 @@ export class WorldScene extends Phaser.Scene {
       layer.container.setVisible(!inside);
       layer.tile?.setVisible(!inside);
     }
-    for (const vehicle of this.vehicles) {
-      vehicle.car.setVisible(!inside);
-      vehicle.wheels.setVisible(!inside);
-    }
+    for (const vehicle of this.vehicles) vehicle.view.setVisible(!inside);
+    this.worldItems.setVisible(!inside);
 
     /*
      * Blended between the last two ticks rather than read off `this.avatar` outright,
@@ -2004,24 +2490,184 @@ export class WorldScene extends Phaser.Scene {
       this.parallax.sortByDepth('gameplay');
     }
 
+    this.renderWorldItems(view, deltaSeconds);
+    this.updateVehicleAudio(deltaSeconds);
     this.renderPrompt();
   }
 
+  /**
+   * Give the car the player is in a voice, and take it away again when they get out.
+   *
+   * The director is built lazily and rebuilt only when the *identity* of the driven car
+   * changes, not when its build does — fitting an exhaust calls `rebuild`, which changes
+   * the family gains while the loops keep playing. Tearing the loops down and starting
+   * them again would click, which is the one thing the whole layered arrangement is
+   * built to avoid.
+   */
+  private updateVehicleAudio(deltaSeconds: number): void {
+    const ridden = isRiding(this.avatar.state) ? this.riddenVehicle() : null;
+
+    if (ridden === null) {
+      if (this.vehicleAudio !== null) {
+        this.vehicleAudio.destroy();
+        this.vehicleAudio = null;
+        this.voicedVehicleId = null;
+      }
+      return;
+    }
+
+    if (this.voicedVehicleId !== ridden.id) {
+      this.vehicleAudio?.destroy();
+      this.vehicleAudio = new VehicleAudio(
+        this,
+        ridden.owned.build,
+        engineManifest as EngineAudioManifest,
+      );
+      this.vehicleAudio.create();
+      this.voicedVehicleId = ridden.id;
+    } else {
+      this.vehicleAudio?.rebuild(ridden.owned.build);
+    }
+
+    const skid = ridden.view.skidding;
+    this.vehicleAudio?.update(
+      {
+        state: ridden.owned.state,
+        telemetry: this.vehicleTelemetry,
+        skidding: skid.front || skid.rear,
+        local: true,
+      },
+      deltaSeconds,
+    );
+  }
+
+  /**
+   * Light the cars with the same ambient the street is using.
+   *
+   * Vehicles were not ambient-lit at all before this: a car drove through midnight at
+   * full daylight brightness while every building around it darkened. Paint and ambient
+   * are pre-multiplied inside the view, because an `Image` has one tint channel and the
+   * two would otherwise overwrite each other.
+   */
+  private applyVehicleLighting(): void {
+    const tint = this.ambientVehicleTint;
+    for (const vehicle of this.vehicles) {
+      vehicle.view.setLighting(tint, vehicle.owned.vehicle.damage.cosmetic);
+      vehicle.view.setLights({
+        headlights: this.lightsOn,
+        brakeLights: vehicle.owned.state.motionState === VehicleMotionState.Braking,
+        underglow: true,
+      });
+    }
+  }
+
+  /**
+   * Draw whatever is lying in the street.
+   *
+   * Reconciled against the list rather than rebuilt, and placed through the same
+   * camera-relative rounding every other moving thing uses — an item that rounded its
+   * own position independently of the camera's would visibly shiver against a road that
+   * did not.
+   */
+  private renderWorldItems(camera: CameraSnapshot, deltaSeconds: number): void {
+    this.worldItems.advance(deltaSeconds);
+    this.worldItems.sync(this.items);
+    for (const item of this.items) {
+      const at = localPositionOnCamera(
+        { xM: item.positionM, lateralM: item.lateralM, altitudeM: 0 },
+        camera,
+      );
+      /*
+       * Bobbing out of phase with each other, seeded from the item's own sequence number
+       * rather than from a random: two parts dropped together should not pulse in
+       * lockstep, and nothing in this scene may be non-deterministic.
+       */
+      this.worldItems.place(item.id, at.x, at.y, depthFor(item.lateralM, DEPTH_BIAS.prop), item.droppedAtTick % 16);
+    }
+  }
+
+  /**
+   * Walk over something and it goes in the bag.
+   *
+   * Deliberately automatic rather than prompted. The interaction prompt already carries
+   * boarding, doors and exits, and a fourth verb competing for the same key would make
+   * standing next to a car with a bumper at your feet ambiguous. Picking things up by
+   * walking over them is unambiguous, and a full bag says so out loud rather than
+   * silently refusing.
+   */
+  private collectWorldItems(): void {
+    if (isRiding(this.avatar.state)) return;
+
+    for (let i = this.items.length - 1; i >= 0; i--) {
+      const item = this.items[i] as WorldItem;
+      if (Math.abs(item.positionM - this.avatar.positionM) > ITEM_PICKUP_RADIUS_M) continue;
+      if (Math.abs(item.lateralM - this.avatar.lateralM) > ITEM_PICKUP_RADIUS_M) continue;
+
+      const result = PLAYER_INVENTORY.add(item.itemId, item.quantity);
+      if (result.added === 0) {
+        this.overlay?.say('Your hands are full.');
+        return;
+      }
+      if (result.overflow > 0) {
+        item.quantity = result.overflow;
+        this.overlay?.say(`Took what would fit of ${WorldItemView.describe(item)}`);
+        return;
+      }
+      this.items.splice(i, 1);
+      this.overlay?.say(`Picked up ${WorldItemView.describe(item)}`);
+    }
+  }
+
+  /** Put something on the ground where the player is standing. */
+  private dropWorldItem(itemId: ItemId, quantity: number): void {
+    const at = this.dropPosition();
+    this.items.push({
+      id: `world_item_${worldItemSequence++}`,
+      itemId,
+      kind: hasPart(itemId) ? 'part' : (getItem(itemId)?.kind ?? 'material'),
+      quantity,
+      areaId: this.definition.area.id,
+      positionM: at.positionM,
+      lateralM: at.lateralM,
+      droppedAtTick: this.clock.tick,
+    });
+  }
+
+  /**
+   * Where a dropped thing lands.
+   *
+   * A pace in front of the avatar rather than under it, so it does not immediately walk
+   * back into the pickup radius and take the thing it just put down.
+   */
+  private dropPosition(): { positionM: number; lateralM: number } {
+    const ahead = ITEM_PICKUP_RADIUS_M + 0.4;
+    return {
+      positionM: this.avatar.positionM + ahead * this.avatar.facing,
+      lateralM: this.avatar.lateralM,
+    };
+  }
+
   private renderCars(camera: CameraSnapshot): void {
+    this.applyVehicleLighting();
     for (const vehicle of this.vehicles) {
       // Blended between the last two ticks, same reasoning as the avatar above: a
       // car's own position steps at 60 Hz, and drawing it straight holds the car (and
       // the wheels, which are placed from this same point) still between ticks and
       // then jumps it, which reads as stuttering at any higher refresh rate.
-      const pose = interpolatePose(vehicle.previousPose, vehicle.state, this.clock.alpha);
+      const pose = interpolatePose(vehicle.previousPose, vehicle.owned.state, this.clock.alpha);
       const at = localPositionOnCamera({ xM: pose.positionM, lateralM: pose.lateralM, altitudeM: pose.altitudeM }, camera);
-      vehicle.car.setPosition(at.x, at.y);
-      // Left-facing is the mirrored base sprite, not separate artwork (invariant 4).
-      vehicle.car.setFlipX(vehicle.state.facing === Facing.Left);
-      const depth = depthFor(vehicle.state.lateralM, DEPTH_BIAS.entity);
-      vehicle.car.setDepth(depth);
-      // A hair in front of the body, so the rolling wheels sit over its baked ones.
-      vehicle.wheels.render(at.x, at.y, depth + 1, vehicle.state.facing);
+      /*
+       * One call, one depth. Every layer of the car lives in the car's own container, so
+       * the ten-deep budget between an entity and the effects above it is spent once
+       * however many parts are bolted on — and the layers order themselves by insertion
+       * rather than by competing for integers with the car in the next lane.
+       */
+      vehicle.view.render(
+        at.x,
+        at.y,
+        depthFor(vehicle.owned.state.lateralM, DEPTH_BIAS.entity),
+        vehicle.owned.state.facing,
+      );
     }
   }
 
@@ -2030,7 +2676,7 @@ export class WorldScene extends Phaser.Scene {
     if (isRiding(this.avatar.state)) {
       // A stalled engine is the one thing more urgent than the door.
       this.prompt.set(
-        this.riddenVehicle()?.state.engineRunning ?? false
+        this.riddenVehicle()?.owned.state.engineRunning ?? false
           ? exitPrompt(USE_KEY, 'CAR')
           : { kind: 'vehicle', binding: START_KEY, action: 'START', subject: 'ENGINE' },
       );
@@ -2092,8 +2738,8 @@ export class WorldScene extends Phaser.Scene {
     // Centre column: the always-on driving HUD, gated on which vehicle (if any) the
     // avatar is actually in rather than on the F3 toggle.
     const disposeVehicleHud = registerVehicleHudSection({
-      getState: () => this.describedVehicle()?.state ?? null,
-      getModel: () => VEHICLE_SEDAN_001,
+      getState: () => this.describedVehicle()?.owned.state ?? null,
+      getModel: () => this.describedVehicle()?.owned.simModel ?? VEHICLE_SEDAN_001,
       getVehicleId: () => this.describedVehicle()?.id ?? null,
       getRiddenVehicleId: () => this.avatar.vehicleId,
       getAvatarState: () => this.avatar.state,
@@ -2105,7 +2751,7 @@ export class WorldScene extends Phaser.Scene {
 
     // Right column: tyre and steering detail, the same "which vehicle" gate as centre.
     const disposeVehicleTelemetry = registerVehicleTelemetrySection({
-      getState: () => this.describedVehicle()?.state ?? null,
+      getState: () => this.describedVehicle()?.owned.state ?? null,
       getVehicleId: () => this.describedVehicle()?.id ?? null,
       getRiddenVehicleId: () => this.avatar.vehicleId,
       getSteerAxis: () => this.controls.axes.steer,

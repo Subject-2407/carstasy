@@ -27,7 +27,11 @@ import {
   REVERSE_GEAR,
 } from '@carstasy/shared-types';
 import type { InputFrame, VehicleModel } from '@carstasy/shared-types';
-import { FIXED_TIMESTEP_SECONDS } from '@carstasy/game-data';
+import {
+  FIXED_TIMESTEP_SECONDS,
+  REFERENCE_AIR_TEMPERATURE_C,
+  airDensityTorqueFactor,
+} from '@carstasy/game-data';
 import { clamp01, normalizeZero } from '@carstasy/utilities';
 import {
   advanceThrottle,
@@ -61,6 +65,26 @@ import {
   wheelSideInertia,
 } from './tyre.js';
 import { resolveGrip, tractionLimitN } from './surface.js';
+import {
+  brakeFade,
+  brakeHeatW,
+  engineHeatDerate,
+  engineHeatW,
+  stepBrakeTemperature,
+  stepEngineTemperature,
+  stepTyreTemperature,
+  tyreHeatW,
+  tyreTemperatureGrip,
+} from './thermal.js';
+import {
+  computeEnergyDraw,
+  energyPowerScale,
+  hasUsableEnergy,
+  integrateEnergy,
+} from './energy.js';
+import { advanceBoost, boostHeatW, boostTorqueScale, shouldBlowOff, targetBoostBar } from './induction.js';
+import { stepNitrous } from './nitrous.js';
+import type { WearStress } from './degradation.js';
 import type { ResolvedGrip, VehicleEnvironment } from './surface.js';
 import {
   LANE_INTENT_MIN_SPEED_MS,
@@ -168,6 +192,39 @@ export interface StepTelemetry {
    * caller knows what the car is up against and is what tells the player.
    */
   turnaroundRefused: boolean;
+
+  // --- Energy and heat ---------------------------------------------------
+
+  /** Net energy leaving the store this second, MJ. Negative under regeneration. */
+  energyDrawMjPerSecond: number;
+  /** Efficiency in force right now, `0..1`. The debug panel's most useful number. */
+  energyEfficiency: number;
+  /** Set on the tick the store ran dry and the engine died with it. */
+  energyStarved: boolean;
+  /** Heat going into the coolant, the discs and the tyres this tick, watts. */
+  engineHeatW: number;
+  brakeHeatW: number;
+  tyreHeatW: number;
+  /** The three multipliers heat is currently costing, each `0..1`. */
+  engineHeatDerate: number;
+  brakeFadeScale: number;
+  tyreTemperatureGrip: number;
+  /** Combined multiplier actually applied to combustion torque this tick. */
+  engineTorqueScale: number;
+  /** Set on the tick a wastegate or blow-off valve should fire. */
+  blowOff: boolean;
+  /** Set on the tick nitrous delivery starts. */
+  nitrousTriggered: boolean;
+  /** Fraction of drag removed by sheltering behind another vehicle, `0..1`. */
+  slipstreamFraction: number;
+  /**
+   * Per-subsystem stress over this tick, for whoever owns the damage.
+   *
+   * A measurement, not a decision. The sim reports what the car was put through and the
+   * authority decides what that costs — the same division `collision.ts` keeps, and the
+   * reason accumulating wear is not in here.
+   */
+  wear: WearStress;
 }
 
 export interface StepResult {
@@ -186,7 +243,25 @@ export function stepVehicle(
   const { chassis, engine, transmission, tyres } = model;
   const dt = deltaSeconds;
 
-  const grip = resolveGrip(tyres, environment);
+  const ambientTemperatureC = environment.ambientTemperatureC ?? REFERENCE_AIR_TEMPERATURE_C;
+
+  /*
+   * Tyre temperature is read from the *start* of the tick and folded into grip before
+   * anything else in the step exists. That ordering is not incidental: five separate
+   * things read `grip.peakFrictionCoefficient` — the published state, the tyre force,
+   * the traction limit, the turnaround authority and the lane-change rate — and a
+   * temperature applied to only some of them would leave the number on the HUD
+   * describing a grip the car never had.
+   *
+   * One tick of latency, like `previousAccelerationMs2` and the perfect-shift reward
+   * before it. Heat is computed at the end of the step from what the step produced, and
+   * feeding it back into the same step would need a second pass.
+   */
+  const tyreGripFactor = tyreTemperatureGrip(state.tyreTemperatureC, model.thermal);
+  const grip = resolveGrip(tyres, environment, {
+    gripScale: tyreGripFactor,
+    slidingGripScale: model.differential.slideStabilityScale,
+  });
   state.surface = grip.surface;
   state.gripCoefficient = grip.peakFrictionCoefficient;
 
@@ -350,7 +425,11 @@ export function stepVehicle(
    * things on the same button.
    */
   let started = false;
-  if (input.startEngine && canStartEngine(state.engineRunning, state.gear, state.clutchEngagement)) {
+  if (
+    input.startEngine &&
+    hasUsableEnergy(state.energyMj) &&
+    canStartEngine(state.engineRunning, state.gear, state.clutchEngagement)
+  ) {
     state.engineRunning = true;
     state.engineRpm = starterRpm(engine);
     state.revLimiterLatched = false;
@@ -359,11 +438,65 @@ export function stepVehicle(
 
   // --- 2. Engine -----------------------------------------------------------
 
+  /*
+   * Boost is state, not a multiplier looked up from rpm. That single decision is what
+   * makes forced induction a trade rather than a free upgrade: below the compressor's
+   * threshold there is none, above it there is a wait, and the length of that wait is
+   * the difference between a small turbo and a large one (`induction.ts`).
+   */
+  const boostTargetBar = targetBoostBar(model.induction, state.engineRpm, state.effectiveThrottle);
+  const blowOff = shouldBlowOff(
+    model.induction,
+    state.boostBar,
+    state.effectiveThrottle,
+    previous.effectiveThrottle,
+  );
+  state.boostBar = advanceBoost(state.boostBar, boostTargetBar, model.induction, dt);
+
+  const nitrous = stepNitrous(
+    model.nitrous,
+    {
+      requested: input.nitrous,
+      charge: state.nitrousCharge,
+      engineRpm: state.engineRpm,
+      engineRunning: state.engineRunning,
+    },
+    state.nitrousActive,
+    dt,
+  );
+  state.nitrousCharge = nitrous.charge;
+  state.nitrousActive = nitrous.active;
+
+  /*
+   * An empty tank kills the engine through the sim's existing stall mechanism rather
+   * than through an engine mode of its own. `computeEngineTorque`'s dead-engine branch
+   * still returns engine braking, `resolveMotionState` still reports `Stalled`, and the
+   * audio, the HUD and the direction state machine all agree about what happened without
+   * any of them needing to know it was fuel.
+   */
+  const energyStarved = state.engineRunning && !hasUsableEnergy(state.energyMj);
+  if (energyStarved) state.engineRunning = false;
+
+  /*
+   * Four independent reasons the engine cannot make everything its curve promises,
+   * multiplied into one number: what boost is in the manifold, how hot it is, how thin
+   * the air is today (§10a), and whether there is enough left in the tank to run
+   * properly. The curve stays the only source of engine *character*; this is only how
+   * much of that character is available right now.
+   */
+  const heatDerate = engineHeatDerate(state.engineTemperatureC, model.thermal);
+  const energyScale = energyPowerScale(state.energyMj, model.energy);
+  const airScale = airDensityTorqueFactor(model.powertrain, ambientTemperatureC);
+  const engineTorqueScale =
+    heatDerate * energyScale * airScale * boostTorqueScale(model.induction, state.boostBar);
+
   const engineTerms = computeEngineTorque(engine, {
     rpm: state.engineRpm,
     throttle: state.effectiveThrottle,
     engineRunning: state.engineRunning,
     revLimiterLatched: state.revLimiterLatched,
+    torqueScale: engineTorqueScale,
+    addedTorqueNm: nitrous.torqueNm,
   });
   state.revLimiterLatched = engineTerms.revLimiterLatched;
 
@@ -381,10 +514,32 @@ export function stepVehicle(
   const wheelSurfaceSpeedMs = state.wheelAngularVelocity * tyres.radiusM;
   const slipRatio = computeSlipRatio(wheelSurfaceSpeedMs, localVelocityMs);
 
+  /*
+   * The differential's share applies to the driven axle **while it is being driven**,
+   * and nowhere else.
+   *
+   * Two separate reasons, and missing either produces a car that is wrong in a way
+   * nobody would think to look for:
+   *
+   * - It is not on the *other* axle at all. An open diff wastes grip through whichever
+   *   driven wheel is lightest; the undriven pair does not care, so this is applied here
+   *   rather than folded into `ResolvedGrip` — which five other things read.
+   * - It is not in the *braking* path even on the driven axle. Each wheel has its own
+   *   caliper, and the diff is simply not between them. Applying it to braking made an
+   *   open-diff car stop eleven percent later than a locked one, which is not a thing
+   *   that happens, and it showed up as a stock saloon needing fifty-three metres from
+   *   100 km/h instead of forty-eight.
+   *
+   * Positive slip is the driven case: the wheel is turning faster than the road.
+   */
+  const drivenGripCoefficient =
+    grip.peakFrictionCoefficient *
+    (slipRatio > 0 ? model.differential.tractionFraction : 1);
+
   const tyreForceInput = {
     slipRatio,
     normalLoadN: axleLoads.drivenN,
-    peakFrictionCoefficient: grip.peakFrictionCoefficient,
+    peakFrictionCoefficient: drivenGripCoefficient,
     peakSlipRatio: tyres.peakSlipRatio,
     postPeakFalloffSharpness: tyres.postPeakFalloffSharpness,
     slidingGripRatio: grip.slidingGripRatio,
@@ -400,7 +555,7 @@ export function stepVehicle(
    * here — right after the force it describes — rather than down with the rest of the
    * telemetry, because the lateral integration below needs it before that point exists.
    */
-  const limitN = tractionLimitN(grip, axleLoads.drivenN);
+  const limitN = tractionLimitN(grip, axleLoads.drivenN, model.differential.tractionFraction);
   const gripUtilisation = limitN <= 0 ? 0 : Math.abs(tractionForceN) / limitN;
 
   /*
@@ -428,6 +583,12 @@ export function stepVehicle(
    * within the arc, and the same pedal on ice barely touches it, leaving genuine
    * momentum for the slip phase to carry.
    */
+  /*
+   * Fade, from the disc temperature at the start of the tick. The most legible thing
+   * the thermal model does: the pedal goes long on the seventh hard stop and comes back
+   * a few seconds after backing off, and nobody has to be told why.
+   */
+  const brakeFadeScale = brakeFade(state.brakeTemperatureC, model.thermal);
   const brakes = computeBrakeTorques(
     chassis,
     tyres,
@@ -436,6 +597,7 @@ export function stepVehicle(
     input.handbrake,
     axleLoads.nonDrivenN,
     grip.peakFrictionCoefficient,
+    brakeFadeScale,
   );
 
   const brakeTorqueNm = applyBrakeToWheel(
@@ -511,7 +673,8 @@ export function stepVehicle(
 
   // Body forces. The non-driven axle brakes the chassis directly, since its rotation
   // is not simulated.
-  const dragForceN = computeDragForceN(chassis, state.velocityMs);
+  const slipstreamFraction = environment.slipstreamFraction ?? 0;
+  const dragForceN = computeDragForceN(chassis, state.velocityMs, 1 - slipstreamFraction);
   const rollingResistanceN = computeRollingResistanceN(
     chassis,
     tyres,
@@ -596,8 +759,23 @@ export function stepVehicle(
    * catches. Requiring the speed to be *shrinking* keeps this from ever pinning a car
    * that is pulling away.
    */
+  /*
+   * The second clause is stiction, and it is what keeps a stopped car stopped.
+   *
+   * Without it a car that had come to rest could be nudged back into motion by the
+   * residual tyre force of a wheel that had not *quite* stopped in the same tick — a
+   * velocity of order 1e-20 m/s, physically zero, but not zero, and therefore never
+   * snapped again because the shrink test compares against a speed that is already
+   * zero. The car then decayed asymptotically forever and the "comes fully to rest"
+   * guarantee quietly stopped holding.
+   *
+   * The threshold is a ten-thousandth of a millimetre per second. Nothing real moves
+   * that slowly, so treating it as static friction costs nothing: a car on any gradient
+   * a road actually has accelerates straight past it within a tick.
+   */
   const settlingToRest =
-    Math.abs(nextVelocity) < REST_EPSILON_MS && Math.abs(nextVelocity) < Math.abs(state.velocityMs);
+    Math.abs(nextVelocity) < REST_EPSILON_MS &&
+    (Math.abs(nextVelocity) < Math.abs(state.velocityMs) || state.velocityMs === 0);
 
   state.velocityMs = crossesRest || settlingToRest ? 0 : nextVelocity;
   state.previousAccelerationMs2 = accelerationMs2;
@@ -680,7 +858,7 @@ export function stepVehicle(
 
   // --- 6. Stall, direction and reporting -----------------------------------
 
-  let stalled = false;
+  let stalled = energyStarved;
   if (hasStalled(engine, state.engineRpm, state.engineRunning)) {
     state.engineRunning = false;
     state.engineRpm = 0;
@@ -746,6 +924,104 @@ export function stepVehicle(
     state.shiftFromGear = NEUTRAL_GEAR;
   }
 
+  // --- 7. Energy and heat --------------------------------------------------
+
+  /*
+   * Last in the tick, and deliberately so. Every input these need — how much torque the
+   * engine actually made, how hard the brakes were working, how much the tyres slipped —
+   * only exists once the rest of the step has run, and the results are read at the start
+   * of the *next* tick. That is the same one-tick-latency idiom `previousAccelerationMs2`
+   * and the perfect-shift reward already use, and it is what keeps the step a single
+   * straight-line pass rather than something that has to iterate to a fixed point.
+   */
+  const brakingPowerW =
+    Math.abs(brakeTorqueNm * state.wheelAngularVelocity) +
+    Math.abs(brakes.nonDrivenAxleForceN * state.velocityMs);
+
+  const energyTerms = computeEnergyDraw(model.energy, {
+    driveTorqueNm: engineTerms.driveTorqueNm,
+    wideOpenTorqueNm: engineTerms.wideOpenTorqueNm,
+    engineRpm: state.engineRpm,
+    engineRunning: state.engineRunning,
+    brakingPowerW,
+    extraDrawMjPerSecond: nitrous.extraDrawMjPerSecond,
+  });
+  state.energyMj = integrateEnergy(
+    state.energyMj,
+    model.energy,
+    energyTerms.drawMjPerSecond,
+    dt,
+  );
+
+  const engineHeatWatts = engineHeatW(
+    energyTerms.fuelPowerW,
+    energyTerms.crankPowerW,
+    boostHeatW(model.induction, state.boostBar),
+    nitrous.heatW,
+  );
+  state.engineTemperatureC = stepEngineTemperature(model.thermal, {
+    temperatureC: state.engineTemperatureC,
+    heatW: engineHeatWatts,
+    ambientC: ambientTemperatureC,
+    speedMs: state.velocityMs,
+    deltaSeconds: dt,
+  });
+
+  const brakeHeatWatts = brakeHeatW(
+    brakeTorqueNm,
+    state.wheelAngularVelocity,
+    brakes.nonDrivenAxleForceN,
+    state.velocityMs,
+  );
+  state.brakeTemperatureC = stepBrakeTemperature(
+    model.thermal,
+    state.brakeTemperatureC,
+    brakeHeatWatts,
+    ambientTemperatureC,
+    state.velocityMs,
+    dt,
+  );
+
+  /*
+   * Slip speed, not slip ratio: heat is energy, and energy is force times the distance
+   * the rubber actually dragged over the road. A wheel spinning at 3 m/s under 6 kN is
+   * putting 18 kW into itself, which is why a burnout heats tyres in seconds and a
+   * motorway cruise takes minutes.
+   */
+  const slipSpeedMs = Math.abs(
+    state.wheelAngularVelocity * tyres.radiusM - forwardSpeedMs(state.velocityMs, state.facing),
+  );
+  const tyreHeatWatts = tyreHeatW(
+    localTractionForceN,
+    slipSpeedMs,
+    rollingResistanceN,
+    state.velocityMs,
+  );
+  state.tyreTemperatureC = stepTyreTemperature(
+    model.thermal,
+    state.tyreTemperatureC,
+    tyreHeatWatts,
+    ambientTemperatureC,
+    state.velocityMs,
+    dt,
+  );
+
+  const engineDerateSpan = model.thermal.engineDerateFullC - model.thermal.engineDerateStartC;
+  const brakeFadeSpan = model.thermal.brakeFadeFullC - model.thermal.brakeFadeStartC;
+  const wear: WearStress = {
+    engineHeatStress:
+      engineDerateSpan > 0
+        ? clamp01((state.engineTemperatureC - model.thermal.engineDerateStartC) / engineDerateSpan)
+        : 0,
+    brakeHeatStress:
+      brakeFadeSpan > 0
+        ? clamp01((state.brakeTemperatureC - model.thermal.brakeFadeStartC) / brakeFadeSpan)
+        : 0,
+    clutchSlipEnergyJ: Math.abs(solution.clutchTorqueNm * solution.slipRad) * dt,
+    tyreScrubM: slipSpeedMs * dt,
+    overRevRpm: Math.max(0, state.engineRpm - engine.redlineRpm),
+  };
+
   state.tick = previous.tick + 1;
 
   return {
@@ -778,6 +1054,20 @@ export function stepVehicle(
       laneChangeRefused,
       lateralSpeedMs,
       turnaroundRefused: directionResult.turnaroundRefused,
+      energyDrawMjPerSecond: energyTerms.drawMjPerSecond,
+      energyEfficiency: energyTerms.efficiency,
+      energyStarved,
+      engineHeatW: engineHeatWatts,
+      brakeHeatW: brakeHeatWatts,
+      tyreHeatW: tyreHeatWatts,
+      engineHeatDerate: heatDerate,
+      brakeFadeScale,
+      tyreTemperatureGrip: tyreGripFactor,
+      engineTorqueScale,
+      blowOff,
+      nitrousTriggered: nitrous.triggered,
+      slipstreamFraction,
+      wear,
     },
   };
 }

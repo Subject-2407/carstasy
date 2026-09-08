@@ -1,0 +1,121 @@
+{
+  "id": "vehicle_sedan_001",
+  "displayName": "Seiran",
+  "generatedBy": "tools/asset-forge from packages/game-data — edit the model, not this file",
+  "sprite": {
+    "sizeClass": "sedan",
+    "canvasWidth": 128,
+    "canvasHeight": 64,
+    "originX": 64,
+    "originY": 56,
+    "wheelCentres": [
+      {
+        "x": 87,
+        "y": 51
+      },
+      {
+        "x": 42,
+        "y": 51
+      }
+    ],
+    "attachmentPoints": {
+      "front_bumper": {
+        "x": 99,
+        "y": 50
+      },
+      "rear_bumper": {
+        "x": 26,
+        "y": 50
+      },
+      "side_skirt": {
+        "x": 64,
+        "y": 52
+      },
+      "hood": {
+        "x": 90,
+        "y": 42
+      },
+      "spoiler": {
+        "x": 30,
+        "y": 39
+      },
+      "roof": {
+        "x": 58,
+        "y": 33
+      },
+      "headlight": {
+        "x": 96,
+        "y": 45
+      },
+      "taillight": {
+        "x": 26,
+        "y": 41
+      },
+      "exhaust": {
+        "x": 27,
+        "y": 52
+      },
+      "mirror": {
+        "x": 77,
+        "y": 39
+      },
+      "front_splitter": {
+        "x": 101,
+        "y": 53
+      },
+      "rear_diffuser": {
+        "x": 25,
+        "y": 53
+      },
+      "fender": {
+        "x": 87,
+        "y": 45
+      },
+      "door": {
+        "x": 62,
+        "y": 44
+      },
+      "window": {
+        "x": 62,
+        "y": 37
+      },
+      "wheel": {
+        "x": 87,
+        "y": 51
+      },
+      "brake_caliper": {
+        "x": 87,
+        "y": 51
+      },
+      "neon": {
+        "x": 64,
+        "y": 55
+      },
+      "decal": {
+        "x": 62,
+        "y": 45
+      },
+      "accessory": {
+        "x": 58,
+        "y": 32
+      },
+      "brakes": {
+        "x": 87,
+        "y": 51
+      },
+      "forced_induction": {
+        "x": 90,
+        "y": 40
+      },
+      "body_kit": {
+        "x": 64,
+        "y": 47
+      }
+    },
+    "bodyBaselineY": 53,
+    "pixelScale": 1,
+    "lighting": "runtime",
+    "direction": "side",
+    "modular": true
+  }
+}
