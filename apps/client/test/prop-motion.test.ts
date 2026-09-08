@@ -3,12 +3,14 @@ import {
   BEACON_BLINK_PERIOD_SECONDS,
   GLOW_ALPHA_STEPS,
   GLOW_STEP_SECONDS,
+  SIGN_GLOW_PULSE_PERIOD_SECONDS,
   SWAY_CYCLE,
   SWAY_STEP_SECONDS,
   beaconLit,
   glowAlpha,
   glowKeyFor,
   phaseOf,
+  signGlowPulse,
   swayFrameIndex,
   swayFrameKeys,
 } from '../src/world/prop-motion.js';
@@ -171,6 +173,44 @@ describe('beaconLit', () => {
   it('repeats every period, forever', () => {
     for (const t of [0, 0.3, 0.7, 1.19]) {
       expect(beaconLit(t + BEACON_BLINK_PERIOD_SECONDS * 50)).toBe(beaconLit(t));
+    }
+  });
+});
+
+describe('signGlowPulse', () => {
+  it('starts and ends its cycle at the bottom of the breath', () => {
+    expect(signGlowPulse(0)).toBeCloseTo(0, 5);
+    expect(signGlowPulse(SIGN_GLOW_PULSE_PERIOD_SECONDS)).toBeCloseTo(0, 5);
+  });
+
+  it('reaches the top of the breath at the cycle’s midpoint', () => {
+    expect(signGlowPulse(SIGN_GLOW_PULSE_PERIOD_SECONDS / 2)).toBeCloseTo(1, 5);
+  });
+
+  it('never leaves 0..1', () => {
+    for (let t = 0; t < SIGN_GLOW_PULSE_PERIOD_SECONDS * 3; t += SIGN_GLOW_PULSE_PERIOD_SECONDS / 37) {
+      const value = signGlowPulse(t);
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('moves continuously rather than in steps, unlike glowAlpha', () => {
+    // The one thing that makes it a different function rather than a slower glowAlpha:
+    // consecutive instants are close together, not snapped to one of a short ladder.
+    let previous = signGlowPulse(0);
+    let maxStep = 0;
+    for (let t = 0.001; t < SIGN_GLOW_PULSE_PERIOD_SECONDS; t += 0.001) {
+      const value = signGlowPulse(t);
+      maxStep = Math.max(maxStep, Math.abs(value - previous));
+      previous = value;
+    }
+    expect(maxStep).toBeLessThan(0.01);
+  });
+
+  it('repeats every period, forever', () => {
+    for (const t of [0, 0.7, 1.9, 3.3]) {
+      expect(signGlowPulse(t + SIGN_GLOW_PULSE_PERIOD_SECONDS * 25)).toBeCloseTo(signGlowPulse(t), 9);
     }
   });
 });

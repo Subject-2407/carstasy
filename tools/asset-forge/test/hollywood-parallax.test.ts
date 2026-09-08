@@ -59,7 +59,8 @@ const SOLID_PANELS = [
  * a neutral grey would be a window with the light off.
  */
 const GLOW_PANELS = [
-  'hollywood/skyline_far_glow_01.png',
+  'hollywood/skyline_far_core_01.png',
+  'hollywood/skyline_far_halo_01.png',
   'hollywood/skyline_far_beacon_01.png',
   'hollywood/skyline_canyon_glow_01.png',
   'hollywood/skyline_mid_glow_01.png',
@@ -72,10 +73,12 @@ describe('the Hollywood parallax set', () => {
       'hollywood/skyline_canyon_01.png',
       'hollywood/skyline_canyon_glow_01.png',
       'hollywood/skyline_far_01.png',
-      // The transmitter's beacon is its own panel, so its blink can run on a clock the
-      // sign's own floodlighting does not share.
+      // The transmitter's beacon, and the sign's own core and halo, are each their own
+      // panel, so all three can animate on their own clock rather than the flat rate
+      // every other emissive companion answers to.
       'hollywood/skyline_far_beacon_01.png',
-      'hollywood/skyline_far_glow_01.png',
+      'hollywood/skyline_far_core_01.png',
+      'hollywood/skyline_far_halo_01.png',
       'hollywood/skyline_mid_01.png',
       'hollywood/skyline_mid_glow_01.png',
       'hollywood/terrazzo_star_01.png',
@@ -367,11 +370,15 @@ describe('the hills are chaparral, not concrete', () => {
 describe('the emissive companions', () => {
   it('match their panel exactly, so a lit window lands on a window', () => {
     const pairs: readonly [string, string][] = [
-      ['hollywood/skyline_far_01.png', 'hollywood/skyline_far_glow_01.png'],
+      ['hollywood/skyline_far_01.png', 'hollywood/skyline_far_core_01.png'],
       // Its own panel rather than a slot on the sign's, but still the ridge's own
       // canvas size — that is what keeps its beacon pixel-locked to the mast when the
       // client scrolls the two layers by the identical factor.
       ['hollywood/skyline_far_01.png', 'hollywood/skyline_far_beacon_01.png'],
+      // Same reasoning, same size: the halo is drawn against the identical letter
+      // positions as the core, on a canvas the same size as the panel both sit in
+      // front of.
+      ['hollywood/skyline_far_01.png', 'hollywood/skyline_far_halo_01.png'],
       ['hollywood/skyline_canyon_01.png', 'hollywood/skyline_canyon_glow_01.png'],
       ['hollywood/skyline_mid_01.png', 'hollywood/skyline_mid_glow_01.png'],
     ];
@@ -448,7 +455,8 @@ describe('the emissive companions', () => {
 
   it('puts the sign’s glow on the sign', () => {
     const base = asset('hollywood/skyline_far_01.png');
-    const glow = asset('hollywood/skyline_far_glow_01.png');
+    const core = asset('hollywood/skyline_far_core_01.png');
+    const halo = asset('hollywood/skyline_far_halo_01.png');
     const white = hexesOf('white');
 
     /*
@@ -469,9 +477,13 @@ describe('the emissive companions', () => {
       }
       if (whiteInRow > 12) signRows.add(y);
     }
+    // The union of the two — the sign at the peak of its breath, core and halo both at
+    // full strength, which is the state that has to cover the whole sign.
     const glowRows = new Set<number>();
-    for (let y = 0; y < glow.height; y++) {
-      for (let x = 0; x < glow.width; x++) if (glow.isOpaque(x, y)) glowRows.add(y);
+    for (let y = 0; y < core.height; y++) {
+      for (let x = 0; x < core.width; x++) {
+        if (core.isOpaque(x, y) || halo.isOpaque(x, y)) glowRows.add(y);
+      }
     }
     expect(signRows.size).toBeGreaterThan(4);
     for (const row of signRows) expect(glowRows.has(row), `sign row ${row} is unlit`).toBe(true);
@@ -514,6 +526,73 @@ describe('the transmitter beacon', () => {
     const beaconGlow = asset('hollywood/skyline_far_beacon_01.png');
     expect(beaconGlow.opaqueCount()).toBeGreaterThan(0);
     expect(beaconGlow.opaqueCount()).toBeLessThan(10);
+  });
+});
+
+describe('the sign’s core and halo', () => {
+  it('never draw the same pixel — core and halo are a strict split, not two overlapping copies', () => {
+    /*
+     * The property `forgeRidgeFarGlowHalo` exists to guarantee. Two additive layers
+     * composited on screen do not overwrite each other the way two drawing calls onto
+     * one shared canvas do, so any pixel opaque in both would double its own light
+     * every frame — brightest exactly where a concave glyph's dilation happened to
+     * land back on its own shape, which is precisely the kind of seam that would only
+     * show up after dark.
+     */
+    const core = asset('hollywood/skyline_far_core_01.png');
+    const halo = asset('hollywood/skyline_far_halo_01.png');
+    let overlap = 0;
+    for (let y = 0; y < core.height; y++) {
+      for (let x = 0; x < core.width; x++) {
+        if (core.isOpaque(x, y) && halo.isOpaque(x, y)) overlap++;
+      }
+    }
+    expect(overlap).toBe(0);
+  });
+
+  it('is smaller alone than the sign has ever read before — the floor of the breath', () => {
+    /*
+     * The whole reason for the split: at the bottom of its breath the client shows the
+     * core with the halo faded to nothing, and that has to reach visibly less far from
+     * the letters than the fixed glow this pair replaces, not the same extent with
+     * fewer pixels lit somewhere inside it. Measured as how far the furthest lit column
+     * of each sits from the nearest column the sign's own letters occupy — the halo, by
+     * definition, only ever adds columns further out than the core already reaches.
+     */
+    const white = hexesOf('white');
+    const day = asset('hollywood/skyline_far_01.png');
+    const signColumns = new Set<number>();
+    for (let y = 0; y < day.height; y++) {
+      for (let x = 0; x < day.width; x++) {
+        const pixel = day.get(x, y);
+        if (pixel !== null && white.has(rgbToHex(pixel))) signColumns.add(x);
+      }
+    }
+    expect(signColumns.size).toBeGreaterThan(4);
+
+    const farthestColumn = (canvas: PixelCanvas): number => {
+      let reach = 0;
+      for (let y = 0; y < canvas.height; y++) {
+        for (let x = 0; x < canvas.width; x++) {
+          if (!canvas.isOpaque(x, y)) continue;
+          let nearest = Infinity;
+          for (const signX of signColumns) nearest = Math.min(nearest, Math.abs(x - signX));
+          reach = Math.max(reach, nearest);
+        }
+      }
+      return reach;
+    };
+
+    const core = asset('hollywood/skyline_far_core_01.png');
+    const halo = asset('hollywood/skyline_far_halo_01.png');
+    expect(farthestColumn(halo)).toBeGreaterThan(farthestColumn(core));
+  });
+
+  it('is sparse, like the halo it always was, not a solid ring', () => {
+    const halo = asset('hollywood/skyline_far_halo_01.png');
+    const coverage = halo.opaqueCount() / (halo.width * halo.height);
+    expect(coverage).toBeGreaterThan(0);
+    expect(coverage).toBeLessThan(0.05);
   });
 });
 

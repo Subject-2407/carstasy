@@ -78,7 +78,9 @@ const LAYERS: readonly PreviewLayer[] = [
     panel: 'hollywood/skyline_far_01.png',
     factor: 0.1,
     yOffsetPx: FACADE_SCREEN_Y - 128,
-    glow: 'hollywood/skyline_far_glow_01.png',
+    // The sign's steady core only — the halo now breathes on its own layer, which this
+    // single-glow preview schema has no slot for.
+    glow: 'hollywood/skyline_far_core_01.png',
   },
   {
     panel: 'hollywood/skyline_canyon_01.png',

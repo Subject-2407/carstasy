@@ -586,8 +586,10 @@ export function hollywoodArea(): AreaDefinition {
         depth: 2,
         factor: 0.005,
         assetId: 'env_hollywood_skyline_far_01',
-        // The sign, floodlit.
-        emissiveAssetId: 'env_hollywood_skyline_far_glow_01',
+        // The sign's steady core — on whenever the lights are, at whatever level the
+        // hour has already set. The halo that used to be baked into this same panel is
+        // `skyline_far_halo` now, so it can breathe independently of this one.
+        emissiveAssetId: 'env_hollywood_skyline_far_core_01',
         tile: true,
         yOffsetPx: FACADE_SCREEN_Y - 128,
       },
@@ -610,6 +612,21 @@ export function hollywoodArea(): AreaDefinition {
         // whether *that* repeats — a validator rejects a tiled layer with no day
         // artwork, correctly, since it would otherwise be silently drawing nothing.
         emissiveAssetId: 'env_hollywood_skyline_far_beacon_01',
+        yOffsetPx: FACADE_SCREEN_Y - 128,
+      },
+      /*
+       * The halo around the sign's core, same reasoning as the beacon above: sharing
+       * `skyline_far`'s factor and offset keeps it pixel-locked to the sign, and its
+       * own layer is what lets the client fade it in and out on its own clock
+       * (`signGlowPulse`) — full strength at the peak of the breath reconstructs the
+       * sign exactly as it always looked; faded out at the trough leaves only the core,
+       * which is smaller than the sign has ever read before this.
+       */
+      {
+        id: 'skyline_far_halo',
+        depth: 2.6,
+        factor: 0.005,
+        emissiveAssetId: 'env_hollywood_skyline_far_halo_01',
         yOffsetPx: FACADE_SCREEN_Y - 128,
       },
       {

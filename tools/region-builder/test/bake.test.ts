@@ -145,15 +145,17 @@ describe('the Hollywood corridor is valid data', () => {
     // Six before the environment pass. `clouds` and `skyline_canyon` were added: the
     // first is the only thing in the renderer that moves without the camera, the second
     // is a third hillside distance between the sign's ridge and the boulevard's roofs.
-    // `skyline_far_beacon` is the transmitter's obstruction light, split onto its own
-    // layer so it can blink on a clock the sign's own floodlighting does not share.
-    expect(definition.parallaxLayers.length).toBe(9);
+    // `skyline_far_beacon` and `skyline_far_halo` are the transmitter's obstruction
+    // light and the halo around the sign's own core, each split onto its own layer so
+    // it can animate on a clock the sign's steady core does not share.
+    expect(definition.parallaxLayers.length).toBe(10);
     expect(definition.parallaxLayers.filter((layer) => layer.factor === 1).length).toBe(1);
     expect(definition.parallaxLayers.map((layer) => layer.id)).toEqual([
       'sky',
       'clouds',
       'skyline_far',
       'skyline_far_beacon',
+      'skyline_far_halo',
       'skyline_canyon',
       'buildings_mid',
       'buildings_main',
