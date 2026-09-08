@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   PALETTE_HEX_SET,
+  PART_CATALOGUE,
   VEHICLE_SEDAN_001,
   getPaletteColour,
   getVehicleSpriteContract,
@@ -174,18 +175,52 @@ describe('encodePng', () => {
 describe('sedan_001 sprite set', () => {
   const sprites = forgeSedanSprites();
 
-  it('produces the base pair, a wheel rotation set and lights', () => {
-    expect([...sprites.keys()].sort()).toEqual([
-      'sprites/base/body_left.png',
-      'sprites/base/body_right.png',
-      'sprites/lights/lights_on.png',
-      'sprites/wheels/wheel_01.png',
-      'sprites/wheels/wheel_02.png',
-      'sprites/wheels/wheel_03.png',
-      'sprites/wheels/wheel_04.png',
-      'sprites/wheels/wheel_05.png',
-      'sprites/wheels/wheel_06.png',
-    ]);
+  it('produces the base pair and one sprite per fitted-able part', () => {
+    /*
+     * Not an exact list any more, and that is the point. The set is derived from the
+     * catalogue: every part that declares artwork and has a mount on this car gets a
+     * file, so authoring a part is a data edit and the art arrives on the next forge run.
+     * Pinning the exact filenames here would have turned "add a bumper" into "add a
+     * bumper and update a test", which is the coupling the whole arrangement removes.
+     *
+     * What is asserted instead is the shape: the base pair is always there, wheels come
+     * as a six-frame rotation set, and every other entry lives under `components/` where
+     * the validator and the client's asset resolver both expect to find it.
+     */
+    const keys = [...sprites.keys()].sort();
+    expect(keys).toContain('sprites/base/body_right.png');
+    expect(keys).toContain('sprites/base/body_left.png');
+
+    const parts = keys.filter((key) => !key.startsWith('sprites/base/'));
+    expect(parts.length).toBeGreaterThan(20);
+    for (const key of parts) {
+      expect(key, key).toMatch(/^sprites\/components\/[a-z0-9_]+\/[a-z0-9_]+\.png$/);
+    }
+
+    // Six frames of the factory steel wheel, numbered from the resting one.
+    for (let frame = 1; frame <= WHEEL_FRAME_COUNT; frame++) {
+      expect(keys).toContain(`sprites/components/wheel/steel_0${frame}.png`);
+    }
+  });
+
+  it('gives every catalogue part with a mount on this car a sprite', () => {
+    /*
+     * The other half of the contract, checked from the catalogue's side: a part whose
+     * artwork never got forged is a car that silently draws nothing where a bumper
+     * should be, and nothing else in the build would notice.
+     */
+    for (const part of PART_CATALOGUE) {
+      if (part.sprite === null) continue;
+      const classes = part.compatibility.sizeClasses;
+      if (classes !== undefined && !classes.includes('sedan')) continue;
+      if (VEHICLE_SEDAN_001.sprite.attachmentPoints[part.slot] === undefined) continue;
+
+      const expected =
+        part.slot === 'wheel'
+          ? `sprites/components/wheel/${part.sprite.variant}_01.png`
+          : `sprites/components/${part.slot}/${part.sprite.variant}.png`;
+      expect(sprites.has(expected), `${part.id} -> ${expected}`).toBe(true);
+    }
   });
 
   it('spans a quarter turn with the wheel frames, because the rim is four-fold', () => {

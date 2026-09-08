@@ -39,7 +39,7 @@ import { InputManager } from '../input/input-manager.js';
 import { EngineAudio } from '../audio/engine-audio.js';
 import { registerVehicleDebugSection } from '../ui/vehicle-debug-section.js';
 import { HUD_TOP_PX } from '../ui/hud-layout.js';
-import engineManifest from '../../../../assets/vehicles/meridian/vehicle_sedan_001/metadata/audio.json';
+import engineManifest from '../../../../assets/vehicles/touya/vehicle_sedan_001/metadata/audio.json';
 import type { EngineAudioManifest } from '@carstasy/audio-forge';
 
 export const DRIVING_SCENE_KEY = 'driving';

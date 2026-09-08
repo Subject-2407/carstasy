@@ -14,7 +14,7 @@
  */
 
 import type { SurfaceType, TyreSpec } from '@carstasy/shared-types';
-import { getSurfaceProperties } from '@carstasy/game-data';
+import { REFERENCE_AIR_TEMPERATURE_C, getSurfaceProperties } from '@carstasy/game-data';
 import { SINGLE_LANE_ENVIRONMENT } from './lane.js';
 import type { LaneEnvironment } from './lane.js';
 
@@ -55,6 +55,26 @@ export interface VehicleEnvironment {
    * why the Phase 1 test strip and every existing fixture need not supply it.
    */
   roadBounds?: { minM: number; maxM: number };
+  /**
+   * Outside air temperature, °C, taken from the region's `WeatherState`.
+   *
+   * Resolved by the caller like everything else here. The sim never reads a weather
+   * condition and decides how warm it is — that would give the thermal model, the grip
+   * model and the audio layer three independent opinions about the same afternoon.
+   *
+   * Optional, and defaulting to the reference day the vehicle data is quoted at, so the
+   * Phase 1 test strip and every existing fixture keep working unchanged.
+   */
+  ambientTemperatureC?: number;
+  /**
+   * Fraction of this vehicle's aerodynamic drag removed by sitting in another's wake,
+   * `0..1` (Vehicle Feature Design §38).
+   *
+   * Resolved by the caller because only the caller knows the other vehicles exist —
+   * `slipstream.ts` has the functions for working it out. The sim reads a number and
+   * never asks where it came from, which is what keeps one step replayable in isolation.
+   */
+  slipstreamFraction?: number;
 }
 
 /** A flat, dry test strip. The Phase 1 default. */
@@ -63,6 +83,7 @@ export const DRY_ASPHALT_ENVIRONMENT: Readonly<VehicleEnvironment> = Object.free
   gripMultiplier: 1,
   slopeRatio: 0,
   lane: SINGLE_LANE_ENVIRONMENT,
+  ambientTemperatureC: REFERENCE_AIR_TEMPERATURE_C,
 });
 
 export interface ResolvedGrip {
@@ -92,15 +113,37 @@ export interface ResolvedGrip {
  * The tyre supplies peak grip and how sharply it lets go; the surface scales that
  * peak and decides what a full slide retains.
  */
-export function resolveGrip(tyres: TyreSpec, environment: VehicleEnvironment): ResolvedGrip {
+/**
+ * Vehicle-side modifiers folded into grip at the moment it is resolved.
+ *
+ * They arrive here rather than being applied afterwards because
+ * `peakFrictionCoefficient` is read by five separate things — the published state, the
+ * tyre force, the traction limit, the turnaround authority and the lane-change rate —
+ * and a multiplier applied at only some of them would mean the grip number the HUD
+ * shows is not the grip the car has. One place, or they drift.
+ */
+export interface GripModifiers {
+  /** Multiplier on peak grip. Tyre temperature (`thermal.ts`) is what supplies it. */
+  gripScale?: number;
+  /** Multiplier on how much grip survives a full slide. A locked differential helps. */
+  slidingGripScale?: number;
+}
+
+export function resolveGrip(
+  tyres: TyreSpec,
+  environment: VehicleEnvironment,
+  modifiers: GripModifiers = {},
+): ResolvedGrip {
   const properties = getSurfaceProperties(environment.surface);
   const multiplier = environment.gripMultiplier < 0 ? 0 : environment.gripMultiplier;
+  const gripScale = modifiers.gripScale ?? 1;
+  const slidingScale = modifiers.slidingGripScale ?? 1;
 
   return {
     surface: environment.surface,
     peakFrictionCoefficient:
-      tyres.peakFrictionCoefficient * properties.gripMultiplier * multiplier,
-    slidingGripRatio: properties.slidingGripRatio,
+      tyres.peakFrictionCoefficient * properties.gripMultiplier * multiplier * gripScale,
+    slidingGripRatio: Math.min(1, properties.slidingGripRatio * slidingScale),
     accelerationMultiplier: properties.accelerationMultiplier,
     rollingResistanceMultiplier: properties.rollingResistanceMultiplier,
     audioTag: properties.audioTag,
@@ -115,8 +158,20 @@ export function resolveGrip(tyres: TyreSpec, environment: VehicleEnvironment): R
  * tyres are to letting go, and for the perfect-shift check, which refuses to reward a
  * shift made while the wheels are already past it.
  */
-export function tractionLimitN(grip: ResolvedGrip, normalLoadN: number): number {
-  return normalLoadN <= 0 ? 0 : grip.peakFrictionCoefficient * normalLoadN;
+export function tractionLimitN(
+  grip: ResolvedGrip,
+  normalLoadN: number,
+  /**
+   * Fraction of that grip the driven axle can actually use, from the differential
+   * (Vehicle Feature Design §33).
+   *
+   * A parameter rather than folded into `ResolvedGrip`, because a differential does
+   * nothing whatever for the *undriven* axle: rolling it into the resolved grip would
+   * have quietly made an open diff worse at braking, which is not a thing that happens.
+   */
+  usableFraction = 1,
+): number {
+  return normalLoadN <= 0 ? 0 : grip.peakFrictionCoefficient * usableFraction * normalLoadN;
 }
 
 /**

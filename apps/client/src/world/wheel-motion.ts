@@ -111,11 +111,31 @@ export function wheelFrameFor(turns: number): number {
   return Math.min(WHEEL_FRAME_COUNT - 1, Math.floor(wrapped * WHEEL_FRAME_COUNT));
 }
 
-/** Texture keys the wheel set needs, in frame order. */
-export function wheelTextureKeys(model: VehicleModel): string[] {
+/**
+ * The wheel a vehicle falls back to when nothing says otherwise.
+ *
+ * Every vehicle has a `wheel` slot and it is required, so in practice the build always
+ * names one. The fallback exists for the moment before a build is resolved and for
+ * fixtures that do not care, not as a normal path.
+ */
+export const DEFAULT_WHEEL_VARIANT = 'steel';
+
+/**
+ * Texture keys the wheel set needs, in frame order.
+ *
+ * Keyed by the fitted wheel's variant, because wheels are a part like any other now:
+ * `vehicle_sedan_001_wheel_forged_03` is the third frame of the forged rim, and lives
+ * at `sprites/components/wheel/forged_03.png`. There is deliberately no separate rule
+ * for the factory wheel — it is simply the `steel` variant, which is what keeps the
+ * asset resolver down to one branch instead of one plus an exception.
+ */
+export function wheelTextureKeys(
+  model: VehicleModel,
+  variant: string = DEFAULT_WHEEL_VARIANT,
+): string[] {
   return Array.from(
     { length: WHEEL_FRAME_COUNT },
-    (_, frame) => `${model.id}_wheel_0${frame + 1}`,
+    (_, frame) => `${model.id}_wheel_${variant}_0${frame + 1}`,
   );
 }
 

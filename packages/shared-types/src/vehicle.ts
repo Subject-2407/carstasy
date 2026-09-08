@@ -14,16 +14,20 @@ import type {
   GarageId,
   PartId,
   PlayerId,
-  UpgradeId,
   VehicleId,
   VehicleModelId,
 } from './ids.js';
 import type {
+  Aspiration,
   BrandTier,
   DriveType,
   DrivelineState,
+  DifferentialType,
+  EngineLayout,
   Facing,
+  FuelType,
   GearIndex,
+  PartSlot,
   SurfaceType,
   TransmissionType,
   VehicleCategory,
@@ -129,6 +133,15 @@ export interface ChassisSpec {
   /** Collision box in world metres. */
   bodyLengthM: number;
   bodyHeightM: number;
+  /**
+   * How well the structure survives an impact. `1` is a stock steel monocoque.
+   *
+   * Its own number rather than a function of mass, because the two genuinely come
+   * apart: a carbon panel is lighter *and* less forgiving, a roll cage is heavier
+   * *and* stronger, and a system that inferred toughness from kerb weight could
+   * express neither (Vehicle Feature Design §12.2, §37).
+   */
+  structuralToughness: number;
 }
 
 /**
@@ -157,6 +170,274 @@ export interface PerfectShiftSpec {
   torqueRecoveryFraction: number;
   /** Seconds the recovery boost is applied over. */
   rewardDurationSeconds: number;
+}
+
+/**
+ * What kind of machine this is, mechanically (Vehicle Feature Design §5, §21).
+ *
+ * Identity data with real consequences, not flavour text. `fuelType` gates the whole
+ * part catalogue through §48's compatibility matrix; `cylinderCount` sets the engine's
+ * firing frequency and therefore what it sounds like; `layout` and `displacementLitres`
+ * are what compose into a readable name — "5.0L Twin-Turbo V8" — instead of the UI
+ * dumping the fitted part list at the player.
+ *
+ * An electric powertrain sets `layout: 'motor'` and `cylinderCount: 0`. Anything
+ * deriving a firing frequency must check for that rather than dividing by it.
+ */
+export interface PowertrainSpec {
+  fuelType: FuelType;
+  layout: EngineLayout;
+  /** `0` for an electric motor. */
+  cylinderCount: number;
+  /** Swept volume in litres. `0` for an electric motor. */
+  displacementLitres: number;
+  aspiration: Aspiration;
+}
+
+/**
+ * The onboard energy store (Vehicle Feature Design §9).
+ *
+ * Measured in **megajoules**, not litres or kilowatt-hours, and that is the whole
+ * point: one number covers a petrol tank, a diesel tank and a battery, so the sim has
+ * a single depletion model instead of three. Litres and kWh are a *display* concern —
+ * `@carstasy/game-data` converts using the fuel type's energy density, and the HUD
+ * shows a diesel driver litres and an EV driver kWh without the physics knowing.
+ *
+ * A full 60-litre petrol tank is about 2050 MJ; a 75 kWh battery is 270 MJ. The
+ * enormous difference is real — an EV converts far more of it into motion — and it is
+ * `peakEfficiency` that expresses that rather than a fudge on the capacity.
+ */
+export interface EnergySpec {
+  /** Usable energy on board when full, megajoules. */
+  capacityMj: number;
+  /** Fraction of capacity at which the low-energy warning lights. */
+  reserveFraction: number;
+  /**
+   * Fraction below which the powertrain derates to a limp mode.
+   *
+   * Deliberately not zero. Running a tank to nothing at speed with no warning is the
+   * least fun failure a driving game can produce, so the last few percent buy the
+   * player a slow crawl to a pump instead of a dead stop in a lane.
+   */
+  limpFraction: number;
+  /** Power ceiling while limping, as a fraction of normal. */
+  limpPowerFraction: number;
+  /** Brake thermal efficiency at best load, `0..1` — fuel energy reaching the crank. */
+  peakEfficiency: number;
+  /**
+   * Efficiency at light load, `0..1`.
+   *
+   * Lower than peak for anything with a throttle plate: a petrol engine ambling along
+   * at 15% load is fighting its own intake vacuum. Diesels and motors barely care,
+   * which is why the two numbers sit close together for them and far apart for petrol.
+   */
+  lightLoadEfficiency: number;
+  /** Energy consumed per second at idle doing no work, megajoules. */
+  idleDrawMjPerSecond: number;
+  /** Fraction of braking energy returned to the store. `0` for anything but an EV. */
+  regenerativeBrakingFraction: number;
+}
+
+/**
+ * The thermal model (Vehicle Feature Design §10, §10a).
+ *
+ * Heat exists here for one design reason: without it, a big-power build has no
+ * natural downside and §7A's "no best build" rule has nothing to bite on. A stock car
+ * driven normally should never see any of these thresholds; a 600 hp build on its
+ * fourth consecutive full-throttle pull absolutely should.
+ *
+ * Every capacity is in kilojoules per kelvin and every cooling rate in kilowatts per
+ * kelvin of excess over ambient, so the whole model is one linear ODE per subsystem
+ * that a fixed 60 Hz step integrates exactly. Ram-air terms scale that cooling with
+ * road speed, which is what makes sitting still in traffic the hot case and why a
+ * cool-down lap works.
+ */
+export interface ThermalSpec {
+  /** Engine plus coolant mass, kJ/K. Large means slow to warm and slow to cook. */
+  engineHeatCapacityKjPerK: number;
+  /** Radiator and block losses at rest, kW per kelvin above ambient. */
+  engineCoolingKwPerK: number;
+  /** Extra cooling per m/s of road speed, kW/K/(m/s). Air through the radiator. */
+  engineCoolingRamKwPerKPerMs: number;
+  /** Where the thermostat holds a healthy engine, °C. Peak efficiency lives here. */
+  engineOperatingC: number;
+  /** Power starts being pulled above this, °C. */
+  engineDerateStartC: number;
+  /** Full derate reached here, °C. */
+  engineDerateFullC: number;
+  /** Fraction of engine torque lost at full derate, `0..1`. */
+  engineMaxDerate: number;
+
+  brakeHeatCapacityKjPerK: number;
+  brakeCoolingKwPerK: number;
+  brakeCoolingRamKwPerKPerMs: number;
+  /** Fade begins above this, °C. */
+  brakeFadeStartC: number;
+  brakeFadeFullC: number;
+  /** Fraction of brake torque lost at full fade, `0..1`. */
+  brakeMaxFade: number;
+
+  tyreHeatCapacityKjPerK: number;
+  tyreCoolingKwPerK: number;
+  tyreCoolingRamKwPerKPerMs: number;
+  /** Where this compound grips best, °C. */
+  tyreOptimalC: number;
+  /**
+   * Half-width of the usable temperature window, kelvin.
+   *
+   * A road tyre has a wide, forgiving window and a slick has a narrow one — which is
+   * exactly why slicks are not simply the best tyre (§7A), and why the first lap on
+   * them is slower than the third.
+   */
+  tyreWindowC: number;
+  /** Grip multiplier at the edges of that window, `0..1`. */
+  tyreEdgeGripFraction: number;
+}
+
+/**
+ * An inclusive range a tunable value may take.
+ *
+ * One shape for every bound in the vehicle system — what the suspension allows, what
+ * the differential allows, what the resolved build allows — so a garage slider reads
+ * `min` and `max` off whatever it was handed without caring which produced it.
+ */
+export interface SetupRange {
+  min: number;
+  max: number;
+}
+
+/**
+ * Forced induction as a *system*, not a torque bonus (Vehicle Feature Design §26).
+ *
+ * A turbo that simply multiplied the curve would be a strictly better engine, which
+ * §7A forbids. What makes it a trade-off is that the boost has to arrive: below
+ * `spoolThresholdRpm` there is none, and above it there is a wait. So a big turbo is
+ * genuinely worse out of a slow corner than a small one and genuinely better down a
+ * straight, and the player feels which they chose rather than reading it.
+ *
+ * A naturally aspirated engine sets `peakBoostBar: 0` and `peakTorqueScale: 1`, and
+ * the whole model collapses to a multiply by one.
+ */
+export interface InductionSpec {
+  /** Peak gauge pressure, bar. `0` when naturally aspirated. */
+  peakBoostBar: number;
+  /** Seconds to climb from no boost to peak at full throttle above the threshold. */
+  spoolSeconds: number;
+  /** Seconds for boost to bleed away once the throttle closes. */
+  bleedSeconds: number;
+  /**
+   * Engine speed below which the compressor makes nothing useful.
+   *
+   * A belt-driven supercharger sets this near idle and `spoolSeconds` near zero,
+   * which is exactly the difference a player is buying when they choose one.
+   */
+  spoolThresholdRpm: number;
+  /** Crank torque multiplier at full boost. `1` when there is no boost to make. */
+  peakTorqueScale: number;
+  /** Heat added to the engine at full boost, kW. */
+  peakHeatKw: number;
+  /** Whether a wastegate flutter or blow-off should fire when the throttle shuts. */
+  blowOff: boolean;
+}
+
+/**
+ * The differential (Vehicle Feature Design §33).
+ *
+ * The sim carries one driven-wheel rotation rather than four, so a differential is
+ * expressed as what it does to the *axle*: how much of the load under it can actually
+ * be turned into forward force, and how predictable the axle is once it lets go. An
+ * open diff wastes grip through whichever wheel is lightest; a plate LSD does not,
+ * which is why a locked car launches harder and holds a slide more calmly.
+ */
+export interface DifferentialSpec {
+  type: DifferentialType;
+  /**
+   * Fraction of the driven axle's grip that reaches the road, `0..1`.
+   *
+   * The whole traction story in one number. Open sits near `0.85`; a race plate is
+   * `1.0`. It multiplies the traction limit, so it changes launches and corner exits
+   * without touching top speed — which is exactly the shape of a real diff upgrade.
+   */
+  tractionFraction: number;
+  /**
+   * Multiplier on how much grip survives a full slide.
+   *
+   * Above `1` a locked axle slides together and stays catchable; that is what makes a
+   * drift diff a drift diff rather than simply a grippier one.
+   */
+  slideStabilityScale: number;
+  /**
+   * Adjustable range for `VehicleSetup.differentialLock`, `0..1`.
+   *
+   * A fixed diff reports `min === max`, and the garage greys the slider out rather
+   * than the UI needing to know which types are adjustable.
+   */
+  lockRange: SetupRange;
+}
+
+/**
+ * A nitrous system (Vehicle Feature Design §35).
+ *
+ * Deliberately a *consumable* rather than a permanent gain: it is the one part in the
+ * catalogue whose benefit runs out, which makes when to use it a decision rather than
+ * a purchase. `null` on any vehicle with no bottle fitted.
+ */
+export interface NitrousSpec {
+  /** Seconds of continuous delivery from a full bottle. */
+  durationSeconds: number;
+  /** Extra crank torque while active, N*m. Added, not multiplied — a shot is a shot. */
+  torqueGainNm: number;
+  /** Heat added to the engine while active, kW. */
+  heatKw: number;
+  /** Below this the system will not arm, because the engine cannot take it. */
+  minRpm: number;
+  /** Extra energy burned while active, MJ/s. The engine is drinking harder too. */
+  extraDrawMjPerSecond: number;
+}
+
+/**
+ * Player-adjustable setup values (Vehicle Feature Design §55 SETUP).
+ *
+ * Distinct from parts on purpose: these are free to change, change back, and change
+ * again, so they belong on the owned vehicle rather than in a slot. What bounds them
+ * is the hardware — ride height range comes from the fitted suspension, differential
+ * lock from the fitted diff — which is what `VehicleSetupLimits` resolves.
+ */
+export interface VehicleSetup {
+  /** Ride height, metres, measured at the sill. Lower drops the centre of gravity. */
+  rideHeightM: number;
+  /**
+   * Tyre pressure, bar.
+   *
+   * Higher rolls with less resistance and heats up more slowly, and grips less. There
+   * is no correct answer, only an answer for a surface and a session length.
+   */
+  tyrePressureBar: number;
+  /** Differential lock, `0..1`. `0` is fully open. */
+  differentialLock: number;
+  /**
+   * Aero balance, `0..1`. `0` is all downforce at the front, `1` all at the rear.
+   *
+   * Only meaningful once something is making downforce; a stock car ignores it.
+   */
+  aeroBalance: number;
+  /**
+   * Final drive trim, as a multiplier on the gearbox's own final drive.
+   *
+   * Shorter accelerates harder and runs out of road speed; taller does the reverse.
+   * The single most legible tuning decision in the game, which is why it is exposed
+   * as one number rather than as six editable ratios.
+   */
+  finalDriveTrim: number;
+}
+
+/** The range each setup value may take, given what is currently bolted on. */
+export interface VehicleSetupLimits {
+  rideHeightM: SetupRange;
+  tyrePressureBar: SetupRange;
+  differentialLock: SetupRange;
+  aeroBalance: SetupRange;
+  finalDriveTrim: SetupRange;
 }
 
 /** Per-aspect ratings, `0..100` (SRS §11 additional). Derived, never hand-authored. */
@@ -191,8 +472,18 @@ export interface VehicleSpriteSpec {
   origin: PixelPoint;
   /** Wheel centres in canvas pixels, front first. */
   wheelCentres: readonly PixelPoint[];
-  /** Named mount points every modular part must align to. */
-  attachmentPoints: Readonly<Record<string, PixelPoint>>;
+  /**
+   * Mount points every modular part aligns to, keyed by the slot that mounts there.
+   *
+   * Keyed by `PartSlot` rather than by free-form strings so the artwork, the
+   * catalogue and the validator share one vocabulary: a part declaring
+   * `anchor: 'front_bumper'` is checked against the point of the same name, and a
+   * typo is a type error rather than a sprite that lands two pixels out.
+   *
+   * `Partial` because a vehicle need not offer every mount — nothing bolts to the
+   * roof of a convertible.
+   */
+  attachmentPoints: Readonly<Partial<Record<PartSlot, PixelPoint>>>;
   /** Baseline y of the body panel, for skirt and bodykit alignment. */
   bodyBaselineY: number;
 }
@@ -226,9 +517,29 @@ export interface VehicleModel {
   transmission: TransmissionSpec;
   tyres: TyreSpec;
   perfectShift: PerfectShiftSpec;
+  powertrain: PowertrainSpec;
+  induction: InductionSpec;
+  differential: DifferentialSpec;
+  /** `null` when no bottle is fitted, which is every stock car. */
+  nitrous: NitrousSpec | null;
+  energy: EnergySpec;
+  thermal: ThermalSpec;
   sprite: VehicleSpriteSpec;
   ratings: VehicleRatings;
   seats: VehicleSeats;
+  /** Where every setup value sits on a car straight off the showroom floor. */
+  defaultSetup: VehicleSetup;
+  /**
+   * What this vehicle ships with in every slot (Vehicle Feature Design §6).
+   *
+   * Every entry is a T1 part with **no effects**, and that is not an oversight: the
+   * spec blocks above already describe the stock car, so a stock part that also
+   * modified them would count the same bumper twice. Stock entries exist so the
+   * player can take the factory bumper off and hold it, so the garage can show what
+   * is currently fitted, and so "restore stock" is a lookup rather than a special
+   * case.
+   */
+  stockParts: FittedParts;
   /** Showroom price in game currency. */
   priceCredits: number;
 }
@@ -251,6 +562,20 @@ export interface VehicleDamage {
   brokenLights: readonly string[];
 }
 
+/**
+ * What is currently bolted to a vehicle, keyed by slot.
+ *
+ * One map, not a cosmetic map and a performance map. The split those two would encode
+ * is a property of the *part* (`PartCategory`) and not of the socket it sits in — a
+ * spoiler makes downforce and a set of tyres is visible — so splitting the storage put
+ * hybrid parts in an arbitrary half and forced every consumer to look in two places
+ * for one answer (CLAUDE.md §7).
+ *
+ * `Partial` because an empty slot is normal: not every car has a spoiler, and a car
+ * whose bumper is in the player's inventory has none fitted at all.
+ */
+export type FittedParts = Readonly<Partial<Record<PartSlot, PartId>>>;
+
 /** An owned vehicle instance (SRS §27.2). */
 export interface Vehicle {
   id: VehicleId;
@@ -258,14 +583,21 @@ export interface Vehicle {
   modelId: VehicleModelId;
   /** Palette id applied as a runtime tint — never a duplicate asset (SRS §43.1). */
   paint: string;
-  /** Fitted cosmetic and hybrid parts, keyed by slot. */
-  parts: Readonly<Record<string, PartId>>;
-  /** Fitted performance upgrades, keyed by slot. */
-  upgrades: Readonly<Record<string, UpgradeId>>;
+  fitted: FittedParts;
+  /** Free-to-change tuning values, bounded by what is fitted. */
+  setup: VehicleSetup;
   damage: VehicleDamage;
   /** `0..1` long-term mechanical wear. */
   wear: number;
   mileageM: number;
+  /**
+   * Energy left in the tank or battery, megajoules — the *persisted* level.
+   *
+   * The live level lives on `VehicleDynamicState` and is what the sim burns down; this
+   * is what it is restored from when the car is spawned or a session resumes, the same
+   * relationship `Player.lastPositionM` has with `PlayerDynamicState.positionM`.
+   */
+  energyMj: number;
   garageId: GarageId | null;
 }
 
@@ -327,4 +659,38 @@ export interface VehicleDynamicState {
   perfectShiftRewardSeconds: number;
   /** Incremented every time a perfect shift lands. Purely for feedback. */
   perfectShiftCount: number;
+
+  /**
+   * Energy left on board, megajoules. Counts down; never negative.
+   *
+   * Broadcast rather than kept private to the sim because the HUD, the audio layer
+   * and eventually a fuel-station prompt all need it, and three systems each
+   * estimating consumption from throttle history is precisely the disagreement
+   * CLAUDE.md invariant 6 exists to prevent.
+   */
+  energyMj: number;
+  /**
+   * Manifold pressure above atmospheric, bar. `0` on anything without a compressor.
+   *
+   * Broadcast rather than kept private because a boost gauge is a real instrument a
+   * player reads, the audio layer needs it for spool and blow-off, and the wastegate
+   * VFX needs it too — three consumers, one number.
+   */
+  boostBar: number;
+  /** Coolant temperature, °C. Starts at ambient on a cold car. */
+  engineTemperatureC: number;
+  /** Brake disc temperature, °C. What fade is computed from. */
+  brakeTemperatureC: number;
+  /** Tyre carcass temperature, °C. What the grip window is measured against. */
+  tyreTemperatureC: number;
+  /**
+   * Nitrous left, `0..1` of the fitted bottle. `0` when no bottle is fitted.
+   *
+   * A fraction rather than a mass because the bottle's size is a property of the part,
+   * and the only questions the sim and the HUD ask are "is there any left" and "how
+   * much of the bar is full".
+   */
+  nitrousCharge: number;
+  /** Whether nitrous is being delivered right now. Drives audio, VFX and heat. */
+  nitrousActive: boolean;
 }

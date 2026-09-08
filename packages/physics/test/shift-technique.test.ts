@@ -47,7 +47,21 @@ interface RunResult {
  * they dawdle with it open afterwards. Everything else is held identical between runs.
  */
 function standingStart(targetShiftRpm: number, clutchHoldTicks: number, seconds = 30): RunResult {
-  let state = createVehicleSimState(model, { gear: 1, clutchEngagement: 0, engineRpm: 2200 });
+  /*
+   * Tyres already at their working temperature.
+   *
+   * This suite is about shift *technique*, and a standing start on rubber fifty degrees
+   * below its window spins the driven axle enough to disqualify a perfectly-aimed
+   * first-to-second upshift on traction alone. That is correct
+   * behaviour and it has its own tests; folding it in here would mean this suite failed
+   * for a reason that has nothing to do with the thing it measures.
+   */
+  let state = createVehicleSimState(model, {
+    gear: 1,
+    clutchEngagement: 0,
+    engineRpm: 2200,
+    tyreTemperatureC: model.thermal.tyreOptimalC,
+  });
   type Phase = 'launch' | 'pull' | 'declutch' | 'dawdle' | 'reengage';
   let phase: Phase = 'launch';
   let ticksInPhase = 0;

@@ -9,7 +9,7 @@
  */
 
 import type { VehicleModel, VehicleModelId } from '@carstasy/shared-types';
-import { VEHICLE_SEDAN_001 } from './meridian/sedan-001.js';
+import { VEHICLE_SEDAN_001 } from './touya/sedan-001.js';
 
 export { VEHICLE_SEDAN_001 };
 

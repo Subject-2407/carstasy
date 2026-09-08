@@ -420,6 +420,295 @@ export const NEUTRAL_GEAR = 0;
 export const REVERSE_GEAR = -1;
 
 // ---------------------------------------------------------------------------
+// Powertrain and energy
+// ---------------------------------------------------------------------------
+
+/**
+ * What a vehicle burns or stores (Vehicle Feature Design §9).
+ *
+ * This is the master compatibility key: §48's matrix is entirely a function of it,
+ * so a diesel never sees a petrol fuel system and an EV never sees an exhaust. It
+ * lives on the model's `PowertrainSpec` rather than on the engine part, because a
+ * powertrain conversion is a different kind of change from a rebuild.
+ */
+export const FuelType = {
+  Petrol: 'petrol',
+  Diesel: 'diesel',
+  Electric: 'electric',
+} as const;
+export type FuelType = (typeof FuelType)[keyof typeof FuelType];
+export const FUEL_TYPES = values(FuelType);
+
+/** Cylinder arrangement, or the absence of cylinders (Vehicle Feature Design §21). */
+export const EngineLayout = {
+  Inline: 'inline',
+  V: 'v',
+  Flat: 'flat',
+  Rotary: 'rotary',
+  /** An electric motor. `cylinderCount` is `0` and firing frequency is meaningless. */
+  Motor: 'motor',
+} as const;
+export type EngineLayout = (typeof EngineLayout)[keyof typeof EngineLayout];
+export const ENGINE_LAYOUTS = values(EngineLayout);
+
+/**
+ * How air gets into the engine (Vehicle Feature Design §26).
+ *
+ * Named separately from the forced-induction *part* because it is the resulting
+ * state of the vehicle: a car with a turbo fitted **is** turbocharged, and the audio
+ * identity, the heat model and the intercooler's own compatibility all read this
+ * rather than each inspecting which part happens to be in the slot.
+ */
+export const Aspiration = {
+  NaturallyAspirated: 'naturally_aspirated',
+  Turbocharger: 'turbocharger',
+  TwinTurbo: 'twin_turbo',
+  Supercharger: 'supercharger',
+} as const;
+export type Aspiration = (typeof Aspiration)[keyof typeof Aspiration];
+export const ASPIRATIONS = values(Aspiration);
+
+// ---------------------------------------------------------------------------
+// Parts
+// ---------------------------------------------------------------------------
+
+/**
+ * Every place a part can be bolted (Vehicle Feature Design §11, §20, §55).
+ *
+ * One flat vocabulary rather than a body/performance split, because that split is
+ * not a property of the *slot*: a spoiler is a body panel that makes downforce, and
+ * a set of tyres is a performance item you can see. `PartCategory` carries that
+ * dimension separately, so a part can be honestly hybrid without needing to exist in
+ * two places.
+ *
+ * A slot holds at most one part. That is what makes a fitted configuration a plain
+ * map from slot to part id (`Vehicle.fitted`), and what makes "is this build legal"
+ * answerable without walking a graph.
+ */
+export const PartSlot = {
+  // Structure and panels
+  Chassis: 'chassis',
+  FrontBumper: 'front_bumper',
+  RearBumper: 'rear_bumper',
+  SideSkirt: 'side_skirt',
+  Hood: 'hood',
+  Roof: 'roof',
+  Fender: 'fender',
+  Door: 'door',
+  /** An all-in-one visual package that resolves into panel parts (§12.2). */
+  BodyKit: 'body_kit',
+  Spoiler: 'spoiler',
+  FrontSplitter: 'front_splitter',
+  RearDiffuser: 'rear_diffuser',
+  Mirror: 'mirror',
+  Seat: 'seat',
+  Window: 'window',
+  Headlight: 'headlight',
+  Taillight: 'taillight',
+  Decal: 'decal',
+  Neon: 'neon',
+  /** Cosmetic only. The disc itself comes from the `Brakes` slot (§16). */
+  BrakeCaliper: 'brake_caliper',
+  Accessory: 'accessory',
+  /** Stripping the interior out. An item you fit, not a value you tune (§18). */
+  InteriorGutting: 'interior_gutting',
+  Paint: 'paint',
+  Wheel: 'wheel',
+
+  // Powertrain and running gear
+  Engine: 'engine',
+  Intake: 'intake',
+  Exhaust: 'exhaust',
+  Headers: 'headers',
+  Ecu: 'ecu',
+  ForcedInduction: 'forced_induction',
+  Intercooler: 'intercooler',
+  FuelSystem: 'fuel_system',
+  EngineInternals: 'engine_internals',
+  Clutch: 'clutch',
+  Gearbox: 'gearbox',
+  Differential: 'differential',
+  Drivetrain: 'drivetrain',
+  Suspension: 'suspension',
+  Brakes: 'brakes',
+  Tyre: 'tyre',
+  Nitrous: 'nitrous',
+} as const;
+export type PartSlot = (typeof PartSlot)[keyof typeof PartSlot];
+export const PART_SLOTS = values(PartSlot);
+
+/** What a part is for (SRS §13.2). A hybrid part changes both look and behaviour. */
+export const PartCategory = {
+  Cosmetic: 'cosmetic',
+  Performance: 'performance',
+  Hybrid: 'hybrid',
+} as const;
+export type PartCategory = (typeof PartCategory)[keyof typeof PartCategory];
+export const PART_CATEGORIES = values(PartCategory);
+
+/**
+ * What asset and system representation a part has (Vehicle Feature Design §2).
+ *
+ * `Sprite` means it draws as its own layer on the shared vehicle canvas; `Audio`
+ * means it contributes or reshapes a sound layer; `Inventory` means it has an item
+ * form for shops, the garage and the player's bag. A label is a statement about the
+ * *asset*, not about whether the part is sold separately.
+ */
+export const PartLabel = {
+  Sprite: 'S',
+  Audio: 'A',
+  Inventory: 'I',
+} as const;
+export type PartLabel = (typeof PartLabel)[keyof typeof PartLabel];
+export const PART_LABELS = values(PartLabel);
+
+/**
+ * Part tier, `1..5` (Vehicle Feature Design §6).
+ *
+ * Numeric rather than a string union so that "at least T3" is a comparison instead
+ * of a table lookup — shop stock, event entry requirements and compatibility minimums
+ * all need exactly that. The display names live in `PART_TIER_NAMES`.
+ *
+ * A higher tier means a *different envelope*, not a strictly better part (§7A). The
+ * type cannot enforce that; only the catalogue's trade-offs can.
+ */
+export type PartTier = 1 | 2 | 3 | 4 | 5;
+export const PART_TIERS: readonly PartTier[] = Object.freeze([1, 2, 3, 4, 5] as const);
+
+/**
+ * Tyre construction (Vehicle Feature Design §15).
+ *
+ * Compound rather than tier, deliberately: a racing slick is not "better tyres than"
+ * a wet, it is a different answer to a different question, and the surface and
+ * weather models are what decide which was right.
+ */
+export const TyreCompound = {
+  Economy: 'economy',
+  Street: 'street',
+  Sport: 'sport',
+  SemiSlick: 'semi_slick',
+  RacingSlick: 'racing_slick',
+  Wet: 'wet',
+  Drift: 'drift',
+  OffRoad: 'off_road',
+} as const;
+export type TyreCompound = (typeof TyreCompound)[keyof typeof TyreCompound];
+export const TYRE_COMPOUNDS = values(TyreCompound);
+
+/** How hard a differential fights wheelspin (Vehicle Feature Design §33). */
+export const DifferentialType = {
+  Open: 'open',
+  StreetLsd: 'street_lsd',
+  SportLsd: 'sport_lsd',
+  RaceLsd: 'race_lsd',
+  AdjustableLsd: 'adjustable_lsd',
+} as const;
+export type DifferentialType = (typeof DifferentialType)[keyof typeof DifferentialType];
+export const DIFFERENTIAL_TYPES = values(DifferentialType);
+
+/**
+ * What a panel is made of (Vehicle Feature Design §12.2).
+ *
+ * Material is the honest trade-off behind every lightweight panel: carbon fibre is
+ * lighter *and* less forgiving in an impact, and the catalogue expresses that through
+ * mass and toughness rather than through a flat "better" rating.
+ */
+export const PanelMaterial = {
+  Steel: 'steel',
+  Aluminium: 'aluminium',
+  Fiberglass: 'fiberglass',
+  CarbonFiber: 'carbon_fiber',
+} as const;
+export type PanelMaterial = (typeof PanelMaterial)[keyof typeof PanelMaterial];
+export const PANEL_MATERIALS = values(PanelMaterial);
+
+/**
+ * The layer families a vehicle's sound is mixed from (Vehicle Feature Design §40).
+ *
+ * A vehicle never has "a sound". It has an engine under the bonnet, an exhaust behind
+ * it, tyres on the road and a gearbox between them, and each is a family with its own
+ * source material and its own reason to get louder. Naming them here rather than in
+ * the client is what lets a *part* declare which family it speaks through
+ * (`PartAudioSpec`) without the catalogue knowing anything about Web Audio.
+ */
+export const VehicleAudioFamily = {
+  Engine: 'engine',
+  Intake: 'intake',
+  Exhaust: 'exhaust',
+  /** Turbo spool, wastegate and blow-off, or supercharger whine. */
+  Turbo: 'turbo',
+  Transmission: 'transmission',
+  Tyre: 'tyre',
+  Brake: 'brake',
+  Suspension: 'suspension',
+  /** Knocks, rattles and misfires from a car in poor condition. */
+  Damage: 'damage',
+  Nitrous: 'nitrous',
+  Collision: 'collision',
+} as const;
+export type VehicleAudioFamily = (typeof VehicleAudioFamily)[keyof typeof VehicleAudioFamily];
+export const VEHICLE_AUDIO_FAMILIES = values(VehicleAudioFamily);
+
+// ---------------------------------------------------------------------------
+// Condition and thermal
+// ---------------------------------------------------------------------------
+
+/**
+ * How healthy a vehicle is overall (Vehicle Feature Design §8.2).
+ *
+ * A label *derived* from the numeric `VehicleDamage` values, never stored beside
+ * them: two representations of one condition is exactly how a HUD ends up saying
+ * "healthy" about a car that will not start.
+ */
+export const ConditionState = {
+  Healthy: 'healthy',
+  Worn: 'worn',
+  Damaged: 'damaged',
+  Critical: 'critical',
+  Malfunction: 'malfunction',
+} as const;
+export type ConditionState = (typeof ConditionState)[keyof typeof ConditionState];
+/** Ordered best-first, so index doubles as severity. */
+export const CONDITION_STATES = values(ConditionState);
+
+/**
+ * How hot a subsystem has got (Vehicle Feature Design §10).
+ *
+ * Also derived — from a temperature and the vehicle's own thresholds, so a race brake
+ * package still reads `Normal` at a temperature that would have a stock one fading.
+ */
+export const ThermalBand = {
+  Cold: 'cold',
+  Normal: 'normal',
+  Warm: 'warm',
+  Hot: 'hot',
+  HeatSoak: 'heat_soak',
+} as const;
+export type ThermalBand = (typeof ThermalBand)[keyof typeof ThermalBand];
+export const THERMAL_BANDS = values(ThermalBand);
+
+// ---------------------------------------------------------------------------
+// Inventory
+// ---------------------------------------------------------------------------
+
+/**
+ * What an inventory entry actually is.
+ *
+ * The bag holds more than parts — fuel cans, repair kits, tools — and the UI needs to
+ * know which tab an entry belongs on without consulting a second registry. A `Part`
+ * entry carries a `PartId` as its `itemId`, which is what lets a part travel from the
+ * world, through the bag, onto the car without ever changing identity.
+ */
+export const ItemKind = {
+  Part: 'part',
+  Consumable: 'consumable',
+  Tool: 'tool',
+  Material: 'material',
+} as const;
+export type ItemKind = (typeof ItemKind)[keyof typeof ItemKind];
+export const ITEM_KINDS = values(ItemKind);
+
+// ---------------------------------------------------------------------------
 // Player
 // ---------------------------------------------------------------------------
 

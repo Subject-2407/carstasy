@@ -1,0 +1,110 @@
+/**
+ * What the overlay panels are allowed to know about the game.
+ *
+ * A deliberately narrow interface between three HTML panels and a two-thousand-line
+ * Phaser scene. The panels never hold a reference to the scene, never reach into the
+ * simulation, and never touch a display object — they read a handful of values and call
+ * a handful of verbs, and everything else is the scene's business.
+ *
+ * The point is not purity. It is that the panels are the part of this feature most
+ * likely to be rewritten — a garage screen, a shop, a tuning page all want the same
+ * verbs with different chrome — and an interface this small means rewriting them cannot
+ * break the game underneath.
+ *
+ * It is also what makes the panels testable without a canvas, and what will let the
+ * same panels sit on top of a server-authoritative session later: every verb here
+ * already returns *what happened* rather than assuming it worked.
+ */
+
+import type {
+  FittedParts,
+  ItemId,
+  PartId,
+  PartSlot,
+  SurfaceType,
+  TimeState,
+  VehicleModelId,
+  VehicleSetup,
+  VehicleSetupLimits,
+} from '@carstasy/shared-types';
+import type { ResolvedVehicle } from '@carstasy/game-data';
+import type { StepTelemetry, VehicleSimState } from '@carstasy/physics';
+import type { PlayerInventory } from '../../game/player-inventory.js';
+
+/** A snapshot of the car the panels are currently talking about. */
+export interface ActiveVehicleView {
+  id: string;
+  build: ResolvedVehicle;
+  state: VehicleSimState;
+  /** `null` on the first frame, before a step has run. */
+  telemetry: StepTelemetry | null;
+  fitted: FittedParts;
+  setup: VehicleSetup;
+  setupLimits: VehicleSetupLimits;
+  paint: string;
+  damage: {
+    cosmetic: number;
+    engine: number;
+    transmission: number;
+    brakes: number;
+    suspension: number;
+    tyres: number;
+  };
+  mileageM: number;
+  /** Whether the player is actually in this car, as opposed to standing next to it. */
+  driving: boolean;
+}
+
+/** The world as the debug panel reports it. One resolved state, never a second guess. */
+export interface WorldSnapshot {
+  areaId: string;
+  areaName: string;
+  regionId: string;
+  timeState: TimeState;
+  localTimeLabel: string;
+  ambientTemperatureC: number;
+  surface: SurfaceType;
+  gripMultiplier: number;
+  /** Simulation ticks since the scene started. Never a wall clock. */
+  tick: number;
+  fps: number;
+  vehicleCount: number;
+  worldItemCount: number;
+}
+
+/** The verbs. Each reports what happened rather than assuming it worked. */
+export interface OverlayContext {
+  activeVehicle(): ActiveVehicleView | null;
+  world(): WorldSnapshot;
+  readonly inventory: PlayerInventory;
+
+  /** Put a vehicle on the road beside the player. Returns its instance id. */
+  spawnVehicle(modelId: VehicleModelId): string;
+  /** Drop a part on the ground in front of the player, for them to pick up. */
+  spawnPart(partId: PartId): void;
+  /** The same for a consumable or a tool. */
+  spawnItem(itemId: ItemId): void;
+
+  /**
+   * Bolt a part from the bag onto the active car.
+   *
+   * Returns every reason it will not fit, or an empty list when it did. Whatever came
+   * off goes back into the bag — that is the caller's job here rather than the panel's,
+   * because a part with nowhere to go must not simply vanish.
+   */
+  fitPart(partId: PartId): { ok: boolean; reasons: readonly string[] };
+  /** Take a part off and put it in the bag. `null` when the slot refuses. */
+  unfitPart(slot: PartSlot): PartId | null;
+
+  /** Use a consumable. Returns a message for the player, or `null` if nothing happened. */
+  useItem(itemId: ItemId): string | null;
+  /** Put something on the ground at the player's feet. */
+  dropItem(itemId: ItemId, quantity?: number): void;
+
+  /** Change a tuning value on the active car. Clamped to what the hardware allows. */
+  tune(setup: Partial<VehicleSetup>): void;
+  setPaint(paletteId: string): void;
+
+  /** Say something to the player, briefly, in the middle of the screen. */
+  toast(message: string): void;
+}

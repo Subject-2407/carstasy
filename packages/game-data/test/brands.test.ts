@@ -4,9 +4,9 @@ import { VEHICLE_MODELS } from '../src/vehicles/index.js';
 
 describe('brand registry', () => {
   it('resolves brands by id and reports unknown ones loudly', () => {
-    const meridian = getVehicleBrand('meridian');
-    expect(meridian.displayName).toBe('Meridian');
-    expect(hasVehicleBrand('meridian')).toBe(true);
+    const touya = getVehicleBrand('touya');
+    expect(touya.displayName).toBe('Touya');
+    expect(hasVehicleBrand('touya')).toBe(true);
     expect(hasVehicleBrand('brand_nope')).toBe(false);
     expect(() => getVehicleBrand('brand_nope')).toThrow(/Unknown vehicle brand/);
   });

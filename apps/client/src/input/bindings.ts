@@ -56,6 +56,12 @@ export const DEFAULT_BINDINGS: readonly ActionBinding[] = Object.freeze([
     sources: [{ kind: 'key', code: 'AltLeft' }, { kind: 'key', code: 'AltRight' }],
   },
   { action: InputAction.Handbrake, sources: [{ kind: 'key', code: 'Space' }] },
+  /*
+   * Nitrous on Left Ctrl: a modifier key you can hold with the same hand that is
+   * already on the clutch, because the moment worth spending a bottle on is usually the
+   * moment straight after a shift.
+   */
+  { action: InputAction.Nitrous, sources: [{ kind: 'key', code: 'ControlLeft' }] },
   { action: InputAction.ShiftUp, sources: [{ kind: 'key', code: 'KeyE' }] },
   { action: InputAction.ShiftDown, sources: [{ kind: 'key', code: 'KeyQ' }] },
   { action: InputAction.ToggleReverse, sources: [{ kind: 'key', code: 'KeyR' }] },
@@ -109,7 +115,12 @@ export const DEFAULT_AXIS_RATES: Readonly<DigitalAxisRates> = Object.freeze({
  * default, since stored bindings win — and carry two actions that no longer exist. A
  * player with saved controls should get the new scheme, not a half-migrated one.
  */
-const STORAGE_KEY = 'carstasy.bindings.v2';
+/*
+ * Bumped again for v3 when nitrous arrived. A stored v2 set has no binding for it at
+ * all, and stored bindings win over defaults — so a returning player would have found
+ * the key silently dead with no way to discover why.
+ */
+const STORAGE_KEY = 'carstasy.bindings.v3';
 
 /** Look up the sources bound to an action. */
 export function sourcesFor(

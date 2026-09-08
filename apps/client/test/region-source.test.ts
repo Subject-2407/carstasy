@@ -8,8 +8,8 @@ describe('spritePathFor', () => {
   });
 
   it('nests a vehicle sprite under its brand folder', () => {
-    expect(spritePathFor('vehicle_sedan_001_body_right', 'meridian')).toBe(
-      '/vehicles/meridian/vehicle_sedan_001/sprites/base/body_right.png',
+    expect(spritePathFor('vehicle_sedan_001_body_right', 'touya')).toBe(
+      '/vehicles/touya/vehicle_sedan_001/sprites/base/body_right.png',
     );
   });
 

@@ -27,6 +27,7 @@
 
 import { VEHICLE_SEDAN_001, getVehicleSpriteContract } from '@carstasy/game-data';
 import { PixelCanvas } from '../canvas.js';
+import { forgeSedanParts } from './sedan-001-parts.js';
 
 const contract = getVehicleSpriteContract('sedan');
 const model = VEHICLE_SEDAN_001;
@@ -508,32 +509,26 @@ export function forgeSedanWheel(frame = 0): PixelCanvas {
   return canvas;
 }
 
-/** Headlight and tail light glow overlays, lit at runtime rather than baked. */
-export function forgeSedanLights(): PixelCanvas {
-  const canvas = new PixelCanvas(contract.canvasWidth, contract.canvasHeight);
-  const { headlight, taillight } = model.sprite.attachmentPoints;
-  if (headlight !== undefined) {
-    canvas.fillRect(headlight.x, headlight.y, 5, 2, 'light_head_03');
-  }
-  if (taillight !== undefined) {
-    canvas.fillRect(taillight.x, taillight.y, 6, 2, 'light_tail_03');
-  }
-  return canvas;
-}
-
-/** Everything this generator produces, keyed by path under the vehicle directory. */
+/**
+ * Everything this generator produces, keyed by path under the vehicle directory.
+ *
+ * The body, and then every modular part the catalogue declares for this car
+ * (`sedan-001-parts.ts`). The two used to be separate outputs with their own folders —
+ * `sprites/wheels/` and `sprites/lights/` — and both are gone: a wheel is a part in the
+ * `wheel` slot and a lamp is a part in the `headlight` slot, so they live under
+ * `sprites/components/` with everything else and are resolved by the same one rule.
+ *
+ * That is not tidying. The client's asset resolver had a branch per folder, and each
+ * branch was a place the forge and the runtime could disagree about where a file was.
+ * One layout, one rule, and the slot vocabulary is what both of them spell it from.
+ */
 export function forgeSedanSprites(): Map<string, PixelCanvas> {
   const sprites = new Map<string, PixelCanvas>([
     ['sprites/base/body_right.png', forgeSedanBodyRight()],
     ['sprites/base/body_left.png', forgeSedanBodyLeft()],
-    ['sprites/lights/lights_on.png', forgeSedanLights()],
   ]);
 
-  // `wheel_01` stays the resting frame so the existing slot keeps working; the rotation
-  // set is numbered from it.
-  for (let frame = 0; frame < WHEEL_FRAME_COUNT; frame++) {
-    sprites.set(`sprites/wheels/wheel_0${frame + 1}.png`, forgeSedanWheel(frame));
-  }
+  for (const [path, canvas] of forgeSedanParts()) sprites.set(path, canvas);
 
   return sprites;
 }

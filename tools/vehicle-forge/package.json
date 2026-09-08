@@ -1,0 +1,26 @@
+{
+  "name": "@carstasy/vehicle-forge",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "carstasy-vehicle-forge": "./src/cli.ts"
+  },
+  "scripts": {
+    "new": "tsx src/cli.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@carstasy/asset-forge": "workspace:*",
+    "@carstasy/audio-forge": "workspace:*",
+    "@carstasy/game-data": "workspace:*",
+    "@carstasy/shared-types": "workspace:*"
+  }
+}

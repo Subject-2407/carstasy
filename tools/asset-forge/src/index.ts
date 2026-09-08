@@ -12,3 +12,6 @@ export * from './png.js';
 export * from './canvas.js';
 export * from './metadata.js';
 export * from './vehicles/sedan-001.js';
+export * from './vehicles/sedan-001-parts.js';
+export * from './ui/part-icons.js';
+export * from './props/pickup.js';

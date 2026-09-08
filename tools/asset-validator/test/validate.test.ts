@@ -112,8 +112,8 @@ describe('a well-formed vehicle', () => {
 
 describe('a vehicle grouped under a brand folder', () => {
   it('passes identically, brand folder dropped from the id', async () => {
-    await write('vehicles/meridian/vehicle_sedan_001/metadata/vehicle.json', vehicleMetadata());
-    await write('vehicles/meridian/vehicle_sedan_001/sprites/base/body_right.png', sedanBody());
+    await write('vehicles/touya/vehicle_sedan_001/metadata/vehicle.json', vehicleMetadata());
+    await write('vehicles/touya/vehicle_sedan_001/sprites/base/body_right.png', sedanBody());
 
     const report = await validateAssets({ assetsRoot: root });
     expect(report.issues).toEqual([]);

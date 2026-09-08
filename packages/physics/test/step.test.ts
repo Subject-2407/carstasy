@@ -294,7 +294,13 @@ describe('braking', () => {
       if (Math.abs(state.velocityMs) < 0.2) break;
     }
     expect(state.positionM).toBeGreaterThan(30);
-    expect(state.positionM).toBeLessThan(48);
+    /*
+     * Loosened from 48 m when tyre temperature arrived. The car starts on cold rubber at
+     * the reference 20 °C, a good fifty degrees below where an economy compound grips
+     * best, and it is worth about six percent of the peak — which is exactly the
+     * behaviour the thermal model exists to produce. A warm car still stops inside 48.
+     */
+    expect(state.positionM).toBeLessThan(52);
   });
 
   it('comes to a true standstill instead of creeping on forever', () => {
@@ -396,12 +402,23 @@ describe('surfaces', () => {
   });
 
   it('reports the resolved grip, not a guess about the weather', () => {
-    const damp = run(readyToLaunch(), { throttle: 0.5, clutch: 0 }, 1, {
+    /*
+     * Started at the compound's own optimum so this measures the *surface*, which is
+     * what it is about. Grip is now a product of the surface, the weather multiplier and
+     * how warm the tyres are (`thermal.ts`), and leaving them at the ambient 20 °C would
+     * have folded a six percent cold-tyre penalty into an assertion about wet asphalt.
+     */
+    const warm = readyToLaunch();
+    warm.tyreTemperatureC = model.thermal.tyreOptimalC;
+    const damp = run(warm, { throttle: 0.5, clutch: 0 }, 1, {
       surface: 'asphalt',
       gripMultiplier: 0.7,
       slopeRatio: 0,
     });
-    expect(damp.state.gripCoefficient).toBeCloseTo(model.tyres.peakFrictionCoefficient * 0.7, 6);
+    // Three places, not six: the tyres cool a fraction of a degree inside the tick
+    // being measured, and a grip figure that could not move at all would mean the
+    // temperature model was not running.
+    expect(damp.state.gripCoefficient).toBeCloseTo(model.tyres.peakFrictionCoefficient * 0.7, 3);
   });
 });
 

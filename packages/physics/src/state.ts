@@ -22,6 +22,7 @@ import {
   VehicleMotionState,
 } from '@carstasy/shared-types';
 import type { GearIndex, VehicleDynamicState, VehicleModel } from '@carstasy/shared-types';
+import { REFERENCE_AIR_TEMPERATURE_C } from '@carstasy/game-data';
 import { createStateHasher } from '@carstasy/utilities';
 import type { DirectionState } from './direction.js';
 import { createDirectionState } from './direction.js';
@@ -139,6 +140,23 @@ export function createVehicleSimState(
     perfectShiftRewardSeconds: 0,
     perfectShiftCount: 0,
 
+    /*
+     * A full tank and a cold car. Both are the honest default for a vehicle that has
+     * just been spawned rather than resumed: an owned car is created with its persisted
+     * `energyMj` and its last known temperatures written over these.
+     *
+     * Cold at the reference temperature rather than at the region's actual ambient,
+     * because a state factory has no environment to read one from — and the first tick
+     * moves them toward wherever the weather really is anyway.
+     */
+    energyMj: model.energy.capacityMj,
+    boostBar: 0,
+    engineTemperatureC: REFERENCE_AIR_TEMPERATURE_C,
+    brakeTemperatureC: REFERENCE_AIR_TEMPERATURE_C,
+    tyreTemperatureC: REFERENCE_AIR_TEMPERATURE_C,
+    nitrousCharge: model.nitrous === null ? 0 : 1,
+    nitrousActive: false,
+
     targetLateralM: 0,
     revLimiterLatched: false,
     previousAccelerationMs2: 0,
@@ -189,6 +207,13 @@ export function toDynamicState(state: VehicleSimState): VehicleDynamicState {
     engineRunning: state.engineRunning,
     perfectShiftRewardSeconds: state.perfectShiftRewardSeconds,
     perfectShiftCount: state.perfectShiftCount,
+    energyMj: state.energyMj,
+    boostBar: state.boostBar,
+    engineTemperatureC: state.engineTemperatureC,
+    brakeTemperatureC: state.brakeTemperatureC,
+    tyreTemperatureC: state.tyreTemperatureC,
+    nitrousCharge: state.nitrousCharge,
+    nitrousActive: state.nitrousActive,
   };
 }
 
@@ -226,6 +251,19 @@ export function hashVehicleSimState(state: VehicleSimState): string {
   hasher.bool(state.engineRunning);
   hasher.float(state.perfectShiftRewardSeconds);
   hasher.int(state.perfectShiftCount);
+
+  /*
+   * Continuous quantities, so `float` and not `int` — `hasher.int` truncates with
+   * `| 0`, and a litre of fuel or a tenth of a degree drifting apart between client and
+   * server would be invisible to a hash that threw the fraction away.
+   */
+  hasher.float(state.energyMj);
+  hasher.float(state.boostBar);
+  hasher.float(state.engineTemperatureC);
+  hasher.float(state.brakeTemperatureC);
+  hasher.float(state.tyreTemperatureC);
+  hasher.float(state.nitrousCharge);
+  hasher.bool(state.nitrousActive);
 
   hasher.bool(state.revLimiterLatched);
   hasher.float(state.previousAccelerationMs2);

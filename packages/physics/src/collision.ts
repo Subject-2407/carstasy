@@ -57,8 +57,20 @@ export type ImpactSide = (typeof ImpactSide)[keyof typeof ImpactSide];
  * the line can hit traffic in both. That last case is the point: since a vehicle may now
  * sit anywhere across the carriageway, "same lane" is no longer a thing to compare, and
  * an overlap test is what replaces it.
+ *
+ * The window is narrow and worth writing down, because it was missed once. Two bodies
+ * overlap when their centres are closer than one extent (`lateralsOverlap` halves it per
+ * body and adds the two back together), so with lanes 1.25 m apart:
+ *
+ *   straddling the line puts a car 0.625 m from each lane's centre, so the extent must
+ *   be **greater than 0.625** for it to reach either;
+ *   two cars on neighbouring centrelines are 1.25 m apart, so it must be **at most
+ *   1.25** for them to clear.
+ *
+ * 0.62 was outside that window by five millimetres: it satisfied the second and quietly
+ * failed the first, so a car stopped half way across the road was hit by nothing at all.
  */
-export const VEHICLE_LATERAL_EXTENT_M = 0.62;
+export const VEHICLE_LATERAL_EXTENT_M = 0.7;
 
 /** The minimum a collidable thing must tell the solver about itself. */
 export interface CollisionBody {

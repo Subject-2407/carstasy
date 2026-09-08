@@ -16,6 +16,8 @@ export * from './geometry.js';
 export * from './enums.js';
 export * from './input.js';
 export * from './vehicle.js';
+export * from './part.js';
+export * from './inventory.js';
 export * from './player.js';
 export * from './area.js';
 export * from './region.js';
