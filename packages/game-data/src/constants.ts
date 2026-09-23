@@ -163,6 +163,20 @@ export const DEFAULT_LANE_WIDTH_M = LANE_SPACING_M;
 export const DEFAULT_PEDESTRIAN_PATH_WIDTH_M = 1.5;
 
 /**
+ * Default depth of a pedestrian crossing along the road, in metres.
+ *
+ * Shared rather than an area's own number, because the crossing's artwork has to match
+ * the span the region lays out for it exactly: `tools/region-builder` places a crossing
+ * this deep and `tools/asset-forge` bakes its zebra stripes to fit that same span — a
+ * fixed *count* of stripes over the real depth, the rule `JUNCTION_ARM_PX`'s own
+ * crossing already follows, rather than a fixed pitch that lands however many stripes
+ * it happens to. A number written down twice is a number that drifts.
+ */
+export const DEFAULT_CROSSING_WIDTH_M = 3;
+/** The same in native pixels: 192. */
+export const DEFAULT_CROSSING_WIDTH_PX = DEFAULT_CROSSING_WIDTH_M * PIXELS_PER_METER;
+
+/**
  * Height of the kerb face between a pavement and the carriageway, in metres.
  *
  * Canonical because three programs have to agree about it and none of them owns it:

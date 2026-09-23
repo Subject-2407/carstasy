@@ -156,7 +156,6 @@ describe('tile geometry', () => {
       'asphalt/lane_03.png',
       'marking/solid_01.png',
       'marking/double_01.png',
-      'crossing/zebra_01.png',
     ]) {
       expect(tile(name).width, name).toBe(TILE_PX);
       expect(tile(name).height, name).toBe(ROAD_GEOMETRY.lanePx);
@@ -171,6 +170,14 @@ describe('tile geometry', () => {
      */
     expect(tile('marking/dash_01.png').width).toBe(ROAD_GEOMETRY.dashTilePx);
     expect(tile('marking/dash_01.png').height).toBe(ROAD_GEOMETRY.lanePx);
+
+    /*
+     * The crossing is the other exception: a discrete sprite at its own real width
+     * (`DEFAULT_CROSSING_WIDTH_M`), not a texture tiled across however wide a crossing
+     * happens to be. Still one lane deep, same as everything else here.
+     */
+    expect(tile('crossing/zebra_01.png').width).toBe(ROAD_GEOMETRY.crossingWidthPx);
+    expect(tile('crossing/zebra_01.png').height).toBe(ROAD_GEOMETRY.lanePx);
   });
 
   it('makes a tile two whole metres wide', () => {

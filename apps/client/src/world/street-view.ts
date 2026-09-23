@@ -769,19 +769,23 @@ export class StreetView {
     }
 
     // Crossings, painted over the lanes they span.
+    //
+    // Drawn as a discrete image, not a tiled `TileSprite`: the crossing's own artwork is
+    // now baked to `DEFAULT_CROSSING_WIDTH_M` with a fixed three stripes on it, so it is
+    // a sprite at a size rather than a texture repeating across however wide the span
+    // happens to be (`road-set.ts`'s `forgeCrossing`).
     for (const path of this.definition.pedestrianPaths) {
       if (path.kind !== 'crossing') continue;
       if (path.endM < bounds.startM || path.startM > bounds.endM) continue;
       for (const lane of lanes) {
         const band = laneBand(road, lane);
-        this.tile(
+        this.image(
           content,
           STREET_TEXTURES.crossing,
           metresToPixels(path.startM),
           localY({ lateralM: band.topY }),
-          metresToPixels(path.endM - path.startM),
-          metresToPixels(LANE_SPACING_M),
           depthFor(band.topY, DEPTH_BIAS.marking + 1),
+          { x: 0, y: 0 },
         );
       }
     }
