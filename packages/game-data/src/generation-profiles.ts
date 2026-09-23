@@ -366,12 +366,15 @@ const genericStreetlights = (spacingM: number): PropScatter => ({
  */
 
 /**
- * Power poles. 26 px./**
- * Power poles. 26 px.
+ * Power poles. Nine metres to the top, 166 x 576 px.
  *
  * Los Angeles runs its distribution overhead and it runs down both sides of the
  * street, so these pair like the lighting does — just less reliably, because a pole is
  * put where the span needs it rather than to a rhythm.
+ *
+ * `footprintM` is what the pole needs *along the street*, not what its crossarms span:
+ * the arms are two and a half metres wide and they are four metres up in the air, where
+ * nothing else is competing for the space.
  */
 const utilityPoles = (spacingM: number, line: PropLine = 'near_kerb'): PropScatter => ({
   kind: 'pole',
@@ -382,7 +385,7 @@ const utilityPoles = (spacingM: number, line: PropLine = 'near_kerb'): PropScatt
   mirror: { line: line === 'near_kerb' ? 'far_kerb' : 'near_kerb', chance: 0.6 },
 });
 
-/** Hollywood's taller, more swept palm, in three baked sway frames. 72 px. */
+/** Hollywood's taller, more swept palm, in three baked sway frames. 5 m by 9.2. */
 const hollywoodPalms = (spacingM: number, line: PropLine = 'near_kerb'): PropScatter => ({
   kind: 'vegetation',
   assetIds: ['env_hollywood_palm_01', 'env_hollywood_palm_02'],
@@ -393,7 +396,7 @@ const hollywoodPalms = (spacingM: number, line: PropLine = 'near_kerb'): PropSca
   sways: true,
 });
 
-/** The shared Los Angeles palm the rest of the ring plants. 56 px. */
+/** The shared Los Angeles palm the rest of the ring plants. 4 m by 7.2. */
 const regionPalms = (spacingM: number, line: PropLine = 'near_kerb'): PropScatter => ({
   kind: 'vegetation',
   assetIds: ['env_losangeles_palm_01', 'env_losangeles_palm_02'],
@@ -421,10 +424,23 @@ const marqueeSigns = (spacingM: number, chance: number): PropScatter => ({
   glows: true,
 });
 
-/** A hoarding on a rooftop or a vacant lot. 88 px, and far side only — see above. */
+/**
+ * A hoarding on a vacant lot or a shopfront roof. 4.5 m by 5.25, far side only — see
+ * above.
+ *
+ * Four of them, and the variety is the point: they carry designed posters rather than a
+ * blank plate now, so a street that placed the same one every 170 m would be a street
+ * running one advertisement. The scatter picks between them the way it picks between the
+ * two palms.
+ */
 const billboards = (spacingM: number, chance?: number): PropScatter => ({
   kind: 'sign',
-  assetIds: ['env_hollywood_billboard_01'],
+  assetIds: [
+    'env_hollywood_billboard_01',
+    'env_hollywood_billboard_02',
+    'env_hollywood_billboard_03',
+    'env_hollywood_billboard_04',
+  ],
   line: 'far_walk',
   spacingM,
   ...(chance === undefined ? {} : { chance }),

@@ -15,6 +15,8 @@
  * here, in the package both `apps/*` and `packages/*` already depend on.
  */
 
+import { PIXELS_PER_METER } from './constants.js';
+
 /**
  * The five pieces every building style ships: a ground floor, a ground floor with the
  * way in, two upper-storey variants, and a roof cap.
@@ -22,6 +24,35 @@
  * Order is not significant; the list is.
  */
 export const BUILDING_PIECES = ['ground_01', 'door_01', 'floor_01', 'floor_02', 'roof_01'] as const;
+
+/**
+ * How large a building piece is, in metres and in native pixels.
+ *
+ * Canonical for exactly the reason the rest of this file is: the forge draws the pieces
+ * at this size, the client composes a frontage out of bands at this size, and the forge's
+ * own preview frame lays out a third copy. All three had it written down separately, as
+ * `32`, `48` and `16` — the pixel sizes of a 32 px/m world — and when the scale doubled
+ * only the forge's moved, because only the forge's were derived from `PIXELS_PER_METER`.
+ *
+ * The result was not a rounding error, it was a broken frontage. The forge was drawing a
+ * 128 x 192 storey and the client was drawing it into a 48 px band, and a `TileSprite`
+ * asked for a band shorter than its texture does not scale the texture — it *crops* it.
+ * So every storey on every building in the game was the top quarter of a storey, repeated
+ * four times up the wall: a strip of brick and the top sliver of a window, over and over,
+ * which is exactly what the frontages looked like and why they read as wallpaper.
+ *
+ * A module is 2 m so a facade lines up with the road tile beside it; a storey is 3 m,
+ * which is an ordinary commercial floor-to-floor; and the cap is a metre, enough for a
+ * cornice or a parapet to be a piece of architecture rather than a line.
+ */
+export const BUILDING_MODULE_M = 2;
+export const BUILDING_FLOOR_M = 3;
+export const BUILDING_ROOF_M = 1;
+
+/** The same three, in native pixels: 128, 192 and 64. */
+export const BUILDING_MODULE_PX = BUILDING_MODULE_M * PIXELS_PER_METER;
+export const BUILDING_FLOOR_PX = BUILDING_FLOOR_M * PIXELS_PER_METER;
+export const BUILDING_ROOF_PX = BUILDING_ROOF_M * PIXELS_PER_METER;
 
 export type BuildingPiece = (typeof BUILDING_PIECES)[number];
 

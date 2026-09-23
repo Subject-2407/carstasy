@@ -14,6 +14,7 @@
 
 import { PART_SLOTS, PartLabel, PartSlot } from '@carstasy/shared-types';
 import type { FittedParts, PartDefinition } from '@carstasy/shared-types';
+import { getPaletteColour } from '../palette.js';
 import { PART_CATALOGUE, hasPart } from './index.js';
 import { REQUIRED_PART_SLOTS, getPartSlotInfo } from './slots.js';
 import { SEDAN_001_STOCK_PARTS } from './stock-loadouts.js';
@@ -79,6 +80,8 @@ export function validatePartCatalogue(): readonly CatalogueProblem[] {
     if (part.description.trim() === '') fail(part.id, 'description is empty');
 
     validateLabels(part, fail);
+
+    validateTint(part, fail);
     validateEffects(part, fail);
   }
 
@@ -124,6 +127,40 @@ function validateLabels(
     fail(part.id, `sprite anchors to "${part.sprite.anchor}" but sits in slot "${part.slot}"`);
   }
   if (part.labels.length === 0) fail(part.id, 'has no labels at all');
+}
+
+/**
+ * A part that recolours something must recolour something that exists.
+ *
+ * Three things can go wrong with a tint and all three are silent at runtime: a colour
+ * nobody put on the palette throws deep inside the renderer, a tint on a part that also
+ * draws would have the resolver applying a colour to a layer the same part contributed,
+ * and a tint on a slot that *does* draw would be a part quietly doing nothing. None of
+ * them is visible in a diff, which is exactly what this file is for.
+ */
+function validateTint(
+  part: PartDefinition,
+  fail: (partId: string, message: string) => void,
+): void {
+  const { tint } = part;
+  if (tint === undefined) return;
+
+  if (part.sprite !== null) fail(part.id, 'has both a tint and a sprite; a tint draws nothing');
+  if (getPartSlotInfo(part.slot).spriteLayer !== null) {
+    fail(part.id, `tints from slot "${part.slot}", which draws a layer of its own`);
+  }
+  try {
+    getPaletteColour(tint.paletteId);
+  } catch {
+    fail(part.id, `tints with unknown palette colour "${tint.paletteId}"`);
+  }
+  if (tint.opacity !== undefined && (tint.opacity <= 0 || tint.opacity > 1)) {
+    fail(part.id, `tint opacity ${tint.opacity} is outside (0, 1]`);
+  }
+  if (tint.channel === 'body' && tint.opacity !== undefined) {
+    // Bodywork is opaque. A paint that changed that would be a hole in the car.
+    fail(part.id, 'body tint sets an opacity');
+  }
 }
 
 function validateEffects(

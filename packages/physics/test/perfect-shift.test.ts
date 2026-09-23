@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NEUTRAL_INPUT_FRAME, NEUTRAL_GEAR } from '@carstasy/shared-types';
 import type { InputFrame } from '@carstasy/shared-types';
-import { FIXED_TIMESTEP_SECONDS, VEHICLE_SEDAN_001, metresToPixels } from '@carstasy/game-data';
+import { FIXED_TIMESTEP_SECONDS, PIXELS_PER_METER, VEHICLE_SEDAN_001, metresToPixels } from '@carstasy/game-data';
 import {
   PerfectShiftMiss,
   SHIFT_CLUTCH_USED_THRESHOLD,
@@ -306,12 +306,12 @@ describe('determinism', () => {
 });
 
 describe('the window as the HUD sees it', () => {
-  it('is wide enough to draw as a distinct band on a 640-pixel screen', () => {
+  it('is wide enough to draw as a distinct band on screen', () => {
     // A window that cannot be rendered legibly cannot be learned.
     const fractionOfSweep =
       (win.highRpm - win.lowRpm) / (model.engine.redlineRpm - model.engine.idleRpm);
     expect(fractionOfSweep).toBeGreaterThan(0.05);
-    expect(metresToPixels(1)).toBe(16);
+    expect(metresToPixels(1)).toBe(PIXELS_PER_METER);
   });
 
   it('leaves the clutch threshold reachable without flooring the pedal', () => {

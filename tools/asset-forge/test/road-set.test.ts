@@ -22,6 +22,17 @@ function longestRun(canvas: PixelCanvas, y: number): number {
   return best;
 }
 
+/** The longest unbroken run of *drawn* pixels in a row, whatever colours it uses. */
+function longestOpaqueRun(canvas: PixelCanvas, y: number): number {
+  let best = 0;
+  let run = 0;
+  for (let x = 0; x < canvas.width; x++) {
+    run = canvas.isOpaque(x, y) ? run + 1 : 0;
+    if (run > best) best = run;
+  }
+  return best;
+}
+
 describe('the road set', () => {
   it('produces every piece a street is drawn with', () => {
     expect([...set.keys()].sort()).toEqual([
@@ -137,13 +148,12 @@ describe('tile geometry', () => {
      * depth is the canonical lane spacing, not a number chosen here.
      */
     expect(ROAD_GEOMETRY.lanePx).toBe(LANE_SPACING_M * PIXELS_PER_METER);
-    expect(ROAD_GEOMETRY.lanePx).toBe(20);
+    expect(ROAD_GEOMETRY.lanePx).toBe(80);
 
     for (const name of [
       'asphalt/lane_01.png',
       'asphalt/lane_02.png',
       'asphalt/lane_03.png',
-      'marking/dash_01.png',
       'marking/solid_01.png',
       'marking/double_01.png',
       'crossing/zebra_01.png',
@@ -151,6 +161,16 @@ describe('tile geometry', () => {
       expect(tile(name).width, name).toBe(TILE_PX);
       expect(tile(name).height, name).toBe(ROAD_GEOMETRY.lanePx);
     }
+
+    /*
+     * The dash is the one exception, and its width is the reason it exists. A broken
+     * lane line's period is 8 m, which cannot fit inside a 2 m surface tile — squeezing
+     * it in there is what produced the original 15 cm dash every 25 cm, which reads as a
+     * solid line with a texture rather than as a broken one. It is still exactly one
+     * lane deep, which is the part that has to match.
+     */
+    expect(tile('marking/dash_01.png').width).toBe(ROAD_GEOMETRY.dashTilePx);
+    expect(tile('marking/dash_01.png').height).toBe(ROAD_GEOMETRY.lanePx);
   });
 
   it('makes a tile two whole metres wide', () => {
@@ -166,7 +186,14 @@ describe('tiling', () => {
      * catches it once a road is long enough to notice.
      */
     for (const [name, period] of Object.entries(ROAD_GEOMETRY.periods)) {
-      expect(TILE_PX % period, name).toBe(0);
+      // The dash divides its own wider tile; everything else divides the surface tile.
+      const tileWidth = name === 'dash' ? ROAD_GEOMETRY.dashTilePx : TILE_PX;
+      expect(tileWidth % period, name).toBe(0);
+    }
+    // And a pattern that runs down a tile divides its *height*. The paving grid is the
+    // one of those, and it divides the pavement band rather than the two-metre tile.
+    for (const [name, period] of Object.entries(ROAD_GEOMETRY.verticalPeriods)) {
+      expect(ROAD_GEOMETRY.sidewalkPx % period, name).toBe(0);
     }
   });
 
@@ -218,8 +245,15 @@ describe('markings are separate from the surface', () => {
   });
 
   it('dashes the dashed line and does not dash the solid one', () => {
-    expect(longestRun(tile('marking/dash_01.png'), 0)).toBeLessThan(TILE_PX);
-    expect(longestRun(tile('marking/solid_01.png'), 0)).toBe(TILE_PX);
+    const dash = tile('marking/dash_01.png');
+    expect(longestOpaqueRun(dash, 0)).toBeLessThan(dash.width);
+    /*
+     * And the paint is a real dash rather than a scuff. Measured as opaque pixels rather
+     * than as one colour, because a lane line is scuffed on purpose and an unbroken run
+     * of a single white is the one thing a painted road never has.
+     */
+    expect(longestOpaqueRun(dash, 0)).toBeGreaterThan(2 * PIXELS_PER_METER);
+    expect(longestOpaqueRun(tile('marking/solid_01.png'), 0)).toBe(TILE_PX);
   });
 
   it('leaves more tarmac than paint in a crossing', () => {

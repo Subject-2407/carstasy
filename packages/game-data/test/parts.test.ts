@@ -31,6 +31,7 @@ import {
   validatePartCatalogue,
 } from '../src/index.js';
 import { addToInventory, getItem, inventoryMassKg, removeFromInventory } from '../src/items.js';
+import { getPaletteColour } from '../src/palette.js';
 
 const stock = resolveVehicleBuild(VEHICLE_SEDAN_001);
 
@@ -53,6 +54,137 @@ describe('catalogue integrity', () => {
     expect(new Set(drawn).size).toBe(drawn.length);
     expect(VEHICLE_SPRITE_STACK).toContain(null);
     expect(drawn.length).toBe(PART_SLOT_INFO.filter((info) => info.spriteLayer !== null).length);
+  });
+});
+
+describe("the Seiran's body lock is about artwork, not the menu", () => {
+  /*
+   * `VEHICLE_SEDAN_001.modifiableGroups` shuts the whole `body` garage group, because
+   * every drawn panel on this car is cut from one reference and no aftermarket cut
+   * exists yet. That rule used to be checked against the *group label*, which happened
+   * to also cover paint colour, window tint, the finish, the chassis, the seats and the
+   * interior — none of which draw a panel, so none of them could possibly be the thing
+   * the lock exists to catch. Regressing this means a colour or a tint the player has
+   * bought and paid for silently refuses to fit.
+   */
+  it.each([
+    'part_paint_colour_scarlet',
+    'part_window_tint_bronze_medium',
+    'part_paint_matte',
+    'part_chassis_lightweight',
+    'part_seat_bucket',
+    'part_interior_gutting_stripped',
+  ])('lets %s fit despite the body lock', (partId) => {
+    expect(checkPartFit(VEHICLE_SEDAN_001, VEHICLE_SEDAN_001.stockParts, getPart(partId))).toEqual(
+      [],
+    );
+  });
+
+  it.each(['part_front_bumper_street', 'part_spoiler_gt_wing', 'part_headlight_led'])(
+    'still refuses %s, which is a panel with no art for this car',
+    (partId) => {
+      const issues = checkPartFit(VEHICLE_SEDAN_001, VEHICLE_SEDAN_001.stockParts, getPart(partId));
+      expect(issues.some((issue) => issue.problem === 'group_not_modifiable')).toBe(true);
+    },
+  );
+});
+
+describe('recolouring a car', () => {
+  const colours = partsForSlot('paint_colour');
+  const films = partsForSlot('window_tint');
+
+  it('offers a colour in every family and a film in every hue', () => {
+    // Not a count for its own sake: the point of splitting colour from finish was that
+    // the two multiply, and a catalogue with three colours in it would not have been
+    // worth the second slot.
+    expect(colours.length).toBeGreaterThanOrEqual(24);
+    expect(new Set(colours.map((part) => getPaletteColour(part.tint!.paletteId).ramp)).size)
+      .toBeGreaterThanOrEqual(6);
+    expect(films.length).toBeGreaterThanOrEqual(9);
+  });
+
+  it('never draws anything', () => {
+    /*
+     * The whole mechanism in one assertion. A colour and a film recolour layers that are
+     * already there; the moment one of them carries a sprite it is a second copy of the
+     * artwork, which is the thing the design specification exists to prevent.
+     */
+    for (const part of [...colours, ...films]) {
+      expect(part.sprite, part.id).toBeNull();
+      expect(part.tint, part.id).toBeDefined();
+    }
+  });
+
+  it('paints the car whatever colour is fitted', () => {
+    const red = getPart('part_paint_colour_scarlet');
+    const built = resolveVehicleBuild(
+      VEHICLE_SEDAN_001,
+      fitPart(VEHICLE_SEDAN_001.stockParts, red),
+    );
+    expect(built.paintPaletteId).toBe(red.tint?.paletteId);
+    expect(built.paintPaletteId).not.toBe(stock.paintPaletteId);
+  });
+
+  it('leaves the finish alone when the colour changes, and the other way round', () => {
+    /*
+     * The reason there are two slots. A hundred and sixty looks out of thirty-seven
+     * entries only works if the two are genuinely independent — if choosing matte cost
+     * you your colour, the split would be an inconvenience rather than a multiplication.
+     */
+    let fitted = fitPart(VEHICLE_SEDAN_001.stockParts, getPart('part_paint_colour_teal'));
+    fitted = fitPart(fitted, getPart('part_paint_matte'));
+    const built = resolveVehicleBuild(VEHICLE_SEDAN_001, fitted);
+
+    expect(built.paintPaletteId).toBe(getPart('part_paint_colour_teal').tint?.paletteId);
+    expect(built.fitted.paint).toBe('part_paint_matte');
+  });
+
+  it('tints whatever glass is in the car, not one particular sheet', () => {
+    /*
+     * Why the film is its own slot. Folded into `window` it would have needed a part for
+     * every material times every colour times every level, and "bronze tint" and
+     * "polycarbonate" would have been mutually exclusive for no reason anybody could
+     * defend.
+     */
+    const film = getPart('part_window_tint_bronze_limo');
+    for (const glass of ['part_window_stock', 'part_window_polycarbonate']) {
+      let fitted = fitPart(VEHICLE_SEDAN_001.stockParts, getPart(glass));
+      fitted = fitPart(fitted, film);
+      const glazing = resolveVehicleBuild(VEHICLE_SEDAN_001, fitted).spriteLayers.find(
+        (layer) => layer.tintChannel === 'glass',
+      );
+      expect(glazing?.tintPaletteId, glass).toBe(film.tint?.paletteId);
+      expect(glazing?.opacity, glass).toBe(film.tint?.opacity);
+    }
+  });
+
+  it('goes back to the factory glass when the film comes off', () => {
+    const stockGlazing = stock.spriteLayers.find((layer) => layer.tintChannel === 'glass');
+    const fitted = fitPart(VEHICLE_SEDAN_001.stockParts, getPart('part_window_tint_ruby_light'));
+    const tinted = resolveVehicleBuild(VEHICLE_SEDAN_001, fitted);
+    expect(tinted.spriteLayers.find((l) => l.tintChannel === 'glass')?.tintPaletteId).not.toBe(
+      stockGlazing?.tintPaletteId,
+    );
+
+    const stripped = resolveVehicleBuild(VEHICLE_SEDAN_001, removePart(fitted, 'window_tint').fitted);
+    expect(stripped.spriteLayers.find((l) => l.tintChannel === 'glass')?.tintPaletteId).toBe(
+      stockGlazing?.tintPaletteId,
+    );
+  });
+
+  it('gets darker as the film gets darker', () => {
+    // The two dials move together: a limo film is a darker hue *and* lets less of the
+    // cabin through, and a level that got darker on one dial and lighter on the other
+    // would read as a different colour rather than as a darker one.
+    const levels = ['light', 'medium', 'limo'].map((level) =>
+      getPart(`part_window_tint_smoke_${level}`),
+    );
+    for (let i = 1; i < levels.length; i++) {
+      const previous = getPaletteColour(levels[i - 1]!.tint!.paletteId);
+      const current = getPaletteColour(levels[i]!.tint!.paletteId);
+      expect(current.r + current.g + current.b).toBeLessThan(previous.r + previous.g + previous.b);
+      expect(levels[i]!.tint!.opacity!).toBeGreaterThan(levels[i - 1]!.tint!.opacity!);
+    }
   });
 });
 
@@ -232,16 +364,91 @@ describe('resolving a build', () => {
     ).toBe('Electric Motor');
   });
 
-  it('draws the body behind the panels and the underglow behind the body', () => {
+  it('has no base body layer, because the panels are the car', () => {
+    /*
+     * The regression that matters most in this file. A vehicle used to resolve to a
+     * whole-car sprite with parts layered over it, which is why a fitted bumper read as
+     * a sticker on a car that already had one. Every layer now belongs to a slot; a
+     * `null` slot would mean the base body had come back.
+     */
+    for (const layer of stock.spriteLayers) expect(layer.slot).not.toBeNull();
+  });
+
+  it('resolves every body panel, so the car has no holes in it', () => {
+    /*
+     * The Seiran's own cut, which is not the same as the first car's. Its flank is one
+     * `widebody` pressing rather than a wing and a quarter, its rear deck belongs to the
+     * roof, and its sill, boot lip and rear valance are panels rather than details drawn
+     * into a body sprite. `fender`, `rear_quarter`, `boot` and `rocker` are still in the
+     * vocabulary for a car cut that way; this car does not have them.
+     */
+    const drawn = new Set(stock.spriteLayers.map((layer) => layer.slot));
+    for (const slot of [
+      'front_bumper',
+      'grille',
+      'rear_bumper',
+      'rear_diffuser',
+      'side_skirt',
+      'widebody',
+      'door',
+      'roof',
+      'pillar',
+      'window',
+      'hood',
+      'spoiler',
+    ] as const) {
+      expect(drawn.has(slot), slot).toBe(true);
+    }
+  });
+
+  it('keeps the underglow behind the bodywork and the spoiler in front of it', () => {
     const layers = stock.spriteLayers;
-    const bodyIndex = layers.findIndex((layer) => layer.slot === null);
-    const bonnet = layers.findIndex((layer) => layer.slot === 'hood');
-    expect(bodyIndex).toBeGreaterThanOrEqual(0);
-    expect(bonnet).toBeGreaterThan(bodyIndex);
+    const at = (slot: string): number => layers.findIndex((layer) => layer.slot === slot);
+    // Layer numbers, not list position, are the contract — but the sort must honour them.
+    expect(at('side_skirt')).toBeLessThan(at('hood'));
+    expect(at('door')).toBeLessThan(at('roof'));
   });
 });
 
 describe('fitting rules', () => {
+  it('lets a turbocharged car buy an intercooler, and a stock one not', () => {
+    /*
+     * Reported from play: the shop refused every intercooler on a car that was visibly
+     * wearing a twin-turbo.
+     *
+     * A forced-induction part replaces the `induction` block and deliberately nothing
+     * else — one that restated `PowertrainSpec` would assert a displacement and a
+     * cylinder count it was never told, and would turn a V8 into a 2.5 litre four. But
+     * `powertrain.aspiration` is what this check reads, so with the kind of induction
+     * declared only there, fitting a turbo changed nothing it could see.
+     *
+     * `resolveVehicleBuild` now derives aspiration from the resolved induction, which
+     * fixes the naming at the same time — the two had the same cause.
+     */
+    const cooler = getPart('part_intercooler_street');
+    expect(checkPartFit(VEHICLE_SEDAN_001, VEHICLE_SEDAN_001.stockParts, cooler).length).toBeGreaterThan(0);
+
+    const turbocharged = fitPart(
+      VEHICLE_SEDAN_001.stockParts,
+      getPart('part_forced_induction_twin_turbo'),
+    );
+    expect(checkPartFit(VEHICLE_SEDAN_001, turbocharged, cooler)).toEqual([]);
+  });
+
+  it('renames the engine after what is actually forcing air through it', () => {
+    const build = resolveVehicleBuild(
+      VEHICLE_SEDAN_001,
+      fitPart(VEHICLE_SEDAN_001.stockParts, getPart('part_forced_induction_twin_turbo')),
+    );
+    expect(build.model.powertrain.aspiration).toBe('twin_turbo');
+    expect(build.identity).toContain('Twin-Turbo');
+    // And the displacement and layout it was never told are untouched.
+    expect(build.model.powertrain.displacementLitres).toBe(
+      VEHICLE_SEDAN_001.powertrain.displacementLitres,
+    );
+    expect(build.model.powertrain.cylinderCount).toBe(VEHICLE_SEDAN_001.powertrain.cylinderCount);
+  });
+
   it('refuses a part whose supporting hardware is missing, and says what is missing', () => {
     const issues = checkPartFit(VEHICLE_SEDAN_001, VEHICLE_SEDAN_001.stockParts, getPart('part_ecu_race_tune'));
     expect(issues.length).toBeGreaterThan(0);

@@ -244,6 +244,16 @@ export interface PartRequirement {
 /** Why a part cannot be fitted. Ordered so the UI can show the first blocker. */
 export const PartFitProblem = {
   WrongSlotForVehicle: 'wrong_slot_for_vehicle',
+  /**
+   * The vehicle does not accept a change in this part's group yet.
+   *
+   * Distinct from `WrongSlotForVehicle`, which means the car has no such mount at all.
+   * This one means the mount is there and occupied by the factory item, and no
+   * replacement for it has been drawn for *this* car. Told apart because the two want
+   * different words in front of the player: one is "that doesn't go on this car", the
+   * other is "not yet".
+   */
+  GroupNotModifiable: 'group_not_modifiable',
   IncompatibleFuelType: 'incompatible_fuel_type',
   IncompatibleSizeClass: 'incompatible_size_class',
   IncompatibleModel: 'incompatible_model',
@@ -279,6 +289,43 @@ export interface PartFitIssue {
  * the validator checks and what the prompt pack tells a generator, not a translate
  * the renderer applies.
  */
+/**
+ * A surface a fitted part can recolour without drawing anything.
+ *
+ * Two, and both exist because the alternative is a combinatorial catalogue. `body` is
+ * every panel that takes the paint, so one colour repaints the whole car; `glass` is the
+ * glazing, so one film suits whatever windows happen to be in it. Thirty-two colours and
+ * five finishes is a hundred and sixty looks out of thirty-seven catalogue entries.
+ */
+export const TintChannel = {
+  /** Every panel whose sprite says `tintable`. The car's colour. */
+  Body: 'body',
+  /** The glazing. A film colour, and how much of the cabin it lets through. */
+  Glass: 'glass',
+} as const;
+export type TintChannel = (typeof TintChannel)[keyof typeof TintChannel];
+
+/** What a fitted part contributes to one tint channel. */
+export interface PartTintSpec {
+  channel: TintChannel;
+  /**
+   * The palette entry the channel's layers are multiplied by.
+   *
+   * A palette id rather than a hex, for the same reason everything else in the game is:
+   * the colour is data, the validator can check it exists, and a colour nobody put on
+   * the palette cannot be referenced.
+   */
+  paletteId: string;
+  /**
+   * How opaque the channel's layers are drawn, `0..1`. Omitted leaves them as authored.
+   *
+   * Only the glass uses it, and it is the second of a film's two dials: the palette id
+   * is the hue, this is how much of the cabin still shows through. Bodywork is opaque,
+   * and a paint that changed that would be a hole in the car.
+   */
+  opacity?: number;
+}
+
 export interface PartSpriteSpec {
   /**
    * Variant name, not a finished asset id.
@@ -299,6 +346,39 @@ export interface PartSpriteSpec {
   anchor: PartSlot;
   /** Whether the vehicle's paint tint applies. Chrome, rubber and glass say no. */
   tintable: boolean;
+  /**
+   * Which tint channel colours this layer, when it is not the paint.
+   *
+   * `tintable` is the `body` channel seen from the layer's side — "does the paint reach
+   * this?" — and for a drawn panel that is the whole story. Glass is a second material
+   * with dials of its own, a film colour and a darkness, that a player sets
+   * independently of the body colour, so it needs a channel rather than a boolean.
+   * `null` means the layer is drawn as authored.
+   *
+   * What *fills* a channel is a fitted part's `tint` (see `PartTintSpec`); this is the
+   * other end of the same wire, naming which layers listen.
+   *
+   * The glazing sprite is drawn **neutral** for the same reason the bodywork ramp is
+   * neutral: the tint is a multiply, so any colour left in the sprite is a ceiling the
+   * tint can never get past. A blue-grey sheet tinted amber comes out olive.
+   */
+  tintChannel?: TintChannel | null;
+  /**
+   * The palette entry this layer's own tint channel multiplies by.
+   *
+   * A palette id rather than a number, for the same reason paint is: the colour is data,
+   * the validator can check it exists, and a film nobody drew cannot be referenced.
+   * Ignored unless `tintChannel` says there is a channel to tint.
+   */
+  tintPaletteId?: string;
+  /**
+   * How opaque this layer is drawn, `0..1`. Absent means fully opaque.
+   *
+   * Authored in the *file* would have been wrong twice: `PixelCanvas` holds binary
+   * alpha on purpose, so that a generator cannot author an anti-aliased edge by
+   * accident, and the opacity is one of the two things a glazing part exists to change.
+   */
+  opacity?: number;
   /**
    * Drawn additively and exempt from the ambient darkening.
    *
@@ -377,6 +457,19 @@ export interface PartDefinition {
   audio: PartAudioSpec | null;
   /** Inventory/shop icon asset id. `null` only for parts with no item form. */
   iconAssetId: string | null;
+  /**
+   * Set on parts that recolour the car rather than adding anything to it.
+   *
+   * A paint colour and a window film have no artwork of their own: each is a colour and
+   * a strength applied to panels that are already there. Its own field rather than a
+   * `sprite` with the image left out, because a `PartSpriteSpec` is a *drawing* — it
+   * carries a variant name and an attachment point, and both are meaningless for
+   * something that never lands anywhere.
+   *
+   * Absent on every part that draws something. Follows `tyreCompound` and
+   * `panelMaterial`: a field only the slots that need it carry.
+   */
+  tint?: PartTintSpec;
   /** Set on `tyre` parts. What decides wet, dirt and drift behaviour (§15). */
   tyreCompound?: TyreCompound;
   /** Set on panel parts. Drives the mass-versus-toughness trade (§12.2). */

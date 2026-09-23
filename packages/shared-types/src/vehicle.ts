@@ -28,6 +28,7 @@ import type {
   FuelType,
   GearIndex,
   PartSlot,
+  PartSlotGroup,
   SurfaceType,
   TransmissionType,
   VehicleCategory,
@@ -338,6 +339,21 @@ export interface InductionSpec {
   peakHeatKw: number;
   /** Whether a wastegate flutter or blow-off should fire when the throttle shuts. */
   blowOff: boolean;
+  /**
+   * What kind of induction this is.
+   *
+   * Here rather than only on `PowertrainSpec`, and that is the whole point. A turbo kit
+   * replaces this block and nothing else — it must not restate the powertrain, or fitting
+   * one to a V8 would quietly assert a 2.5 litre four. But `PowertrainSpec.aspiration` is
+   * what names the car "Twin-Turbo" and what decides whether an intercooler is allowed on
+   * it, so with the kind declared only there, a turbocharged car went on calling itself
+   * naturally aspirated and went on refusing intercoolers.
+   *
+   * Declaring it on the part that provides the induction, and having `resolveVehicleBuild`
+   * copy it onto the resolved powertrain, is what closes that gap — one fact, stated where
+   * the thing that determines it lives.
+   */
+  aspiration: Aspiration;
 }
 
 /**
@@ -540,6 +556,27 @@ export interface VehicleModel {
    * case.
    */
   stockParts: FittedParts;
+  /**
+   * Which garage groups this vehicle will accept a change in. Absent means all of them.
+   *
+   * A car whose body is *cut from one drawing* cannot take an aftermarket panel until
+   * that panel has been drawn for it: a spoiler authored for a different cut does not
+   * meet this car's boot lid, and fitting it would open a hole in the silhouette rather
+   * than replace a panel. So bodywork is declared shut until each replacement exists,
+   * and the performance side — which changes numbers and not pixels — stays open.
+   *
+   * **Only reaches slots that draw a per-vehicle sprite.** The restriction is about
+   * *artwork*, not about the group label, so `checkPartFit` skips it entirely for a slot
+   * with no sprite layer of its own — paint colour, window tint, the finish, the
+   * chassis, the seats, the interior. None of them can be the missing panel this rule
+   * exists to catch, and locking them anyway would have made "body" mean "cosmetic"
+   * rather than "drawn", closing off things that were fully working.
+   *
+   * On the model rather than in the garage UI because it is a fact about the *car*: the
+   * shop, the inventory and `checkPartFit` all have to agree about it, and a rule that
+   * lives in one screen is a rule the other two will contradict.
+   */
+  modifiableGroups?: readonly PartSlotGroup[];
   /** Showroom price in game currency. */
   priceCredits: number;
 }
@@ -581,8 +618,15 @@ export interface Vehicle {
   id: VehicleId;
   ownerId: PlayerId;
   modelId: VehicleModelId;
-  /** Palette id applied as a runtime tint — never a duplicate asset. */
-  paint: string;
+  /*
+   * There is no `paint` here, deliberately.
+   *
+   * The colour used to be a palette id stored beside `fitted`, which meant a car could
+   * be wearing one colour and carrying a `paint_colour` part that said another, with
+   * nothing able to arbitrate. It is now resolved from the fitted part —
+   * `resolveVehicleBuild` returns it as `paintPaletteId` — so repainting a car is fitting
+   * a part like every other change to how it looks.
+   */
   fitted: FittedParts;
   /** Free-to-change tuning values, bounded by what is fitted. */
   setup: VehicleSetup;
@@ -655,6 +699,20 @@ export interface VehicleDynamicState {
 
   motionState: VehicleMotionState;
   engineRunning: boolean;
+  /**
+   * Whether the key is in `run` — whether the car has power at all.
+   *
+   * Distinct from `engineRunning`, and the distinction is the whole reason it exists: a
+   * *stalled* car still has its key in run and still has its lamps, its wipers and its
+   * brake lights on the battery, while a car somebody switched off has none of them. One
+   * bit cannot say both, and collapsing them means either a stall drops you into
+   * darkness at a junction or a parked, empty car blazes its headlights all night.
+   *
+   * Broadcast rather than kept private to the sim because it is the most visible thing
+   * about a car after its paint: every other player sees whether its lamps are lit, and
+   * a client that guessed from `engineRunning` would disagree with the one that owns it.
+   */
+  electricalOn: boolean;
   /** Seconds remaining of an active "Carstasy!" reward; `0` when inactive. */
   perfectShiftRewardSeconds: number;
   /** Incremented every time a perfect shift lands. Purely for feedback. */

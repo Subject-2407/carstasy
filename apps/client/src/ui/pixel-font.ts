@@ -16,12 +16,13 @@ import Phaser from 'phaser';
 import {
   GLYPH_ADVANCE,
   GLYPH_HEIGHT,
+  GLYPH_SCALE,
   GLYPH_WIDTH,
   LINE_ADVANCE,
 } from './pixel-font-metrics.js';
 
 // Re-exported so everything that already reads the font's metrics from here still can.
-export { GLYPH_ADVANCE, GLYPH_HEIGHT, GLYPH_WIDTH, LINE_ADVANCE };
+export { GLYPH_ADVANCE, GLYPH_HEIGHT, GLYPH_SCALE, GLYPH_WIDTH, LINE_ADVANCE };
 
 const GLYPHS: Readonly<Record<string, readonly string[]>> = {
   ' ': ['    ', '    ', '    ', '    ', '    ', '    '],
@@ -105,7 +106,7 @@ export function drawable(text: string): string {
 
 /** Width in native pixels a string will occupy, excluding the trailing spacing. */
 export function measureText(text: string): number {
-  return text.length === 0 ? 0 : text.length * GLYPH_ADVANCE - 1;
+  return text.length === 0 ? 0 : text.length * GLYPH_ADVANCE - GLYPH_SCALE;
 }
 
 /**
@@ -136,7 +137,17 @@ export function ensurePixelFont(scene: Phaser.Scene): string {
     const originX = index * GLYPH_WIDTH;
     rows.forEach((row, y) => {
       for (let x = 0; x < row.length; x++) {
-        if (row[x] !== ' ') context.fillRect(originX + x, y, 1, 1);
+        // One design pixel is a `GLYPH_SCALE` square of native pixels, so the face reads
+        // at the same apparent size it did before native doubled, and every edge still
+        // lands on the pixel grid.
+        if (row[x] !== ' ') {
+          context.fillRect(
+            originX + x * GLYPH_SCALE,
+            y * GLYPH_SCALE,
+            GLYPH_SCALE,
+            GLYPH_SCALE,
+          );
+        }
       }
     });
   });

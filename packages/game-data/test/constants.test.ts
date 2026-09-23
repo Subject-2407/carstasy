@@ -24,18 +24,18 @@ describe('canonical constants', () => {
   it('matches the authoritative canonical values', () => {
     // These are contract, not preference. Changing one changes the whole game's
     // scale and the client/server agreement, and requires sign-off.
-    expect(NATIVE_WIDTH).toBe(640);
-    expect(NATIVE_HEIGHT).toBe(360);
-    expect(PIXELS_PER_METER).toBe(16);
+    expect(NATIVE_WIDTH).toBe(1920);
+    expect(NATIVE_HEIGHT).toBe(1080);
+    expect(PIXELS_PER_METER).toBe(64);
     expect(PIXEL_SCALE).toBe(1);
     expect(FIXED_TIMESTEP_HZ).toBe(60);
     expect(SERVER_TICK_HZ).toBe(20);
     expect(CHUNK_WIDTH_M).toBe(128);
   });
 
-  it('derives a 40 m camera view', () => {
-    expect(VIEW_WIDTH_M).toBe(40);
-    expect(VIEW_HEIGHT_M).toBe(22.5);
+  it('derives a 30 m camera view', () => {
+    expect(VIEW_WIDTH_M).toBe(30);
+    expect(VIEW_HEIGHT_M).toBe(16.875);
   });
 
   it('keeps the server tick a whole number of physics ticks', () => {
@@ -51,13 +51,13 @@ describe('canonical constants', () => {
   });
 
   it('converts between metres and pixels reversibly', () => {
-    expect(metresToPixels(1)).toBe(16);
-    expect(pixelsToMetres(16)).toBe(1);
+    expect(metresToPixels(1)).toBe(64);
+    expect(pixelsToMetres(64)).toBe(1);
     expect(pixelsToMetres(metresToPixels(3.75))).toBe(3.75);
   });
 
   it('makes a chunk a whole number of pixels', () => {
-    expect(CHUNK_WIDTH_PX).toBe(2048);
+    expect(CHUNK_WIDTH_PX).toBe(8192);
     expect(Number.isInteger(CHUNK_WIDTH_PX)).toBe(true);
   });
 
@@ -75,28 +75,28 @@ describe('vehicle sprite contract', () => {
 
   it('matches the canonical canvas and origin table', () => {
     expect(getVehicleSpriteContract('compact')).toMatchObject({
-      canvasWidth: 112,
-      canvasHeight: 56,
-      originX: 56,
-      originY: 50,
+      canvasWidth: 448,
+      canvasHeight: 224,
+      originX: 224,
+      originY: 200,
     });
     expect(getVehicleSpriteContract('sedan')).toMatchObject({
-      canvasWidth: 128,
-      canvasHeight: 64,
-      originX: 64,
-      originY: 56,
+      canvasWidth: 512,
+      canvasHeight: 256,
+      originX: 256,
+      originY: 224,
     });
     expect(getVehicleSpriteContract('suv')).toMatchObject({
-      canvasWidth: 128,
-      canvasHeight: 72,
-      originX: 64,
-      originY: 64,
+      canvasWidth: 512,
+      canvasHeight: 288,
+      originX: 256,
+      originY: 256,
     });
     expect(getVehicleSpriteContract('truck')).toMatchObject({
-      canvasWidth: 192,
-      canvasHeight: 96,
-      originX: 96,
-      originY: 86,
+      canvasWidth: 768,
+      canvasHeight: 384,
+      originX: 384,
+      originY: 344,
     });
   });
 

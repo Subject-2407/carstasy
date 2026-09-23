@@ -119,15 +119,24 @@ describe('stalling and restarting', () => {
 
   it('rewards feathering the clutch over dumping it', () => {
     /*
-     * The heart of "forgiving but stallable". At 1200 rpm and 40% throttle, dropping
-     * the pedal kills the engine while easing it up over 0.8 s pulls away cleanly. The
+     * The heart of "forgiving but stallable". At 1000 rpm and 40% throttle, dropping the
+     * pedal kills the engine while easing it up over 0.8 s pulls away cleanly. The
      * forgiveness is in the technique being simple and always available, not in the
      * mistake being free.
+     *
+     * This used to be stated at 1200 rpm and 40%, and that operating point survives now.
+     * The reason is worth recording rather than re-tuning around: the tyre model used to
+     * switch its damping off past peak slip, which is *always* the case at a standstill
+     * because slip is measured against a floored reference speed. The wheel speed then
+     * oscillated during the launch, and some of what stalled the engine at 1200 rpm was
+     * that oscillation dragging it down rather than the clutch. With the step stabilised
+     * the engine dips to 388 rpm there and catches — genuinely marginal, which is a bad
+     * place to pin a test. The stall region itself is unchanged and starts just below.
      */
-    const dumped = run(readyToLaunch(1200), { throttle: 0.4, clutch: 0 }, 4);
+    const dumped = run(readyToLaunch(1000), { throttle: 0.4, clutch: 0 }, 4);
     expect(dumped.state.engineRunning).toBe(false);
 
-    let feathered = readyToLaunch(1200);
+    let feathered = readyToLaunch(1000);
     for (let i = 0; i < 240; i++) {
       // Ease the pedal up over 0.8 s instead of dropping it.
       const pedal = Math.max(0, 1 - i / 48);
@@ -168,6 +177,107 @@ describe('stalling and restarting', () => {
     const restarted = run(state, { clutch: 1, startEngine: true }, 2);
     expect(restarted.state.engineRunning).toBe(true);
     expect(restarted.state.engineRpm).toBeGreaterThan(model.engine.idleRpm - 40);
+  });
+
+  it('switches a running engine off at the key', () => {
+    /*
+     * The other half of the ignition, and for a long time the missing half: nothing in
+     * the sim could take an engine from running to stopped except stalling it, so a
+     * parked car idled forever and the control looked broken to anybody who had not
+     * first botched a clutch.
+     */
+    const idling = createVehicleSimState(model);
+    expect(idling.engineRunning).toBe(true);
+
+    const { state, telemetry } = run(idling, { startEngine: true }, 0.1);
+    expect(telemetry.stopped || !state.engineRunning).toBe(true);
+    expect(state.engineRunning).toBe(false);
+  });
+
+  it('takes the car’s power with it when the key goes off', () => {
+    /*
+     * The half of an ignition that is not the engine. A switched-off car has no
+     * headlights, no brake lights and no underglow, and the renderer asks exactly this
+     * question — without it, every parked car in the area lit up at dusk and a car you
+     * had just switched off kept its lamps burning.
+     */
+    const { state } = run(createVehicleSimState(model), { startEngine: true }, 0.1);
+    expect(state.engineRunning).toBe(false);
+    expect(state.electricalOn).toBe(false);
+  });
+
+  it('keeps the lights on through a stall', () => {
+    /*
+     * The distinction the electrical bit exists for. A stall leaves the key in run, so
+     * the car still has power — going dark at a junction because you fluffed a clutch
+     * would be both wrong and, at night, genuinely disorienting.
+     */
+    const stalled = run(readyToLaunch(model.engine.idleRpm), { clutch: 0 }, 1.5).state;
+    expect(stalled.engineRunning).toBe(false);
+    expect(stalled.electricalOn).toBe(true);
+  });
+
+  it('powers the car up the moment the key moves, caught or not', () => {
+    // The key passes through run to reach the starter, so a crank refused because the
+    // clutch is out still lights the car — which is the only feedback that it did
+    // anything at all.
+    const stalled = createVehicleSimState(model, {
+      gear: 1,
+      clutchEngagement: 1,
+      engineRunning: false,
+      engineRpm: 0,
+    });
+    expect(stalled.electricalOn, 'a car spawned with its engine off is spawned cold').toBe(
+      false,
+    );
+
+    const { state, telemetry } = run(stalled, { startEngine: true }, 0.5);
+    expect(telemetry.started).toBe(false);
+    expect(state.electricalOn).toBe(true);
+  });
+
+  it('does not flap while the key is held down', () => {
+    /*
+     * The bug an ignition read off the *level* would have: at 60 Hz a held key toggles
+     * sixty times a second and the engine ends up on or off by the parity of however
+     * many ticks the player happened to hold it for. Two seconds is a hundred and twenty
+     * of them, and the answer has to be "off" and not a coin flip.
+     */
+    const { state } = run(createVehicleSimState(model), { startEngine: true }, 2);
+    expect(state.engineRunning).toBe(false);
+  });
+
+  it('starts again on the next turn of the key', () => {
+    // Off, let go, on. A second press is a second edge, and the car is in neutral, so
+    // there is nothing stopping the starter.
+    const off = run(createVehicleSimState(model), { startEngine: true }, 0.5).state;
+    expect(off.engineRunning).toBe(false);
+
+    const released = run(off, {}, 0.2).state;
+    const { state } = run(released, { startEngine: true }, 0.5);
+    expect(state.engineRunning).toBe(true);
+    expect(state.engineRpm).toBeGreaterThan(model.engine.stallRpm);
+  });
+
+  it('keeps cranking while the key is held until the clutch is far enough down', () => {
+    /*
+     * Why the starter cannot read the edge. The clutch pedal takes about a third of a
+     * second to travel far enough for `canStartEngine` to allow a crank, so on the one
+     * tick the key moves the answer is still no — and an edge-only starter would give up
+     * there and do nothing, which is exactly what a player stamping the clutch and
+     * pressing the key would see.
+     */
+    const stalled = createVehicleSimState(model, {
+      gear: 1,
+      clutchEngagement: 1,
+      engineRunning: false,
+      engineRpm: 0,
+    });
+    const firstTick = run(stalled, { clutch: 1, startEngine: true }, DT);
+    expect(firstTick.telemetry.started, 'the clutch has not travelled yet').toBe(false);
+
+    const { state } = run(stalled, { clutch: 1, startEngine: true }, 1);
+    expect(state.engineRunning).toBe(true);
   });
 
   it('refuses the starter with the clutch out and a gear engaged', () => {

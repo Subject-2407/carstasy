@@ -348,10 +348,19 @@ describe('landmark styles (P2A content pass)', () => {
 
   it('gives Capitol Records a stack-of-discs roof, not a parapet or a cornice', () => {
     const roof = piece('capitol_records/roof_01.png');
-    // Narrowing bands, each inset further than the one below — the "stack" read, and
-    // the thing that makes this roof structurally different from every flat-topped one.
+    /*
+     * Narrowing bands, each inset further than the one below — the "stack" read, and the
+     * thing that makes this roof structurally different from every flat-topped one.
+     *
+     * Probed at fractions of the cap's own height rather than at rows counted back from
+     * its bottom. The three discs are laid out in metres, so their rows moved when the
+     * cap grew from 16 px to a full metre — and a test that names absolute rows is a test
+     * that fails whenever the piece is redrawn, whether or not the thing it is checking
+     * survived. The proportions are what this is actually about.
+     */
     let previousLeftEdge = -1;
-    for (const y of [roof.height - 2, roof.height - 8, roof.height - 13]) {
+    for (const fraction of [0.82, 0.46, 0.18]) {
+      const y = Math.round(roof.height * fraction);
       let left = roof.width;
       for (let x = 0; x < roof.width; x++) {
         if (roof.isOpaque(x, y)) {
@@ -382,7 +391,6 @@ describe('landmark styles (P2A content pass)', () => {
   it('gives Chinese Theatre a round moon-gate door instead of a rectangular one', () => {
     const door = piece('chinese_theatre/door_01.png');
     const gateHex = getRamp('wood').colours[2]?.hex; // wood_02, the gate's own fill
-    const centreY = door.height - 12;
     const gateWidthAt = (y: number): number => {
       let width = 0;
       for (let x = 0; x < door.width; x++) {
@@ -391,14 +399,36 @@ describe('landmark styles (P2A content pass)', () => {
       }
       return width;
     };
-    // A round opening is at its widest at its own centre and narrows above and below
-    // it; a rectangular door frame, like every other style's, stays a constant width
-    // from top to bottom.
-    const atCentre = gateWidthAt(centreY);
-    const nearTop = gateWidthAt(centreY - 8);
-    expect(atCentre).toBeGreaterThan(0);
-    expect(nearTop).toBeGreaterThan(0);
-    expect(atCentre, `centre ${atCentre} vs near-top ${nearTop}`).toBeGreaterThan(nearTop);
+
+    /*
+     * The gate's own widest row is found rather than assumed. It used to be named as
+     * `height - 12`, which was where the opening sat on a 48 px storey and is nowhere
+     * near where it sits on a 192 px one — so the probe landed below the gate entirely
+     * and read zero. Finding the widest row first is both scale-independent and a
+     * stronger check: it asserts the opening *has* a widest row.
+     */
+    let centreY = -1;
+    let atCentre = 0;
+    for (let y = 0; y < door.height; y++) {
+      const width = gateWidthAt(y);
+      if (width > atCentre) {
+        atCentre = width;
+        centreY = y;
+      }
+    }
+    expect(atCentre, 'the gate is drawn at all').toBeGreaterThan(0);
+
+    /*
+     * A round opening narrows above and below its own centre; a rectangular door frame,
+     * like every other style's, stays a constant width from top to bottom. Sampled a
+     * quarter of the gate's own width away, so the comparison scales with it.
+     */
+    const offset = Math.max(2, Math.round(atCentre / 4));
+    const nearTop = gateWidthAt(centreY - offset);
+    const nearBottom = gateWidthAt(centreY + offset);
+    expect(nearTop, `above centre at row ${centreY - offset}`).toBeGreaterThan(0);
+    expect(atCentre, `centre ${atCentre} vs above ${nearTop}`).toBeGreaterThan(nearTop);
+    expect(atCentre, `centre ${atCentre} vs below ${nearBottom}`).toBeGreaterThan(nearBottom);
   });
 
   it('gives the marquee a canopy with unlit bulb fittings, in the amber ramp', () => {

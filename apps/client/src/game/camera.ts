@@ -22,12 +22,11 @@ import {
   CAMERA_LOOKAHEAD_FULL_SPEED_MS,
   CAMERA_LOOKAHEAD_MAX_PX,
   CAMERA_LOOKAHEAD_SMOOTHING,
-  NATIVE_HEIGHT,
-  NATIVE_WIDTH,
   PIXELS_PER_METER,
   metresToPixels,
 } from '@carstasy/game-data';
 import { clamp01, expDamp, snapToPixel } from '@carstasy/utilities';
+import { surfaceHeight, surfaceWidth } from './viewport.js';
 
 export interface CameraTarget {
   /** World position of the followed entity, metres. */
@@ -52,7 +51,15 @@ export interface CameraState {
 }
 
 export interface CameraOptions {
-  /** Native pixels from the left edge where the followed entity sits at rest, when facing right. */
+  /**
+   * Native pixels from the left edge where the followed entity sits at rest, when
+   * facing right.
+   *
+   * Defaults to a third of the *current* frame rather than a fixed number, because the
+   * frame follows the window (`game/viewport.ts`). A fixed anchor on a wider frame
+   * would leave the car closer and closer to the left edge as the window grew, which is
+   * the opposite of what showing more road should do.
+   */
   restAnchorX?: number;
   /** Native pixels from the top edge for the ground line. */
   groundAnchorY?: number;
@@ -79,20 +86,30 @@ export class FollowCamera {
   private targetX = 0;
   private targetY = 0;
   private lookAheadPx = 0;
-  private readonly restAnchorX: number;
-  private readonly groundAnchorY: number;
+  private readonly fixedRestAnchorX: number | null;
+  private readonly fixedGroundAnchorY: number | null;
   private readonly worldMinM: number | null;
   private readonly worldMaxM: number | null;
   private initialised = false;
 
   constructor(options: CameraOptions = {}) {
-    // A third in from the left leaves most of the screen as road ahead, which is where
-    // a driver looks.
-    this.restAnchorX = options.restAnchorX ?? Math.round(NATIVE_WIDTH / 3);
-    // Ground low on the screen: the interesting things are above it.
-    this.groundAnchorY = options.groundAnchorY ?? Math.round(NATIVE_HEIGHT * 0.72);
+    this.fixedRestAnchorX = options.restAnchorX ?? null;
+    this.fixedGroundAnchorY = options.groundAnchorY ?? null;
     this.worldMinM = options.worldMinM ?? null;
     this.worldMaxM = options.worldMaxM ?? null;
+  }
+
+  /**
+   * A third in from the left leaves most of the frame as road ahead, which is where a
+   * driver looks. Read per call, not cached, so it tracks a resized window.
+   */
+  private get restAnchorX(): number {
+    return this.fixedRestAnchorX ?? Math.round(surfaceWidth() / 3);
+  }
+
+  /** Ground low on the screen: the interesting things are above it. */
+  private get groundAnchorY(): number {
+    return this.fixedGroundAnchorY ?? Math.round(surfaceHeight() * 0.72);
   }
 
   /** Jump straight to the target without smoothing, e.g. on spawn or a scene change. */
@@ -104,7 +121,7 @@ export class FollowCamera {
   }
 
   private desiredX(target: CameraTarget): number {
-    const anchorX = target.facing === -1 ? NATIVE_WIDTH - this.restAnchorX : this.restAnchorX;
+    const anchorX = target.facing === -1 ? surfaceWidth() - this.restAnchorX : this.restAnchorX;
     return metresToPixels(target.positionM) - anchorX + this.lookAheadPx;
   }
 
@@ -137,7 +154,7 @@ export class FollowCamera {
       scrollX = Math.max(scrollX, metresToPixels(this.worldMinM));
     }
     if (this.worldMaxM !== null) {
-      scrollX = Math.min(scrollX, metresToPixels(this.worldMaxM) - NATIVE_WIDTH);
+      scrollX = Math.min(scrollX, metresToPixels(this.worldMaxM) - surfaceWidth());
     }
 
     return {
@@ -154,7 +171,7 @@ export class FollowCamera {
   visibleRangeM(scrollX: number): { fromM: number; toM: number } {
     return {
       fromM: scrollX / PIXELS_PER_METER,
-      toM: (scrollX + NATIVE_WIDTH) / PIXELS_PER_METER,
+      toM: (scrollX + surfaceWidth()) / PIXELS_PER_METER,
     };
   }
 }

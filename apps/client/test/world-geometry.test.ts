@@ -11,14 +11,14 @@ import {
   localX,
   localY,
 } from '../src/world/world-geometry.js';
-import { HUD_TOP_PX } from '../src/ui/hud-layout.js';
+import { hudTopPx } from '../src/ui/hud-layout.js';
 
 describe('the three vertical quantities point different ways', () => {
   it('puts a nearer lateral position further down the screen', () => {
     // Down-positive, toward the camera. Bigger is nearer.
     expect(localY({ lateralM: 0 })).toBe(0);
-    expect(localY({ lateralM: LANE_SPACING_M })).toBe(20);
-    expect(localY({ lateralM: -3 })).toBe(-48);
+    expect(localY({ lateralM: LANE_SPACING_M })).toBe(LANE_SPACING_M * PIXELS_PER_METER);
+    expect(localY({ lateralM: -3 })).toBe(-3 * PIXELS_PER_METER);
   });
 
   it('puts altitude *up* the screen, opposite to lateral', () => {
@@ -26,7 +26,7 @@ describe('the three vertical quantities point different ways', () => {
      * The sign that is easiest to get wrong, because both end up as screen y. A car on
      * a flyover in the near lane has both, and they cancel rather than add.
      */
-    expect(localY({ lateralM: 0, altitudeM: 2 })).toBe(-32);
+    expect(localY({ lateralM: 0, altitudeM: 2 })).toBe(-2 * PIXELS_PER_METER);
     expect(localY({ lateralM: 2, altitudeM: 2 })).toBe(0);
   });
 
@@ -49,8 +49,8 @@ describe('the bottom HUD is the floor the world stands on', () => {
     // overflows past it.
     for (const nearestSurfaceYM of [3.625, 8.625, 0]) {
       const groundY = groundScreenYFor(nearestSurfaceYM);
-      expect(groundY + Math.round(nearestSurfaceYM * PIXELS_PER_METER)).toBe(HUD_TOP_PX);
-      expect(groundY).toBeLessThanOrEqual(HUD_TOP_PX);
+      expect(groundY + Math.round(nearestSurfaceYM * PIXELS_PER_METER)).toBe(hudTopPx());
+      expect(groundY).toBeLessThanOrEqual(hudTopPx());
     }
   });
 

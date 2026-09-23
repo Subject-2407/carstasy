@@ -8,10 +8,12 @@
  * and its kerb is a strip of sky running down the middle of the street.
  */
 
-import { LANE_SPACING_M, NATIVE_HEIGHT, PIXELS_PER_METER } from '@carstasy/game-data';
-
-/** The kerb face is four native pixels — a quarter of a metre at 16 px/m. */
-const KERB_DEPTH_M = 0.25;
+import {
+  KERB_DEPTH_M,
+  LANE_SPACING_M,
+  NATIVE_HEIGHT,
+  PIXELS_PER_METER,
+} from '@carstasy/game-data';
 
 export interface CrossSection {
   /** World y a facade/frontage line sits on — buildings' `groundY`. */

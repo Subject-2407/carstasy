@@ -49,7 +49,7 @@ const TIER_COLOUR: Readonly<Record<PartTier, string>> = Object.freeze({
  * how a player recognises it in a list: everything round is rotating, everything
  * rectangular is a panel, everything with a stem plugs into something.
  */
-const SLOT_GLYPH: Readonly<Record<string, 'block' | 'disc' | 'pipe' | 'panel' | 'wing' | 'drop' | 'bolt'>> =
+const SLOT_GLYPH: Readonly<Record<string, 'block' | 'disc' | 'pipe' | 'panel' | 'wing' | 'drop' | 'bolt' | 'swatch'>> =
   Object.freeze({
     engine: 'block',
     engine_internals: 'block',
@@ -92,6 +92,8 @@ const SLOT_GLYPH: Readonly<Record<string, 'block' | 'disc' | 'pipe' | 'panel' | 
     accessory: 'bolt',
     interior_gutting: 'block',
     paint: 'drop',
+    paint_colour: 'swatch',
+    window_tint: 'swatch',
   });
 
 function frame(canvas: PixelCanvas): void {
@@ -135,6 +137,22 @@ function glyph(canvas: PixelCanvas, kind: string, colour: string): void {
       canvas.fillRect(cx - 1, cy - 7, 3, 14, colour);
       canvas.fillRect(cx - 4, cy - 7, 9, 3, colour);
       return;
+    case 'swatch':
+      /*
+       * The one glyph drawn in the part's *own* colour rather than in its tier's, and
+       * the only one that could be: a paint chip whose whole job is to be the colour is
+       * useless drawn in tier orange. `colour` is the palette id the part tints with,
+       * passed through by `forgePartIcon`.
+       */
+      canvas.fillRect(3, cy - 6, SIZE - 6, 13, colour);
+      canvas.hLine(3, cy - 6, SIZE - 6, 'ui_00');
+      canvas.hLine(3, cy + 6, SIZE - 6, 'ui_00');
+      canvas.vLine(3, cy - 6, 13, 'ui_00');
+      canvas.vLine(SIZE - 4, cy - 6, 13, 'ui_00');
+      // A corner turned back, so a swatch reads as a sample of something rather than as
+      // a coloured rectangle that happens to be in a list of parts.
+      canvas.fillRect(SIZE - 9, cy - 5, 5, 4, 'ui_01');
+      return;
     default:
       // block
       canvas.fillRect(5, cy - 5, SIZE - 10, 11, colour);
@@ -151,10 +169,18 @@ function pips(canvas: PixelCanvas, tier: PartTier, colour: string): void {
 
 function forgePartIcon(part: PartDefinition): PixelCanvas {
   const canvas = new PixelCanvas(SIZE, SIZE);
-  const colour = TIER_COLOUR[part.tier] ?? 'neutral_03';
+  const tierColour = TIER_COLOUR[part.tier] ?? 'neutral_03';
+  const kind = SLOT_GLYPH[part.slot] ?? 'block';
+  /*
+   * A part that recolours the car is drawn *in* that colour. Everything else is drawn in
+   * its tier's colour, which is the ranking cue — but a paint chip has one job, and a
+   * bag full of thirty-two identically orange drops would not do it. The pips underneath
+   * still carry the tier, so nothing is lost by spending the glyph on the colour.
+   */
+  const glyphColour = part.tint === undefined ? tierColour : part.tint.paletteId;
   frame(canvas);
-  glyph(canvas, SLOT_GLYPH[part.slot] ?? 'block', colour);
-  pips(canvas, part.tier, colour);
+  glyph(canvas, kind, glyphColour);
+  pips(canvas, part.tier, tierColour);
   return canvas;
 }
 

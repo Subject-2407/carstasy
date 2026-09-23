@@ -192,7 +192,23 @@ export const TRIM_PARTS: readonly PartDefinition[] = Object.freeze([
     massKg: 26,
     effects: {},
     compatibility: SEDAN_ONLY,
-    sprite: { variant: 'stock', anchor: 'window', tintable: false, emissive: false, coversStock: true },
+    /*
+     * The one layer with a tint channel of its own. Glass is a second material with two
+     * dials — a film colour and a darkness — and a player sets them independently of the
+     * body colour, so it cannot be expressed as `tintable: true`. The sprite is drawn
+     * neutral and the stock tint is the illustration's own glass hue; the opacity is what
+     * makes the cabin behind it show through.
+     */
+    sprite: {
+      variant: 'stock',
+      anchor: 'window',
+      tintable: false,
+      tintChannel: 'glass',
+      tintPaletteId: 'glazing_film_00',
+      opacity: 0.588235,
+      emissive: false,
+      coversStock: true,
+    },
     audio: null,
     iconAssetId: 'ui_part_window_stock',
   },
@@ -209,7 +225,20 @@ export const TRIM_PARTS: readonly PartDefinition[] = Object.freeze([
     massKg: 26.4,
     effects: {},
     compatibility: SEDAN_ONLY,
-    sprite: { variant: 'tinted', anchor: 'window', tintable: false, emissive: false, coversStock: true },
+    /*
+     * The same sheet, a darker film and less of it let through. A tinted window is not a
+     * second drawing of the glass; it is two numbers.
+     */
+    sprite: {
+      variant: 'stock',
+      anchor: 'window',
+      tintable: false,
+      tintChannel: 'glass',
+      tintPaletteId: 'glazing_film_01',
+      opacity: 0.82,
+      emissive: false,
+      coversStock: true,
+    },
     audio: null,
     iconAssetId: 'ui_part_window_tinted',
   },
@@ -229,7 +258,20 @@ export const TRIM_PARTS: readonly PartDefinition[] = Object.freeze([
       delta: { centreOfGravityHeightM: -0.017 },
     },
     compatibility: SEDAN_ONLY,
-    sprite: { variant: 'polycarbonate', anchor: 'window', tintable: false, emissive: false, coversStock: true },
+    /*
+     * Lighter, thinner and slightly hazier than glass: the sheet reads a touch paler and
+     * lets a little more of the cabin through. Same artwork, different two numbers.
+     */
+    sprite: {
+      variant: 'stock',
+      anchor: 'window',
+      tintable: false,
+      tintChannel: 'glass',
+      tintPaletteId: 'glazing_film_00',
+      opacity: 0.5,
+      emissive: false,
+      coversStock: true,
+    },
     audio: null,
     iconAssetId: 'ui_part_window_polycarbonate',
   },
@@ -250,7 +292,7 @@ export const TRIM_PARTS: readonly PartDefinition[] = Object.freeze([
     massKg: 4.2,
     effects: {},
     compatibility: SEDAN_ONLY,
-    sprite: { variant: 'stock', anchor: 'headlight', tintable: false, emissive: true, coversStock: true },
+    sprite: { variant: 'stock', anchor: 'headlight', tintable: false, emissive: false, coversStock: true },
     audio: null,
     iconAssetId: 'ui_part_headlight_stock',
   },
@@ -267,7 +309,7 @@ export const TRIM_PARTS: readonly PartDefinition[] = Object.freeze([
     massKg: 3.4,
     effects: {},
     compatibility: SEDAN_ONLY,
-    sprite: { variant: 'led', anchor: 'headlight', tintable: false, emissive: true, coversStock: true },
+    sprite: { variant: 'led', anchor: 'headlight', tintable: false, emissive: false, coversStock: true },
     audio: null,
     iconAssetId: 'ui_part_headlight_led',
   },
@@ -286,7 +328,7 @@ export const TRIM_PARTS: readonly PartDefinition[] = Object.freeze([
     massKg: 3.8,
     effects: {},
     compatibility: SEDAN_ONLY,
-    sprite: { variant: 'projector', anchor: 'headlight', tintable: false, emissive: true, coversStock: true },
+    sprite: { variant: 'projector', anchor: 'headlight', tintable: false, emissive: false, coversStock: true },
     audio: null,
     iconAssetId: 'ui_part_headlight_projector',
   },
@@ -307,7 +349,7 @@ export const TRIM_PARTS: readonly PartDefinition[] = Object.freeze([
     massKg: 3.1,
     effects: {},
     compatibility: SEDAN_ONLY,
-    sprite: { variant: 'stock', anchor: 'taillight', tintable: false, emissive: true, coversStock: true },
+    sprite: { variant: 'stock', anchor: 'taillight', tintable: false, emissive: false, coversStock: true },
     audio: null,
     iconAssetId: 'ui_part_taillight_stock',
   },
@@ -324,7 +366,7 @@ export const TRIM_PARTS: readonly PartDefinition[] = Object.freeze([
     massKg: 2.6,
     effects: {},
     compatibility: SEDAN_ONLY,
-    sprite: { variant: 'led', anchor: 'taillight', tintable: false, emissive: true, coversStock: true },
+    sprite: { variant: 'led', anchor: 'taillight', tintable: false, emissive: false, coversStock: true },
     audio: null,
     iconAssetId: 'ui_part_taillight_led',
   },
@@ -341,7 +383,7 @@ export const TRIM_PARTS: readonly PartDefinition[] = Object.freeze([
     massKg: 2.8,
     effects: {},
     compatibility: SEDAN_ONLY,
-    sprite: { variant: 'smoked', anchor: 'taillight', tintable: false, emissive: true, coversStock: true },
+    sprite: { variant: 'smoked', anchor: 'taillight', tintable: false, emissive: false, coversStock: true },
     audio: null,
     iconAssetId: 'ui_part_taillight_smoked',
   },

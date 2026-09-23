@@ -15,8 +15,6 @@ import Phaser from 'phaser';
 import {
   CHUNK_WIDTH_M,
   FIXED_TIMESTEP_HZ,
-  NATIVE_HEIGHT,
-  NATIVE_WIDTH,
   PIXELS_PER_METER,
   VEHICLE_SEDAN_001,
   getPaletteColour,
@@ -31,14 +29,16 @@ import {
   resolveVehicleCollision,
 } from '@carstasy/physics';
 import type { CollisionBody, StepTelemetry, VehicleEnvironment, VehicleSimState } from '@carstasy/physics';
-import type { Aabb } from '@carstasy/shared-types';
+import type { Aabb, PartSlot } from '@carstasy/shared-types';
 import { createFixedStep, kphToMetresPerSecond, snapToPixel } from '@carstasy/utilities';
-import { Facing } from '@carstasy/shared-types';
+import { Facing, PlayerState } from '@carstasy/shared-types';
 import { FollowCamera } from '../game/camera.js';
 import { InputManager } from '../input/input-manager.js';
 import { EngineAudio } from '../audio/engine-audio.js';
 import { registerVehicleDebugSection } from '../ui/vehicle-debug-section.js';
-import { HUD_TOP_PX } from '../ui/hud-layout.js';
+import { registerVehicleHudSection } from '../ui/vehicle-hud-section.js';
+import { hudTopPx } from '../ui/hud-layout.js';
+import { onSurfaceChange, surfaceHeight, surfaceWidth } from '../game/viewport.js';
 import engineManifest from '../../../../assets/vehicles/touya/vehicle_sedan_001/metadata/audio.json';
 import type { EngineAudioManifest } from '@carstasy/audio-forge';
 
@@ -48,7 +48,7 @@ export const DRIVING_SCENE_KEY = 'driving';
 const STRIP_LENGTH_M = CHUNK_WIDTH_M * 24;
 
 /** Height of the visible ground band below the road surface, native pixels. */
-const GROUND_DEPTH_PX = Math.round(NATIVE_HEIGHT * 0.25);
+const groundDepthPx = (): number => Math.round(surfaceHeight() * 0.25);
 
 /**
  * Where the ground line sits *on screen*, in native pixels.
@@ -62,7 +62,7 @@ const GROUND_DEPTH_PX = Math.round(NATIVE_HEIGHT * 0.25);
  * it — the same rule the world scene follows (`groundScreenYFor`), which is what makes
  * the HUD the floor every scene stands on instead of a strip laid over one.
  */
-const GROUND_SCREEN_Y = HUD_TOP_PX - GROUND_DEPTH_PX;
+const groundScreenY = (): number => hudTopPx() - groundDepthPx();
 
 const colour = (id: string): number => Number.parseInt(getPaletteColour(id).hex.slice(1), 16);
 
@@ -79,16 +79,18 @@ export class DrivingScene extends Phaser.Scene {
   private controls!: InputManager;
   private detachInput: (() => void) | null = null;
   private disposeDebug: (() => void) | null = null;
+  private disposeHud: (() => void) | null = null;
 
   private clock = createFixedStep(FIXED_TIMESTEP_HZ);
   private simState!: VehicleSimState;
   private telemetry: StepTelemetry | null = null;
   private environment: VehicleEnvironment = { ...DRY_ASPHALT_ENVIRONMENT };
 
-  private camera = new FollowCamera({ groundAnchorY: GROUND_SCREEN_Y, worldMinM: 0 });
+  private camera = new FollowCamera({ groundAnchorY: groundScreenY(), worldMinM: 0 });
+
 
   private road!: Phaser.GameObjects.Graphics;
-  private car!: Phaser.GameObjects.Image;
+  private car!: Phaser.GameObjects.Container;
   private markers!: Phaser.GameObjects.Graphics;
   private engineAudio: EngineAudio | null = null;
 
@@ -98,7 +100,7 @@ export class DrivingScene extends Phaser.Scene {
 
   /** A parked NPC car for vehicle-to-vehicle collision testing. */
   private npcState!: VehicleSimState;
-  private npcCar!: Phaser.GameObjects.Image;
+  private npcCar!: Phaser.GameObjects.Container;
 
   /** Juice / VFX state */
   private smokeEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -109,16 +111,74 @@ export class DrivingScene extends Phaser.Scene {
     super(DRIVING_SCENE_KEY);
   }
 
+  /** Mirror or tint a stacked body, which a container does through its children. */
+  private static eachPanel(
+    body: Phaser.GameObjects.Container,
+    apply: (panel: Phaser.GameObjects.Image) => void,
+  ): void {
+    for (const child of body.list) apply(child as Phaser.GameObjects.Image);
+  }
+
+  /**
+   * The stock body panels this rig stacks to make a car.
+   *
+   * There is no base body sprite any more — a vehicle is the sum of its panels, which
+   * is what lets a fitted part *replace* bodywork instead of sitting on top of it. This
+   * scene is a physics bench, so it loads the stock cuts and stacks them; `VehicleView`
+   * is what assembles a built car with its fitted parts and paint.
+   */
+  private static readonly PANEL_SLOTS: readonly PartSlot[] = [
+    'rocker',
+    'front_bumper',
+    'rear_bumper',
+    'rear_quarter',
+    'boot',
+    'fender',
+    'door',
+    'roof',
+    'hood',
+  ];
+
+  private panelKey(slot: PartSlot): string {
+    return `${VEHICLE_SEDAN_001.id}_${slot}_stock`;
+  }
+
+  /**
+   * Stack the stock panels into one container, positioned as a single car would be.
+   *
+   * Every panel is on the shared canvas at the shared origin, so they compose with no
+   * offset arithmetic at all — that is the entire purpose of the canvas contract, and
+   * the reason this is nine lines rather than a layout table.
+   */
+  private buildBody(depth: number): Phaser.GameObjects.Container {
+    const { sprite } = VEHICLE_SEDAN_001;
+    /*
+     * The sprite's origin is expressed in the contract as a pixel position, and Phaser
+     * wants it as a fraction of the canvas. Converting here rather than hardcoding a
+     * fraction means changing the contract moves the art with it.
+     */
+    const originX = sprite.origin.x / sprite.canvasWidth;
+    const originY = sprite.origin.y / sprite.canvasHeight;
+
+    const body = this.add.container(0, 0).setDepth(depth);
+    for (const slot of DrivingScene.PANEL_SLOTS) {
+      body.add(this.add.image(0, 0, this.panelKey(slot)).setOrigin(originX, originY));
+    }
+    return body;
+  }
+
   preload(): void {
     const model = VEHICLE_SEDAN_001;
     /*
      * Loaded straight out of `assets/`, which Vite serves at the root. Same path the
      * validator checks, so what ships is what was validated.
      */
-    this.load.image(
-      `${model.id}_body`,
-      `/vehicles/${model.manufacturer}/${model.id}/sprites/base/body_right.png`,
-    );
+    for (const slot of DrivingScene.PANEL_SLOTS) {
+      this.load.image(
+        this.panelKey(slot),
+        `/vehicles/${model.manufacturer}/${model.id}/sprites/components/${slot}/stock.png`,
+      );
+    }
     for (const { key, url } of EngineAudio.preloadKeys(engineManifest as EngineAudioManifest)) {
       this.load.audio(key, url);
     }
@@ -149,14 +209,44 @@ export class DrivingScene extends Phaser.Scene {
       getClock: () => this.clock,
     });
 
+    // Centre column: always-on driving HUD with shift coaching overlay.
+    // The test strip has one car and the player is always in it, so the vehicle-id
+    // gate passes trivially with a fixed string on both sides.
+    const testCarId = 'test-car';
+    this.disposeHud = registerVehicleHudSection({
+      getState: () => this.simState,
+      getModel: () => model,
+      getVehicleId: () => testCarId,
+      getRiddenVehicleId: () => testCarId,
+      getAvatarState: () => PlayerState.Driving,
+      getAvatarPositionM: () => this.simState.positionM,
+      getAvatarSpeedMs: () => this.simState.velocityMs,
+      getThrottleAxis: () => this.controls.axes.throttle,
+      getClutchAxis: () => this.controls.axes.clutch,
+    });
+
     // Surface switching, so the grip model can be felt rather than only read about.
     this.setUpSurfaceKeys();
 
+    /*
+     * The strip is drawn once into a `Graphics` against the frame's own rows, so a frame
+     * that changed size wants it drawn again. Restarting outright rather than re-fitting
+     * in place, which the world scene does and this does not need to: this is the tuning
+     * rig, its state is a query string, and losing a run to a window resize costs
+     * nothing here.
+     */
+    const detachResize = onSurfaceChange(() => {
+      this.scene.restart();
+    });
+
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      detachResize();
       this.detachInput?.();
       this.detachInput = null;
       this.disposeDebug?.();
       this.disposeDebug = null;
+      this.disposeHud?.();
+      this.disposeHud = null;
       this.engineAudio?.destroy();
       this.engineAudio = null;
     });
@@ -261,7 +351,7 @@ export class DrivingScene extends Phaser.Scene {
     const stripPx = metresToPixels(STRIP_LENGTH_M);
 
     this.road.fillStyle(roadColour, 1);
-    this.road.fillRect(0, 0, stripPx, GROUND_DEPTH_PX);
+    this.road.fillRect(0, 0, stripPx, groundDepthPx());
 
     // A kerb line on the surface itself, so speed is legible.
     this.road.fillStyle(colour('concrete_03'), 1);
@@ -279,18 +369,7 @@ export class DrivingScene extends Phaser.Scene {
   }
 
   private buildCar(): void {
-    const { sprite, id } = VEHICLE_SEDAN_001;
-
-    this.car = this.add.image(0, 0, `${id}_body`).setDepth(5);
-    /*
-     * The sprite's origin is expressed in the contract as a pixel position, and Phaser
-     * wants it as a fraction of the canvas. Converting here rather than hardcoding a
-     * fraction means changing the contract moves the art with it.
-     */
-    this.car.setOrigin(
-      sprite.origin.x / sprite.canvasWidth,
-      sprite.origin.y / sprite.canvasHeight,
-    );
+    this.car = this.buildBody(5);
   }
 
   private buildWalls(): void {
@@ -342,13 +421,9 @@ export class DrivingScene extends Phaser.Scene {
     this.npcState.engineRunning = false;
     this.npcState.engineRpm = 0;
 
-    this.npcCar = this.add.image(0, 0, `${id}_body`).setDepth(5);
-    this.npcCar.setOrigin(
-      sprite.origin.x / sprite.canvasWidth,
-      sprite.origin.y / sprite.canvasHeight,
-    );
+    this.npcCar = this.buildBody(5);
     // Give it a distinct tint so it is visually distinguishable.
-    this.npcCar.setTint(colour('dirt_02'));
+    DrivingScene.eachPanel(this.npcCar, (panel) => panel.setTint(colour('dirt_02')));
   }
 
   private buildVfx(): void {
@@ -488,8 +563,8 @@ export class DrivingScene extends Phaser.Scene {
     const groundY = snapToPixel(-metresToPixels(state.altitudeM) + diveOffset);
 
     this.car.setPosition(x, groundY);
-    // Left-facing is the mirrored base sprite, not separate artwork (invariant 4).
-    this.car.setFlipX(state.facing === Facing.Left);
+    // Left-facing is the mirrored panels, not separate artwork (invariant 4).
+    DrivingScene.eachPanel(this.car, (panel) => panel.setFlipX(state.facing === Facing.Left));
 
     // Tyre Smoke
     // Driven axle slip (burnouts, heavy braking on the driven wheels)
@@ -518,18 +593,19 @@ export class DrivingScene extends Phaser.Scene {
      * "Carstasy!" cue rides the same channel while a reward is live, which is the
      * cheapest possible version of it until VFX arrive.
      */
-    this.car.setTint(
-      state.perfectShiftRewardSeconds > 0 ? colour('ui_accent_02') : colour('white_02'),
-    );
+    const cue = state.perfectShiftRewardSeconds > 0 ? colour('ui_accent_02') : colour('white_02');
+    DrivingScene.eachPanel(this.car, (panel) => panel.setTint(cue));
 
     // NPC car
     const npcX = snapToPixel(metresToPixels(this.npcState.positionM));
     const npcY = snapToPixel(-metresToPixels(this.npcState.altitudeM));
     this.npcCar.setPosition(npcX, npcY);
-    this.npcCar.setFlipX(this.npcState.facing === Facing.Left);
+    DrivingScene.eachPanel(this.npcCar, (panel) =>
+      panel.setFlipX(this.npcState.facing === Facing.Left),
+    );
   }
 }
 
 /** Native pixels of world the camera shows. Exported for the HUD. */
-export const VIEW_WIDTH_PX = NATIVE_WIDTH;
+export const viewWidthPx = (): number => surfaceWidth();
 export const PIXELS_PER_METRE = PIXELS_PER_METER;

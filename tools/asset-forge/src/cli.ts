@@ -104,7 +104,7 @@ async function main(): Promise<number> {
     for (const [relativePath, canvas] of generator()) {
       await writeIfChanged(
         join(vehicleRoot, relativePath),
-        encodePng(canvas.width, canvas.height, canvas.toRgba()),
+        encodePng(canvas.pixelWidth, canvas.pixelHeight, canvas.toRgba()),
         report,
       );
     }
@@ -120,7 +120,7 @@ async function main(): Promise<number> {
     for (const [relativePath, canvas] of generator()) {
       await writeIfChanged(
         join(ASSETS_ROOT, root, relativePath),
-        encodePng(canvas.width, canvas.height, canvas.toRgba()),
+        encodePng(canvas.pixelWidth, canvas.pixelHeight, canvas.toRgba()),
         report,
       );
     }

@@ -4,6 +4,7 @@ import {
   CAMERA_LOOKAHEAD_MAX_PX,
   CAMERA_ZOOM,
   NATIVE_WIDTH,
+  VIEW_WIDTH_M,
   metresToPixels,
 } from '@carstasy/game-data';
 import { FollowCamera, lookAheadForSpeed } from '../src/game/camera.js';
@@ -141,7 +142,12 @@ describe('FollowCamera', () => {
     const camera = new FollowCamera();
     const range = camera.visibleRangeM(metresToPixels(100));
     expect(range.fromM).toBeCloseTo(100, 6);
-    expect(range.toM - range.fromM).toBeCloseTo(NATIVE_WIDTH / 16, 6);
+    /*
+     * The camera shows `VIEW_WIDTH_M` of world and nothing else decides it. Written from
+     * the constant rather than from a number, because the number changed when the render
+     * scale doubled and a literal here would have been a second, stale answer.
+     */
+    expect(range.toM - range.fromM).toBeCloseTo(VIEW_WIDTH_M, 6);
   });
 
   it('never applies zoom, which would break the pixel grid', () => {

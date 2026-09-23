@@ -12,7 +12,8 @@
  */
 
 import Phaser from 'phaser';
-import { NATIVE_HEIGHT, NATIVE_WIDTH, getPaletteColour } from '@carstasy/game-data';
+import { getPaletteColour } from '@carstasy/game-data';
+import { surfaceHeight, surfaceWidth } from '../game/viewport.js';
 import { loadBakedArea, loadBakedRegion } from '../world/region-source.js';
 import { WORLD_SCENE_KEY } from './world-scene.js';
 import { createPixelText } from '../ui/pixel-font.js';
@@ -33,8 +34,8 @@ export class BootScene extends Phaser.Scene {
 
     const status = createPixelText(
       this,
-      Math.round(NATIVE_WIDTH / 2),
-      Math.round(NATIVE_HEIGHT / 2) + 16,
+      Math.round(surfaceWidth() / 2),
+      Math.round(surfaceHeight() / 2) + 16,
       'LOADING LOS ANGELES',
       getPaletteColour('ui_04').hex,
     ).setOrigin(0.5, 0.5);
@@ -97,18 +98,20 @@ export class BootScene extends Phaser.Scene {
 
     graphics.fillStyle(Number.parseInt(mark.hex.slice(1), 16), 1);
     const inset = 2;
+    const width = surfaceWidth();
+    const height = surfaceHeight();
     for (const [x, y] of [
       [inset, inset],
-      [NATIVE_WIDTH - inset - 1, inset],
-      [inset, NATIVE_HEIGHT - inset - 1],
-      [NATIVE_WIDTH - inset - 1, NATIVE_HEIGHT - inset - 1],
+      [width - inset - 1, inset],
+      [inset, height - inset - 1],
+      [width - inset - 1, height - inset - 1],
     ] as const) {
       graphics.fillRect(x, y, 1, 1);
     }
 
     graphics.fillStyle(Number.parseInt(centre.hex.slice(1), 16), 1);
-    const midX = NATIVE_WIDTH / 2;
-    const midY = NATIVE_HEIGHT / 2;
+    const midX = width / 2;
+    const midY = height / 2;
     graphics.fillRect(midX - 4, midY, 9, 1);
     graphics.fillRect(midX, midY - 4, 1, 9);
   }

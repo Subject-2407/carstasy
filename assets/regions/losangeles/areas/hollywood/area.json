@@ -1762,7 +1762,7 @@
       {
         "depth": 0,
         "factor": 0,
-        "gradientHorizonPx": 60,
+        "gradientHorizonPx": 226,
         "id": "sky"
       },
       {
@@ -1778,24 +1778,24 @@
         "assetId": "env_hollywood_skyline_far_01",
         "depth": 2,
         "emissiveAssetId": "env_hollywood_skyline_far_core_01",
-        "factor": 0.005,
+        "factor": 0.0038,
         "id": "skyline_far",
         "tile": true,
-        "yOffsetPx": 50
+        "yOffsetPx": 128
       },
       {
         "depth": 2.5,
         "emissiveAssetId": "env_hollywood_skyline_far_beacon_01",
-        "factor": 0.005,
+        "factor": 0.0038,
         "id": "skyline_far_beacon",
-        "yOffsetPx": 50
+        "yOffsetPx": 128
       },
       {
         "depth": 2.6,
         "emissiveAssetId": "env_hollywood_skyline_far_halo_01",
-        "factor": 0.005,
+        "factor": 0.0038,
         "id": "skyline_far_halo",
-        "yOffsetPx": 50
+        "yOffsetPx": 128
       },
       {
         "assetId": "env_hollywood_skyline_canyon_01",
@@ -1804,7 +1804,7 @@
         "factor": 0.045,
         "id": "skyline_canyon",
         "tile": true,
-        "yOffsetPx": 82
+        "yOffsetPx": 240
       },
       {
         "assetId": "env_hollywood_skyline_mid_01",
@@ -1813,7 +1813,7 @@
         "factor": 0.3,
         "id": "buildings_mid",
         "tile": true,
-        "yOffsetPx": 90
+        "yOffsetPx": 320
       },
       {
         "depth": 5,
@@ -2901,6 +2901,9 @@
       "building_stucco_roof_01",
       "env_hollywood_bench_01",
       "env_hollywood_billboard_01",
+      "env_hollywood_billboard_02",
+      "env_hollywood_billboard_03",
+      "env_hollywood_billboard_04",
       "env_hollywood_bin_01",
       "env_hollywood_bougainvillea_01",
       "env_hollywood_bus_shelter_01",

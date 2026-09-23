@@ -12,11 +12,12 @@
  */
 
 import Phaser from 'phaser';
-import { NATIVE_WIDTH, getPaletteColour } from '@carstasy/game-data';
+import { getPaletteColour } from '@carstasy/game-data';
+import { surfaceWidth } from '../game/viewport.js';
 import { LINE_ADVANCE, createPixelText, drawable, measureText } from '../ui/pixel-font.js';
 import type { DebugAnchor } from '../ui/debug-hud.js';
 import { collectDebugLines, labelled, registerDebugSection } from '../ui/debug-hud.js';
-import { HUD_HEIGHT_PX, HUD_TOP_PX } from '../ui/hud-layout.js';
+import { HUD_HEIGHT_PX, hudTopPx } from '../ui/hud-layout.js';
 
 export const DEBUG_OVERLAY_SCENE_KEY = 'debug-overlay';
 
@@ -44,6 +45,8 @@ export class DebugOverlayScene extends Phaser.Scene {
   /** F3 toggle. Gates `left`/`right` only — `center` and the backdrop stay on. */
   private debugVisible = true;
   private sinceRefresh = 0;
+  /** The row the bar was last laid out on, so a swipe can be followed frame by frame. */
+  private laidOutTop = Number.NaN;
   private disposeCoreSection: (() => void) | null = null;
 
   constructor() {
@@ -76,6 +79,21 @@ export class DebugOverlayScene extends Phaser.Scene {
   }
 
   override update(_time: number, delta: number): void {
+    /*
+     * Two clocks, deliberately. The *content* refreshes ten times a second because any
+     * faster and the numbers are unreadable; the bar's *position* has to follow every
+     * frame, because hiding it is an animation (`hud-layout.ts`) and a bar that stepped
+     * down in tenth-of-a-second jumps while the world slid smoothly under it would look
+     * like two separate faults.
+     *
+     * Both go through `refresh`, which lays the whole bar out in one pass and is cheap
+     * enough at this size not to be worth splitting for the eleven frames a swipe lasts.
+     */
+    if (hudTopPx() !== this.laidOutTop) {
+      this.sinceRefresh = 0;
+      this.refresh();
+      return;
+    }
     this.sinceRefresh += delta;
     if (this.sinceRefresh < REFRESH_MS) return;
     this.sinceRefresh = 0;
@@ -104,7 +122,8 @@ export class DebugOverlayScene extends Phaser.Scene {
     const requestedLines = Math.max(...ANCHORS.map((anchor) => text[anchor].length));
     const maxLines = Math.max(0, Math.floor(HUD_HEIGHT_PX / LINE_ADVANCE));
     const contentHeight = Math.min(requestedLines, maxLines) * LINE_ADVANCE;
-    const verticalStart = HUD_TOP_PX + (HUD_HEIGHT_PX - contentHeight) / 2;
+    const hudTop = hudTopPx();
+    const verticalStart = hudTop + (HUD_HEIGHT_PX - contentHeight) / 2;
 
     let anyVisible = false;
     for (const anchor of ANCHORS) {
@@ -113,7 +132,8 @@ export class DebugOverlayScene extends Phaser.Scene {
       this.renderColumn(anchor, shown, colour, verticalStart);
     }
 
-    this.backdrop.setPosition(0, HUD_TOP_PX).setSize(NATIVE_WIDTH, HUD_HEIGHT_PX).setVisible(anyVisible);
+    this.backdrop.setPosition(0, hudTop).setSize(surfaceWidth(), HUD_HEIGHT_PX).setVisible(anyVisible);
+    this.laidOutTop = hudTop;
   }
 
   /** Lay out one column's lines against the shared row grid. */
@@ -145,8 +165,8 @@ export class DebugOverlayScene extends Phaser.Scene {
         align === 'start'
           ? MARGIN
           : align === 'end'
-            ? NATIVE_WIDTH - MARGIN - lineWidth
-            : Math.round((NATIVE_WIDTH - lineWidth) / 2);
+            ? surfaceWidth() - MARGIN - lineWidth
+            : Math.round((surfaceWidth() - lineWidth) / 2);
 
       line.setText(drawn);
       line.setPosition(x, verticalStart + index * LINE_ADVANCE);

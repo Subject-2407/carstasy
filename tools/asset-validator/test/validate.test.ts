@@ -27,7 +27,14 @@ async function write(relativePath: string, contents: Uint8Array | string): Promi
   await writeFile(absolute, contents);
 }
 
-/** A body sprite on the sedan contract with wheels backed by body pixels. */
+/**
+ * A body sprite on the sedan contract, with its wheel arches cut.
+ *
+ * Cut, not filled — which is the shape a real one has now that a car is assembled from
+ * panels and the wheels are separate rotating sprites drawn over the openings. The
+ * fixture used to paint tyres into the body, and that is now precisely the defect
+ * `vehicle.wheel_opening_filled` exists to report.
+ */
 function sedanBody(): Uint8Array {
   const { canvasWidth: w, canvasHeight: h, originY } = SEDAN;
   return encodePng(
@@ -35,9 +42,9 @@ function sedanBody(): Uint8Array {
     h,
     makePixels(w, h, (x, y) => {
       const inBody = x >= 12 && x < w - 12 && y >= originY - 24 && y <= originY - 4;
-      const inWheel =
-        (Math.abs(x - 28) <= 7 || Math.abs(x - 100) <= 7) && y > originY - 10 && y <= originY;
-      if (inWheel) return opaque(TYRE);
+      const inArch =
+        (Math.abs(x - 28) <= 7 || Math.abs(x - 100) <= 7) && y > originY - 12 && y <= originY;
+      if (inArch) return TRANSPARENT;
       if (inBody) return opaque(BODY);
       return TRANSPARENT;
     }),
@@ -237,7 +244,7 @@ describe('vehicle canvas contract', () => {
     const report = await validateAssets({ assetsRoot: root });
     const issue = report.issues.find((candidate) => candidate.code === 'vehicle.canvas_mismatch');
     expect(issue?.message).toContain('120x60');
-    expect(issue?.message).toContain('128x64');
+    expect(issue?.message).toContain('512x256');
   });
 
   it('holds modular parts to the same canvas as the body', async () => {
@@ -259,21 +266,26 @@ describe('vehicle canvas contract', () => {
     expect(errorCodes(report)).toContain('vehicle.missing_metadata');
   });
 
-  it('warns when a declared wheel centre has no body above it', async () => {
-    // The classic drift: the sprite is redrawn and the metadata is not updated.
+  it('warns when a panel paints over a wheel opening', async () => {
+    /*
+     * The classic drift, seen from the side that still exists: a panel is redrawn or
+     * aligned to the wrong origin and fills the arch, and the car renders with its
+     * wheels hidden behind its own bodywork. Moving the declared centres into the
+     * middle of the slab is the same failure as drawing the slab over the centres.
+     */
     await write(
       'vehicles/vehicle_sedan_001/metadata/vehicle.json',
       vehicleMetadata({
         wheelCentres: [
-          { x: 4, y: SEDAN.originY - 5 },
-          { x: 124, y: SEDAN.originY - 5 },
+          { x: 60, y: SEDAN.originY - 12 },
+          { x: 70, y: SEDAN.originY - 12 },
         ],
       }),
     );
-    await write('vehicles/vehicle_sedan_001/sprites/base/body_right.png', sedanBody());
+    await write('vehicles/vehicle_sedan_001/sprites/components/door/stock.png', sedanBody());
 
     const report = await validateAssets({ assetsRoot: root });
-    expect(codes(report)).toContain('vehicle.wheel_unbacked');
+    expect(codes(report)).toContain('vehicle.wheel_opening_filled');
     // A warning, not an error: it does not fail the build.
     expect(report.ok).toBe(true);
   });

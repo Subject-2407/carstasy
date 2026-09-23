@@ -52,10 +52,18 @@
  * crosses an edge is drawn again, wrapped, rather than clipped.
  */
 
+import { AUTHORED_ART_SCALE } from '@carstasy/game-data';
 import { createRng } from '@carstasy/utilities';
 import type { Rng } from '@carstasy/utilities';
 import { PixelCanvas } from '../canvas.js';
-import { drawGlyph, drawStarDecal, forgeEmissiveFrom, glyphWordWidth } from '../shapes.js';
+import {
+  drawSignLetter,
+  drawStarDecal,
+  forgeEmissiveFrom,
+  signLetterMetrics,
+  signWordWidth,
+} from '../shapes.js';
+import type { SignLetterMetrics } from '../shapes.js';
 
 const HOLLYWOOD_SEED = 'carstasy.hollywood.parallax.v1';
 
@@ -125,14 +133,57 @@ export const CLOUD_HEIGHT_PX = 88;
  * of the boulevard to the other, and it is also why the panel is small enough to sit
  * comfortably under the 2,048 px texture width WebGL guarantees everywhere.
  */
-export const RIDGE_FAR_PX = 1280;
-export const RIDGE_FAR_HEIGHT_PX = 128;
+/*
+ * 1,824 in drawing space, so 3,648 rasterised.
+ *
+ * Sized by the one property that matters about this layer: the ridge carries the sign,
+ * and the sign must never come round twice. A layer at factor `f` over a drive of
+ * `travel` pixels needs `travel * f + NATIVE_WIDTH` of panel, which at 64 px/m over
+ * Hollywood's 5,120 m — plus a chunk of streamer overscan at each end — is 3,599. It was
+ * 1,280 when the world was half this size and the sum came to 1,799.
+ *
+ * Still under the 2,048 a WebGL implementation must support, in drawing space, and under
+ * 4,096 rasterised. The region source mirrors the number and a test there closes the
+ * loop, because whether the panel is wide enough depends on the layer's *factor*, which
+ * is authored over there.
+ */
+export const RIDGE_FAR_PX = 3648;
+export const RIDGE_FAR_HEIGHT_PX = 368;
 
-export const CANYON_PX = 4480;
-export const CANYON_HEIGHT_PX = 96;
+/*
+ * 2,048 in drawing space, so 4,096 rasterised.
+ *
+ * It was 4,480, sized to cover the entire 5,120 m drive at factor 0.045 so the canyon
+ * shoulder never came round twice. That was already over the 2,048 px texture width
+ * WebGL *guarantees* — the test beside it has been failing on that count — and doubling
+ * the render scale doubled the rasterised width with it, which would have put it at
+ * 8,960 and past what any GPU will hold.
+ *
+ * So this layer repeats, and the number is chosen for how long it takes to: 4,096
+ * rasterised pixels at factor 0.045 is 91,000 world pixels, which at 64 px/m is about
+ * 1.4 km, or roughly forty seconds at boulevard speed. That is a long way short of never,
+ * and it is what fits. The ridge above it, which carries the sign and is the layer a
+ * player actually reads as a landmark, still never repeats.
+ */
+export const CANYON_PX = 4096;
+export const CANYON_HEIGHT_PX = 256;
 
-export const LOWRISE_PX = 2048;
-export const LOWRISE_HEIGHT_PX = 88;
+/*
+ * The low-rise band, at full resolution.
+ *
+ * It was 2,048 x 88 in drawing space with the authored-scale bridge rasterising it to
+ * 4,096 x 176 — the same image this produces, drawn twice as coarsely. It is the layer
+ * that suffered most from that: unlike a hillside, it is made almost entirely of *small
+ * rectangles* — window openings, cornices, fire-escape treads, roof plant — and a
+ * rectangle at the authored scale can only be an even number of real pixels in each
+ * direction. So a three-pixel window was six, a one-pixel sill was two, and the
+ * proportions of everything on the panel were quantised to a grid twice as coarse as the
+ * street in front of it.
+ *
+ * Same output size, same texture budget, twice the resolution to draw into.
+ */
+export const LOWRISE_PX = 4096;
+export const LOWRISE_HEIGHT_PX = 176;
 
 /**
  * Drift rate for the cloud bank, native pixels per second on its own layer.
@@ -162,11 +213,20 @@ function wrapX(x: number, width: number): number {
  * so the band fades in rather than starting at a line.
  */
 function hazeFoot(canvas: PixelCanvas, rng: Rng, depthPx: number, colourId: string): void {
-  const from = canvas.height - depthPx;
-  for (let y = from; y < canvas.height; y++) {
-    for (let x = 0; x < canvas.width; x++) {
-      if (!canvas.isOpaque(x, y)) continue;
-      if (rng.chance((y - from) / depthPx)) canvas.plot(x, y, colourId);
+  /*
+   * Dithered in *device* space. Haze is a dither, and a dither made of 2x2 blocks is a
+   * checkerboard — the one pattern the eye picks out instantly, which is exactly what the
+   * foot of these hills looked like. Every pixel of the written image gets its own coin
+   * here, so the gradient reads as atmosphere rather than as tiling. The geometry it is
+   * applied over is untouched; only the grain of it changes.
+   */
+  const k = canvas.scale;
+  const from = (canvas.height - depthPx) * k;
+  const depth = depthPx * k;
+  for (let y = from; y < canvas.pixelHeight; y++) {
+    for (let x = 0; x < canvas.pixelWidth; x++) {
+      if (!canvas.isOpaqueDevice(x, y)) continue;
+      if (rng.chance((y - from) / depth)) canvas.plotDevice(x, y, colourId);
     }
   }
 }
@@ -184,16 +244,48 @@ function scrub(
   rng: Rng,
   options: { colourIds: readonly string[]; density: number; spreadPx: number },
 ): void {
-  for (let y = 0; y < canvas.height; y++) {
-    for (let x = 0; x < canvas.width; x++) {
-      if (!canvas.isOpaque(x, y)) continue;
-      if (!rng.chance(options.density)) continue;
+  /*
+   * Drawn in *device* space, which is what turns this from confetti into chaparral.
+   *
+   * A clump used to be plotted in drawing space, so at the authored scale every one of
+   * its pixels came out as a 2x2 block: a "three-pixel clump" was a six-pixel square with
+   * hard corners, and a hillside covered in them read as noise laid *over* the terrain
+   * rather than as terrain. The clumps are now the same size in world terms and made of
+   * four times as many, four times smaller pixels, so the texture has a grain finer than
+   * its own features — which is the whole difference between a texture and a pattern.
+   *
+   * Each clump is also shaded rather than flat: its top rows take the lighter end of the
+   * palette it was given and its lower rows the darker, so a patch of scrub is a small
+   * lit mass instead of a coloured blot. Bushes have tops.
+   */
+  const k = canvas.scale;
+  const spread = options.spreadPx * k;
+  const density = options.density / (k * k);
+  const light = options.colourIds[0] as string;
+  const dark = options.colourIds[options.colourIds.length - 1] as string;
+
+  for (let y = 0; y < canvas.pixelHeight; y++) {
+    for (let x = 0; x < canvas.pixelWidth; x++) {
+      if (!canvas.isOpaqueDevice(x, y)) continue;
+      if (!rng.chance(density)) continue;
       const colour = rng.pick(options.colourIds);
-      const size = rng.int(1, options.spreadPx);
+      const size = rng.int(Math.max(1, k), spread);
+      const radius = size / 2;
       for (let dy = 0; dy < size; dy++) {
         for (let dx = 0; dx < size; dx++) {
-          if (!rng.chance(0.6)) continue;
-          canvas.plot(wrapX(x + dx, canvas.width), y + dy, colour);
+          // Round-ish rather than square: a square clump has corners, and nothing on a
+          // hillside does.
+          const ox = dx - radius;
+          const oy = dy - radius;
+          if (ox * ox + oy * oy > radius * radius + radius) continue;
+          if (!rng.chance(0.72)) continue;
+          const top = dy < size / 3;
+          const bottom = dy > (size * 2) / 3;
+          canvas.plotDevice(
+            (x + dx) % canvas.pixelWidth,
+            y + dy,
+            top ? light : bottom ? dark : colour,
+          );
         }
       }
     }
@@ -225,24 +317,166 @@ function ridgeProfile(
   };
 }
 
-/** Fill under a ridge profile and light its crest. */
-function drawRidge(
-  canvas: PixelCanvas,
-  heightAt: (x: number) => number,
-  tones: { body: string; crest: string; rim: string },
-): void {
+/**
+ * Tones for one tier of hillside.
+ *
+ * `band` is the vertical ramp through the body, **crest first**, and it is the part
+ * that was missing. A hill filled with one colour and given a lit crest line is a
+ * silhouette: form shading can carve flanks out of it, but nothing gives it the tonal
+ * *range* a real hillside has between its sun-baked top and the gullies at its foot. So
+ * the body is a gradient now, dithered between neighbouring steps so it reads as a
+ * continuous fall rather than as contour bands (invariant 8 — there is no partial alpha
+ * and no blending, so a dither is the only fade available).
+ *
+ * Each tier's band also carries its *distance*. The far range runs through sand and dry
+ * grass, the sign's ridge through dry grass into green, and the canyon shoulder is green
+ * throughout — so the three read as three distances before the haze between them is
+ * applied at all, which is what tonal separation means and what the first green cut
+ * lost when it drew all three two steps apart on one ramp.
+ */
+interface RidgeTones {
+  /** Crest to foot. Two or more steps. */
+  readonly band: readonly string[];
+  /** The lit line just under the silhouette. */
+  readonly crest: string;
+  /** The silhouette row itself. */
+  readonly rim: string;
+  /** The shadowed flank, where the profile falls away from the light. */
+  readonly shade?: string;
+}
+
+/**
+ * The ordered dither the hillside's gradient is mixed with: a 4 x 4 Bayer matrix.
+ *
+ * A two-step checker (`(x + y) % 2`) was the first version and it has one level — a
+ * fifty-fifty mix — so anywhere the gradient sat near the middle of a step it produced a
+ * perfect checkerboard, which is the single pattern the eye picks out fastest. Across a
+ * flank that is most of the hill's height, that is not a dither, it is a texture nobody
+ * asked for. Sixteen levels over a 4 x 4 cell spreads the same mixes into something that
+ * reads as tone, and it is the same reasoning (and the same family of matrix) that took
+ * the sky's own banding out.
+ */
+const BAYER_4X4: readonly number[] = Object.freeze([
+  0, 8, 2, 10,
+  12, 4, 14, 6,
+  3, 11, 1, 9,
+  15, 7, 13, 5,
+]);
+
+function bayerThreshold(x: number, y: number): number {
+  return ((BAYER_4X4[(y % 4) * 4 + (x % 4)] as number) + 0.5) / 16;
+}
+
+/** Fill under a ridge profile, graduate it, shade its flanks and light its crest. */
+function drawRidge(canvas: PixelCanvas, heightAt: (x: number) => number, tones: RidgeTones): void {
   const groundY = canvas.height;
-  canvas.fillProfile(
-    0,
-    canvas.width - 1,
-    (x) => groundY - heightAt(x),
-    () => groundY - 1,
-    tones.body,
-  );
+  /*
+   * The shade tone is the band's own last step rather than a separate colour, and that
+   * is the difference between shading and staining.
+   *
+   * It *was* a separate colour, plotted straight over whatever the body had put down.
+   * That worked while the body was one flat tone a single step above it. Against a
+   * graduated body it does not: the shadow reaches most of the way down a flank, so a
+   * fixed tone painted over that much of the hill simply replaces the gradient with a
+   * slab — which is what turned a range that runs from sun-bleached sand at the crest
+   * into green gullies into a green wall with a sand line on top of it.
+   *
+   * A shaded pixel now moves *along* the ramp instead: it takes the colour it would have
+   * had a good way further down the hill. The gradient survives, the flanks still read as
+   * flanks, and the shadow is a relationship between two tones rather than one tone.
+   */
+  const band = [...tones.band, ...(tones.shade === undefined ? [] : [tones.shade])];
+  const steps = band.length;
+  /** How far down the ramp being in shadow moves a pixel. */
+  const SHADE_STEPS = 1.15;
+
+  /*
+   * How deep the shadow reaches under the crest, per column, and zero where the slope
+   * faces the light.
+   *
+   * Measured over a *wide* window, not over neighbouring columns. These profiles are a
+   * sum of low harmonics across a panel thousands of pixels wide, so the gradient
+   * between one column and the next is a fraction of a pixel — the first version of this
+   * sampled three columns either side, got almost nothing, and shaded a hillside with a
+   * two-pixel line. The window is a fortieth of the panel, which is the scale the hill's
+   * *shapes* are at and therefore the scale its light is at.
+   */
+  const window = Math.max(4, Math.round(canvas.width / 40));
+  const shadeDepth: number[] = [];
+  for (let x = 0; x < canvas.width; x++) {
+    if (tones.shade === undefined) {
+      shadeDepth.push(0);
+      continue;
+    }
+    const ahead = heightAt((x + window) % canvas.width);
+    const behind = heightAt((x - window + canvas.width) % canvas.width);
+    const slope = (ahead - behind) / (window * 2);
+    /*
+     * A slope falling away to the right is turned toward a sun on the left and keeps the
+     * lit ramp; one falling to the left is in its own shadow. The light direction is the
+     * same one the whole game is lit from.
+     *
+     * The depth is a fraction of the hill's *own* height here rather than a fixed number
+     * of rows: a band of a few pixels is a line under the crest, and a band that is most
+     * of the flank is the flank being in shadow, which is what a hill in raking light
+     * actually looks like.
+     */
+    const steep = slope >= 0 ? 0 : Math.min(1, Math.abs(slope) * 12);
+    /*
+     * Proportional to the steepness with no floor under it, so the shadow fades *out* as
+     * a slope levels off. A constant term (it was `0.15 + steep * 0.5`) meant a column
+     * whose slope was a hair under zero still shaded a sixth of its height while the
+     * column beside it, a hair over, shaded none — a hard vertical seam down the hillside
+     * at every crest and every trough, which is a far more conspicuous artefact than the
+     * shading it was there to strengthen.
+     */
+    shadeDepth.push(Math.round(heightAt(x) * steep * 0.62));
+  }
+
+  /*
+   * The body, as a vertical gradient through `band`.
+   *
+   * Each column is graduated over its *own* height rather than over the panel's, so a
+   * low saddle runs through the whole ramp just as a tall peak does — graduating over the
+   * panel would leave the saddles entirely in the crest tone and make the ramp read as a
+   * horizontal band lying across the hills rather than as their own shading.
+   *
+   * The dither is a two-step ordered one taken against the fractional part of the
+   * position in the ramp: a column halfway between two steps comes out as a checker of
+   * both, and one a quarter of the way comes out mostly the nearer. That is the only fade
+   * available — there is no partial alpha and no blending (invariant 8).
+   */
+  for (let x = 0; x < canvas.width; x++) {
+    const height = heightAt(x);
+    const top = groundY - height;
+    const depth = shadeDepth[x] as number;
+    for (let y = top; y < groundY; y++) {
+      const through = (y - top) / Math.max(1, height - 1);
+      const into = y - top;
+      /*
+       * How much of the shade step applies here. Full inside the band and easing off over
+       * its last quarter, so the shadow fades into the lit body instead of ending on a
+       * hard line — which on a hillside reads as a second ridge.
+       */
+      const shading =
+        depth === 0 || into >= depth
+          ? 0
+          : into > depth * 0.75
+            ? 1 - (into - depth * 0.75) / (depth * 0.25)
+            : 1;
+      const position = Math.min(steps - 1, through * (steps - 1) + shading * SHADE_STEPS);
+      const lower = Math.min(steps - 1, Math.floor(position));
+      const upper = Math.min(steps - 1, lower + 1);
+      const mix = position - lower;
+      canvas.plot(x, y, (mix > bayerThreshold(x, y) ? band[upper] : band[lower]) as string);
+    }
+  }
+
   for (let x = 0; x < canvas.width; x++) {
     const top = groundY - heightAt(x);
     canvas.plot(x, top, tones.rim);
     canvas.plot(x, top + 1, tones.crest);
+    canvas.plot(x, top + 2, tones.crest);
   }
 }
 
@@ -414,7 +648,7 @@ function drawCloud(canvas: PixelCanvas, rng: Rng, kind: CloudKind, options: Clou
  * puts the hills *in front of* weather rather than pasted over a backdrop.
  */
 function forgeClouds(): PixelCanvas {
-  const canvas = new PixelCanvas(CLOUD_PX, CLOUD_HEIGHT_PX);
+  const canvas = new PixelCanvas(CLOUD_PX, CLOUD_HEIGHT_PX, AUTHORED_ART_SCALE);
 
   const bands: readonly {
     tone: 0 | 1 | 2;
@@ -471,66 +705,152 @@ function forgeClouds(): PixelCanvas {
  * safe: neither panel's noise can shift the other's geometry.
  */
 
-/** The pale range on the horizon. Base 102 and not higher because the *mast* has to
- *  fit above the summit — at 113 the crest reached row 2 of a 128 px panel and the one
- *  piece of detail on the summit was the part that got clipped. */
+/**
+ * The pale range on the horizon.
+ *
+ * ## Standing higher, by growing the panel rather than moving it
+ *
+ * The hills used to top out about a sixth of the way up the frame, which is low for a
+ * city whose whole northern edge is a mountain wall. The obvious way to raise them is to
+ * subtract more in the area's `yOffsetPx` — and it is the wrong way: a distance panel is
+ * placed by bottoming it out on the facade line, so lifting it lifts its *bottom edge*
+ * too and leaves a hard horizontal cut that shows through every gap between the
+ * frontages. The low-rise band in front is only guaranteed opaque for its bottom 32
+ * rows, so there is nowhere to hide it.
+ *
+ * So the panel is taller and the base height is higher inside it. The foot stays exactly
+ * where it was, on the facade line, and the crest rises by the difference.
+ *
+ * Base 280 of 368 and not higher, because the *mast* has to fit above the summit: the
+ * harmonics add up to 42, so the highest crest is at row 46, and the transmitter is 40
+ * rows plus its beacon. At 300 the one piece of detail on the summit is the part that
+ * gets clipped.
+ */
 const FAR_RANGE_HEIGHT_AT = ridgeProfile(
   RIDGE_FAR_PX,
+  /*
+   * Three times the relief it had. The amplitudes used to sum to eleven pixels across a
+   * panel a hundred and twenty-eight tall, which is not a mountain range — it is a green
+   * band with a wobble in it, and no amount of shading rescues a silhouette that has
+   * nothing in it to shade. Twenty-one pixels of swing puts real peaks and saddles in the
+   * skyline while still leaving the crest clear of the panel's top edge.
+   */
   [
-    { period: 1, amplitude: 6, phase: 0.4 },
-    { period: 3, amplitude: 3, phase: 1.9 },
-    { period: 7, amplitude: 2, phase: 0.2 },
+    { period: 1, amplitude: 24, phase: 0.4 },
+    { period: 3, amplitude: 12, phase: 1.9 },
+    { period: 7, amplitude: 6, phase: 0.2 },
   ],
-  102,
-  88,
+  280,
+  220,
 );
 
-/** The sign's own ridge. Amplitudes kept small enough that this tier's tallest crest
- *  stays below the pale range's shallowest one: two ridges in one panel that can cross
- *  each other stop reading as two distances and start reading as one lumpy hill. */
+/**
+ * The sign's own ridge. Amplitudes kept small enough that this tier's tallest crest
+ * stays below the pale range's shallowest one — two ridges in one panel that can cross
+ * each other stop reading as two distances and start reading as one lumpy hill. The far
+ * range's trough is 220 and this one's peak is 216, which is the margin to preserve if
+ * either is ever retuned.
+ */
 const SIGN_RIDGE_HEIGHT_AT = ridgeProfile(
   RIDGE_FAR_PX,
   [
-    { period: 2, amplitude: 5, phase: 0.6 },
-    { period: 5, amplitude: 3, phase: 1.3 },
-    { period: 9, amplitude: 2, phase: 0 },
+    { period: 2, amplitude: 14, phase: 0.6 },
+    { period: 5, amplitude: 8, phase: 1.3 },
+    { period: 9, amplitude: 4, phase: 0 },
   ],
-  78,
-  64,
+  190,
+  164,
 );
 
 /** The nearer canyon shoulder. Same headroom rule: houses and cypresses stand on it. */
 const CANYON_HEIGHT_AT = ridgeProfile(
   CANYON_PX,
   [
-    { period: 1, amplitude: 8, phase: 1.1 },
-    { period: 3, amplitude: 4, phase: 2.7 },
-    { period: 8, amplitude: 2, phase: 0.5 },
+    { period: 1, amplitude: 16, phase: 1.1 },
+    { period: 3, amplitude: 8, phase: 2.7 },
+    { period: 8, amplitude: 4, phase: 0.5 },
   ],
-  62,
-  48,
+  188,
+  160,
 );
 
-/** The word on the hillside, and the scale it is drawn at. */
+/** The word on the hillside. */
 const SIGN_WORD = 'HOLLYWOOD';
 
 /**
- * 2x. The real sign's letters are 45 ft tall and stand about four kilometres from the
- * boulevard, which works out at roughly ten native pixels in a 640 px frame showing
- * 40 m of world — so 1x was under half its true angular size, and legible only if you
- * already knew it was there.
+ * The letters' own proportions, in native pixels.
+ *
+ * Half again as tall as they are wide, with a gap a quarter of the width — roughly how
+ * the real sign is set out, and close enough to the angular size it subtends from the
+ * boulevard that it reads as a landmark without becoming the subject of the frame.
+ *
+ * The **stroke is heavier than the real sign's**, deliberately. Measured off a
+ * photograph it is about a seventh of the letter's height, and drawn that way here it
+ * came out at three pixels: enough to be a letterform up close and not enough to be a
+ * *white* one from the street, where the hillside behind it is a high-frequency dither
+ * of greens and sands that eats a three-pixel stroke alive. Four pixels is a quarter of
+ * the height, which is wrong on paper and right on screen — the word holds its colour
+ * against the chaparral, which is the only job it has at this distance.
+ *
+ * The *word* is deliberately the same width it has always been. How much of the sign
+ * stays on screen across the whole drive is decided by the parallax factor and the band
+ * every camera window shares (see `SIGN_BAND_CENTRE_PX`), and that band is 200 px wide;
+ * the sign and its transmitter already use 174 of it. So this pass buys fidelity rather
+ * than size — where there were 3 x 5 blocks scaled by two, there are now constructed
+ * letterforms with round bowls and raked diagonals at the same overall width.
  */
-const SIGN_SCALE = 2;
+const SIGN_LETTER: SignLetterMetrics = Object.freeze({
+  width: 13,
+  height: 19,
+  stroke: 4,
+  gap: 3,
+});
+
+/**
+ * How far down the slope from the ridge line the letters' feet sit.
+ *
+ * The sign is **on the far range now**, not on the greener ridge in front of it, and
+ * that is the geography rather than a composition choice: the transmitter is on Mount
+ * Lee's summit and the sign is bolted to the south face a little way below it. Drawing
+ * the two on different tiers made them two objects at two distances that happened to be
+ * near each other on screen; on one hill they are one landmark.
+ *
+ * Fifty-six pixels is the whole of the tuning. High enough that the sign reads as being
+ * just under the tower, which is what it looks like from the boulevard; low enough that
+ * it stays comfortably inside the frame — everything on this panel is placed relative to
+ * a ground row measured up from the bottom HUD, so the closer a thing is to the panel's
+ * top edge the sooner a short window pushes it off the screen.
+ */
+const SIGN_DROP_PX = 56;
+
+/** Clear air between the sign's right-hand end and the transmitter's mast. */
+const SIGN_TOWER_GAP_PX = 24;
+
+interface SignLetterPlacement {
+  letter: string;
+  /** Left column of the letter's own cell. */
+  x: number;
+  /** Top row of the letter's own cell. */
+  y: number;
+  /** The cell this letter is set in. Only the `W`'s differs — see `signLetterWidth`. */
+  metrics: SignLetterMetrics;
+}
 
 interface SignLayout {
-  /** Column the sign is centred on: the highest crest near where it belongs. */
+  /** Column the transmitter stands on: the summit the whole landmark hangs off. */
+  towerX: number;
+  /** Row of the far range's ridge line at the summit — the mast's foot. */
+  towerBaseY: number;
+  /** Column the word is centred on. */
   signX: number;
-  /** Row of that crest, within the far panel. */
+  /** Row of the far range's ridge line above the word's centre. */
   crestY: number;
-  /** Row the letters start on. */
+  /** Row the *word* is nominally seated on; individual letters step either side of it. */
   signTop: number;
   left: number;
   wordWidth: number;
+  /** Every letter, placed. The base panel and both glow panels all iterate this. */
+  letters: readonly SignLetterPlacement[];
 }
 
 /**
@@ -555,8 +875,32 @@ interface SignLayout {
  * A test in the region builder checks the whole relationship against the *authored*
  * factor, because that number lives in the region source and this file cannot see it.
  */
-const SIGN_BAND_CENTRE_PX = 516;
-const SIGN_BAND_REACH_PX = 40;
+/*
+ * Where the sign sits along the ridge, and it is not a composition choice.
+ *
+ * The camera's window over this layer is `[camera * factor, camera * factor + frame)`,
+ * and as the camera crosses the area those windows sweep `travel * factor` columns.
+ * Anything that has to stay in frame the whole way must fit in the band *every* window
+ * shares, and that band is `frame - travel * factor` wide.
+ *
+ * **The frame is no longer a constant**, which is what moved this number. It was 1,830 —
+ * arithmetic against a 1,920 px frame — and then the render surface started keeping the
+ * reference frame's *shape* rather than its width (`apps/client/src/game/pixel-scale.ts`),
+ * so a browser window 950 rows tall draws 1,688 columns instead of 1,920. That takes 232
+ * columns straight out of the shared band, and the sign fell off the right-hand edge for
+ * the first stretch of the boulevard.
+ *
+ * The factor came down with it (see the `skyline_far` layer in the area source), and
+ * these two numbers are now solved together against a 1,600 px frame — the narrowest
+ * ordinary one, a 900-row window at 1x. The band that leaves is 292 columns and the sign
+ * and its transmitter are 173 of them, so there is real slack at each end.
+ *
+ * The exact column the sign lands on is still chosen by the ridge profile inside an 80 px
+ * reach either side of this, so that it sits on a crest rather than on a slope; this only
+ * decides which crest it is allowed to look at.
+ */
+const SIGN_BAND_CENTRE_PX = 1520;
+const SIGN_BAND_REACH_PX = 60;
 
 /**
  * Where the sign goes. Pure, so the base panel and the emissive panel agree exactly.
@@ -570,54 +914,83 @@ const SIGN_BAND_REACH_PX = 40;
  * over the right edge of the frame for the first few hundred metres of the drive.
  */
 function signLayout(): SignLayout {
-  const wordWidth = glyphWordWidth(SIGN_WORD, SIGN_SCALE);
+  const wordWidth = signWordWidth(SIGN_WORD, SIGN_LETTER);
+
+  /*
+   * The summit is found first and everything else hangs off it, which is the reverse of
+   * how this used to work.
+   *
+   * It used to place the sign on the ridge in front, then hunt for somewhere to the
+   * right of it to stand the mast. That put the two on different tiers — two distances,
+   * two silhouettes, near each other on screen by arithmetic rather than because they
+   * are on the same mountain. Solving the summit first and hanging the sign off its
+   * slope is the real geography and it cannot come apart: wherever the profile puts the
+   * high ground, both go there together.
+   */
   const from = SIGN_BAND_CENTRE_PX - SIGN_BAND_REACH_PX;
   const to = SIGN_BAND_CENTRE_PX + SIGN_BAND_REACH_PX;
-  let signX = SIGN_BAND_CENTRE_PX;
-  for (let x = from; x <= to; x += 4) {
+  let towerX = SIGN_BAND_CENTRE_PX;
+  for (let x = from; x <= to; x += 8) {
     const at = wrapX(x, RIDGE_FAR_PX);
-    if (SIGN_RIDGE_HEIGHT_AT(at) > SIGN_RIDGE_HEIGHT_AT(signX)) signX = at;
+    if (FAR_RANGE_HEIGHT_AT(at) > FAR_RANGE_HEIGHT_AT(towerX)) towerX = at;
   }
-  const crestY = RIDGE_FAR_HEIGHT_PX - SIGN_RIDGE_HEIGHT_AT(signX);
-  const signTop = crestY - 5 * SIGN_SCALE - 3;
-  return { signX, crestY, signTop, left: signX - Math.floor(wordWidth / 2), wordWidth };
+  const towerBaseY = RIDGE_FAR_HEIGHT_PX - FAR_RANGE_HEIGHT_AT(towerX);
+
+  // The word runs away to the left of the mast, so the mast is clear of the letters —
+  // a mast directly over the last two reads as one cluttered object rather than as a
+  // tower on the ridge behind a sign.
+  const left = towerX - SIGN_TOWER_GAP_PX - wordWidth;
+  const signX = left + Math.floor(wordWidth / 2);
+  const crestY = RIDGE_FAR_HEIGHT_PX - FAR_RANGE_HEIGHT_AT(wrapX(signX, RIDGE_FAR_PX));
+  const signTop = crestY + SIGN_DROP_PX - SIGN_LETTER.height;
+
+  /*
+   * The word sits on one level row. Its **legs** are what follow the hillside.
+   *
+   * Each letter used to be seated on the slope under its own centre and clamped to a few
+   * pixels of travel, on the reasoning that the real letters are bolted to the hillside
+   * individually and step up and down with it. That is true of the real sign and it did
+   * not survive contact with this one. Depth is compressed hard here, so the contour
+   * under a word this wide is a near-constant rake rather than a ridge with crests in it,
+   * and "follows the terrain" came out as "tilted to the right" — a level word on a
+   * slant, which reads as a mistake rather than as topography.
+   *
+   * The contour is still in the drawing; it is carried by the part that should carry it.
+   * `drawSign` runs each letter's scaffold legs from its foot down to wherever the ground
+   * actually is, so they are short at the high end of the word and long at the low end —
+   * which is what a sign standing level on sloping ground looks like.
+   */
+  // Advanced letter by letter rather than on a fixed step, because the `W` is set in a
+  // wider cell than the rest of the word.
+  let cursor = left;
+  const letters = [...SIGN_WORD].map((letter) => {
+    const metrics = signLetterMetrics(letter, SIGN_LETTER);
+    const placed = { letter, x: cursor, y: signTop, metrics };
+    cursor += metrics.width + SIGN_LETTER.gap;
+    return placed;
+  });
+
+  return { towerX, towerBaseY, signX, crestY, signTop, left, wordWidth, letters };
 }
 
 /** How tall the Mt Lee transmitter stands above the ridge it is bolted to, and how wide
  *  at the base. Small on purpose: the real tower dwarfs the sign, but a mast drawn to
  *  that ratio on a 128 px panel is a pole up the middle of the sky. Twice the sign's
  *  letter height reads as "much taller than the sign" without becoming the subject. */
-const TOWER_HEIGHT_PX = 20;
-const TOWER_BASE_HALF_PX = 2;
+const TOWER_HEIGHT_PX = 40;
+const TOWER_BASE_HALF_PX = 4;
 
 /**
- * Where the Mt Lee transmitter stands: on the far range, just up-right of the sign.
+ * Where the Mt Lee transmitter stands: on the summit `signLayout` already found.
  *
- * Not the far range's global summit, which is where the old mast went and could be
- * anywhere in the panel — usually nowhere near the sign, which left a lone lit dot on an
- * empty hilltop that read as a streetlamp floating in the sky rather than as a landmark.
- * The real tower is on Mount Lee directly behind and above the sign, and putting it
- * there gives the two of them one silhouette to share.
- *
- * The crest is searched for in a window to the right of the sign, so the tower stands on
- * high ground rather than halfway down a slope however the harmonics are retuned. Pure,
- * so the base panel and the emissive panel agree exactly.
+ * A thin reader now rather than a second search. It used to run its own hunt to the
+ * right of the sign, which could — and did — stand the mast on ground lower than the
+ * sign it was supposed to tower over, because the two searches were looking at two
+ * different profiles. One layout, one summit.
  */
 function towerLayout(): { towerX: number; baseY: number } {
-  const { signX, wordWidth } = signLayout();
-  /*
-   * Clear of the letters, not merely near them. The search starts past the sign's own
-   * right edge — an earlier window started from the sign's centre and put the mast
-   * directly above the last two letters, which reads as one cluttered object rather than
-   * as a tower on the ridge behind a sign.
-   */
-  const from = Math.round(wordWidth / 2) + 14;
-  let towerX = wrapX(signX + from, RIDGE_FAR_PX);
-  for (let offset = from; offset <= from + 60; offset += 2) {
-    const at = wrapX(signX + offset, RIDGE_FAR_PX);
-    if (FAR_RANGE_HEIGHT_AT(at) > FAR_RANGE_HEIGHT_AT(towerX)) towerX = at;
-  }
-  return { towerX, baseY: RIDGE_FAR_HEIGHT_PX - FAR_RANGE_HEIGHT_AT(towerX) };
+  const { towerX, towerBaseY } = signLayout();
+  return { towerX, baseY: towerBaseY };
 }
 
 /**
@@ -629,7 +1002,7 @@ function towerLayout(): { towerX: number; baseY: number } {
  * eye straight off the sign next to it. The tail-lamp red is darker and sits back into
  * the haze the way a painted steel structure four kilometres away actually does.
  */
-const TOWER_BAND_PX = 3;
+const TOWER_BAND_PX = 6;
 const TOWER_RED = 'light_tail_02';
 const TOWER_WHITE = 'white_00';
 
@@ -676,8 +1049,11 @@ function drawTransmitter(canvas: PixelCanvas): void {
     }
   }
 
-  // The beacon, unlit. Lit red after dark by `forgeRidgeFarGlow`.
-  canvas.plot(wrapX(towerX, RIDGE_FAR_PX), topY - 1, 'light_tail_00');
+  // The beacon, unlit. Lit red after dark by `forgeRidgeFarBeacon`. Three pixels of
+  // housing rather than one, now that a pixel is half a pixel of world.
+  for (let dy = 0; dy < 3; dy++) {
+    canvas.plot(wrapX(towerX, RIDGE_FAR_PX), topY - 1 - dy, 'light_tail_00');
+  }
 }
 
 /** The pale range on the horizon, with the Mt Lee transmitter standing over the sign. */
@@ -689,7 +1065,16 @@ function drawFarRange(canvas: PixelCanvas, rng: Rng): void {
    * mass — tonal separation is what made them read as two distances when they were grey,
    * and going green does not excuse losing it.
    */
-  drawRidge(canvas, heightAt, { body: 'foliage_04', crest: 'foliage_05', rim: 'foliage_05' });
+  drawRidge(canvas, heightAt, {
+    // Palest and least saturated of the three, and graduated from sun-bleached grass at
+    // the crest into the only green on it down in the gullies. Four kilometres of air
+    // has taken most of the colour out of this range; what is left is the *tonal* fall
+    // across it, which is why the band matters more here than on either tier in front.
+    band: ['sand_02', 'sand_01', 'dry_grass_02', 'foliage_04'],
+    crest: 'sand_03',
+    rim: 'sand_03',
+    shade: 'foliage_03',
+  });
 
   /*
    * Sun-bleached patches, heavily weighted to dry grass. These are the Hollywood Hills
@@ -697,9 +1082,22 @@ function drawFarRange(canvas: PixelCanvas, rng: Rng): void {
    * the lawn the first green cut produced. The haze grey keeps the tier receding.
    */
   scrub(canvas, rng, {
-    colourIds: ['dry_grass_02', 'dry_grass_03', 'sand_00', 'neutral_04'],
-    density: 0.09,
-    spreadPx: 3,
+    /*
+     * Light to dark, because `scrub` now lights each clump from its top rather than
+     * filling it flat — so the order of this list is the direction of the light. Density
+     * roughly halved with it: the same number over device-space grain covers four times
+     * as many pixels, and at 0.09 this hillside came out looking like an orchard in
+     * blossom rather than chaparral in August.
+     */
+    colourIds: ['dry_grass_02', 'sand_00', 'foliage_03', 'foliage_02'],
+    /*
+     * A quarter of what it was, and the same texture on screen. `scrub` divides its
+     * density by the square of the canvas scale, so a panel that stopped going through
+     * the authored-scale bridge (scale 2 to scale 1) quadrupled the number of clumps it
+     * scattered for the same number here. Written as the *device* density it now is.
+     */
+    density: 0.012,
+    spreadPx: 8,
   });
 }
 
@@ -713,18 +1111,26 @@ function drawFarRange(canvas: PixelCanvas, rng: Rng): void {
  */
 function drawSignRidge(canvas: PixelCanvas, rng: Rng): void {
   const heightAt = SIGN_RIDGE_HEIGHT_AT;
-  drawRidge(canvas, heightAt, { body: 'foliage_02', crest: 'foliage_03', rim: 'foliage_04' });
+  drawRidge(canvas, heightAt, {
+    // A step in from the range behind it at both ends of its band: drier at the crest,
+    // properly green at the foot. The two tiers therefore never share a tone, which is
+    // what makes them read as two distances rather than as one lumpy hill.
+    band: ['dry_grass_02', 'dry_grass_01', 'foliage_03', 'foliage_02'],
+    crest: 'dry_grass_02',
+    rim: 'dry_grass_03',
+    shade: 'foliage_01',
+  });
 
   /*
    * Rock outcrops on the steeper stretches, where a hillside actually shows its bones.
    * Steepness is the profile's own local gradient, so the outcrops move with the hill
    * instead of being scattered over flat ground where nothing would be exposed.
    */
-  for (let x = 2; x < RIDGE_FAR_PX - 2; x++) {
-    const slope = Math.abs(heightAt(x + 2) - heightAt(x - 2));
-    if (slope < 2 || !rng.chance(0.025)) continue;
-    const top = canvas.height - heightAt(x) + rng.int(2, 10);
-    const size = rng.int(2, 5);
+  for (let x = 4; x < RIDGE_FAR_PX - 4; x++) {
+    const slope = Math.abs(heightAt(x + 4) - heightAt(x - 4));
+    if (slope < 4 || !rng.chance(0.012)) continue;
+    const top = canvas.height - heightAt(x) + rng.int(4, 20);
+    const size = rng.int(4, 10);
     for (let dy = 0; dy < size; dy++) {
       for (let dx = 0; dx < size; dx++) {
         if (!rng.chance(0.7)) continue;
@@ -741,51 +1147,108 @@ function drawSignRidge(canvas: PixelCanvas, rng: Rng): void {
    * which is precisely what the first cut of this panel looked like.
    */
   scrub(canvas, rng, {
-    colourIds: ['dry_grass_01', 'dry_grass_02', 'foliage_01', 'foliage_03'],
-    density: 0.08,
-    spreadPx: 2,
+    colourIds: ['dry_grass_02', 'dry_grass_01', 'foliage_01', 'foliage_00'],
+    density: 0.01,
+    spreadPx: 6,
   });
+}
+
+/**
+ * The Hollywood Sign, its graded bench, its scaffolding and the fire road that serves it
+ * — all on the **far range**, on the slope under the summit the transmitter stands on.
+ *
+ * Its own function rather than the tail of `drawSignRidge`, because it is no longer on
+ * the sign ridge. The name had stopped being true: the sign moved to the tier behind,
+ * where Mount Lee actually is, and everything that belongs to the sign moved with it.
+ * The fire road especially — a fire road one tier back from the sign it serves is a fire
+ * road going somewhere else.
+ *
+ * Drawn after both ridges, which is what makes it safe: the sign ridge in front is
+ * already down, so `aboveFrontRidge` can refuse any pixel that would land on it. That
+ * guard is cheap insurance rather than a live concern — the summit is about ninety rows
+ * above the front ridge's own crest — but it is the one relationship in this panel that
+ * would fail silently if a profile were ever retuned.
+ */
+function drawSign(canvas: PixelCanvas): void {
+  const { signX, letters } = signLayout();
+  const ridgeAt = (x: number): number => canvas.height - FAR_RANGE_HEIGHT_AT(wrapX(x, RIDGE_FAR_PX));
+  /** Whether a row at this column is still on the far range rather than behind the tier
+   *  in front of it. */
+  const aboveFrontRidge = (x: number, y: number): boolean =>
+    y < canvas.height - SIGN_RIDGE_HEIGHT_AT(wrapX(x, RIDGE_FAR_PX));
 
   /*
-   * The sign itself, on the highest crest within reach of where the old version put it
-   * — searched rather than hardcoded, for the same reason as the mast. Small, the way
-   * the real one reads from the boulevard: legible, never dominant. The support posts
-   * under the letters and the scraped-bare shelf behind them are what stop nine white
-   * glyphs reading as a caption printed over the artwork.
+   * **No graded bench.** There was a scraped shelf of bare dirt behind the word — the
+   * cut the real letters stand on, which is genuinely there and genuinely visible from
+   * Hollywood Boulevard.
+   *
+   * It does not survive being drawn. At this size the shelf is a pale horizontal bar
+   * exactly as long as the word and only a little taller, sitting directly behind it,
+   * and there is no way for that to read as *ground*: it reads as the plate the word is
+   * printed on. Which is the precise failure the bench was added to prevent, arrived at
+   * from the other direction. Earth tones fixed it being a grey banner and left it a
+   * sand-coloured one.
+   *
+   * The word sits on the hillside itself now, with its scaffold legs going down into the
+   * chaparral. That is less literal and reads far better: white letters on a green slope
+   * are unmistakably *on* the slope, because nothing else in the panel is that colour and
+   * nothing is boxing them.
    */
-  const { signX, crestY, signTop, left, wordWidth } = signLayout();
 
-  for (let x = left - 5; x < left + wordWidth + 5; x++) {
-    const at = wrapX(x, RIDGE_FAR_PX);
-    const top = canvas.height - heightAt(at);
-    for (let y = top; y < top + 6; y++) {
-      if (canvas.isOpaque(at, y)) canvas.plot(at, y, 'sand_01');
+  for (const placed of letters) {
+    /*
+     * The scaffold under each letter: two legs down to the bench and nothing else. It
+     * had a diagonal brace between them as well, and with eighteen legs across the word
+     * the braces joined up into a continuous zigzag — a picket fence standing in front of
+     * the sign rather than a frame holding it up.
+     */
+    const footY = placed.y + SIGN_LETTER.height;
+    const legRun = Math.max(2, ridgeAt(placed.x) + SIGN_DROP_PX + 3 - footY);
+    for (const legX of [placed.x + 2, placed.x + SIGN_LETTER.width - 3]) {
+      for (let y = footY; y < footY + legRun; y++) {
+        if (!aboveFrontRidge(legX, y)) break;
+        canvas.plot(wrapX(legX, RIDGE_FAR_PX), y, 'neutral_00');
+      }
     }
+
+    /*
+     * The letter, in two tones. White is the fill and the shadow runs down its right and
+     * lower edges — the sign is painted steel standing a little proud of the hill, and a
+     * flat white shape at this size reads as a decal. Drawn by offsetting the whole
+     * letterform rather than by trying to find its edges, which is the same trick the
+     * glow's dilation uses in reverse.
+     */
+    drawSignLetter(canvas, placed.letter, placed.x + 1, placed.y + 1, placed.metrics, 'neutral_04');
+    drawSignLetter(canvas, placed.letter, placed.x, placed.y, placed.metrics, 'white_02');
   }
 
-  let cursor = left;
-  for (const letter of SIGN_WORD) {
-    // Posts first, so the letter faces sit over them.
-    for (const postX of [cursor + 1, cursor + 4]) {
-      canvas.vLine(wrapX(postX, RIDGE_FAR_PX), signTop + 5 * SIGN_SCALE, 4, 'neutral_00');
-    }
-    drawGlyph(canvas, letter, cursor, signTop, 'white_02', SIGN_SCALE);
-    cursor += 4 * SIGN_SCALE;
-  }
-
-  // Three switchback legs of fire road, each a light line with a shadow under it.
+  /*
+   * Three switchback legs of fire road below the sign.
+   *
+   * Each **follows the ridge's own profile** rather than running straight across the
+   * frame. That is the whole difference between a road and a scratch: a straight pale
+   * bar on a curved hill reads as a pipe or a handrail hanging in front of it, which is
+   * exactly what the first version looked like. A road cut into a hillside stays at
+   * roughly one depth below the crest and rises or falls only as the hill does.
+   *
+   * Short, too. A switchback leg is a hundred metres of road, not half the panel; three
+   * short ones stacked read as a road going up, and three long ones read as stripes.
+   */
   for (let leg = 0; leg < 3; leg++) {
-    const fromX = signX + (leg % 2 === 0 ? -48 : 48) - leg * 5;
-    const toX = signX + (leg % 2 === 0 ? 26 : -26);
-    const y = crestY + 8 + leg * 7;
-    const steps = Math.abs(toX - fromX);
-    const direction = Math.sign(toX - fromX);
-    for (let step = 0; step <= steps; step++) {
+    const run = 86 - leg * 8;
+    const direction = leg % 2 === 0 ? 1 : -1;
+    const fromX = signX - direction * Math.round(run / 2) - direction * 12;
+    const belowRidge = SIGN_DROP_PX + 26 + leg * 22;
+    for (let step = 0; step <= run; step++) {
       const at = wrapX(fromX + direction * step, RIDGE_FAR_PX);
-      const row = y - Math.round((step / Math.max(1, steps)) * 6);
-      if (!canvas.isOpaque(at, row)) continue;
-      canvas.plot(at, row, 'sand_02');
-      canvas.plot(at, row + 1, 'neutral_01');
+      const climb = Math.round((step / run) * 10);
+      const row = ridgeAt(at) + belowRidge - climb;
+      if (!canvas.isOpaque(at, row) || !aboveFrontRidge(at, row + 2)) continue;
+      // Two rows of graded dirt with a shaded lip under them, so the road is a cut into
+      // the hill rather than a line drawn on it. No lit edge: a dirt road is not kerbed.
+      canvas.plot(at, row, 'sand_01');
+      canvas.plot(at, row + 1, 'sand_00');
+      canvas.plot(at, row + 2, 'dry_grass_00');
     }
   }
 }
@@ -808,8 +1271,15 @@ function forgeRidgeFar(): PixelCanvas {
   const canvas = new PixelCanvas(RIDGE_FAR_PX, RIDGE_FAR_HEIGHT_PX);
 
   drawFarRange(canvas, streamFor('ridge_far_range'));
-  hazeFoot(canvas, streamFor('ridge_far_haze_back'), 20, 'neutral_04');
+  hazeFoot(canvas, streamFor('ridge_far_haze_back'), 40, 'neutral_04');
   drawSignRidge(canvas, streamFor('ridge_far_sign'));
+  /*
+   * The sign after both ridges, because it stands on the far one and nothing that
+   * weathers a hillside should be weathering a painted steel letter. `drawSignRidge`'s
+   * scrub pass speckles every opaque pixel it passes over, and that is exactly what put
+   * dry grass through the middle of the transmitter's mast once already.
+   */
+  drawSign(canvas);
   /*
    * The transmitter goes on last, after both ridges and the haze between them.
    *
@@ -821,7 +1291,7 @@ function forgeRidgeFar(): PixelCanvas {
    * weathers. It sits above both crests, so there is nothing left for it to occlude.
    */
   drawTransmitter(canvas);
-  hazeFoot(canvas, streamFor('ridge_far_haze_front'), 8, 'neutral_03');
+  hazeFoot(canvas, streamFor('ridge_far_haze_front'), 16, 'neutral_03');
 
   return canvas;
 }
@@ -844,14 +1314,13 @@ function forgeRidgeFar(): PixelCanvas {
  */
 function forgeRidgeFarGlowCore(): PixelCanvas {
   const canvas = new PixelCanvas(RIDGE_FAR_PX, RIDGE_FAR_HEIGHT_PX);
-  const { signTop, left } = signLayout();
+  const { letters } = signLayout();
 
   // Undithered, one step down the ramp from the brightest - the core carries the read
-  // whether or not the halo around it is showing.
-  let cursor = left;
-  for (const letter of SIGN_WORD) {
-    drawGlyph(canvas, letter, cursor, signTop, 'glass_lit_01', SIGN_SCALE);
-    cursor += 4 * SIGN_SCALE;
+  // whether or not the halo around it is showing. Placed from the same `letters` the
+  // day panel draws, so a letter that stepped down the slope takes its light with it.
+  for (const placed of letters) {
+    drawSignLetter(canvas, placed.letter, placed.x, placed.y, placed.metrics, 'glass_lit_01');
   }
 
   return canvas;
@@ -879,19 +1348,33 @@ function forgeRidgeFarGlowCore(): PixelCanvas {
  */
 function forgeRidgeFarGlowHalo(core: PixelCanvas): PixelCanvas {
   const canvas = new PixelCanvas(RIDGE_FAR_PX, RIDGE_FAR_HEIGHT_PX);
-  const { signTop, left } = signLayout();
+  const { letters } = signLayout();
 
+  /*
+   * Two pixels of dilation rather than one, because the letters are twice the size they
+   * were: a halo is a fixed fraction of what it surrounds, not a fixed number of pixels,
+   * and a one-pixel ring around a nineteen-pixel letter is a hairline.
+   */
   const dilation: readonly [number, number][] = [
+    [-2, 0],
     [-1, 0],
+    [2, 0],
     [1, 0],
+    [0, -2],
     [0, -1],
+    [0, 2],
     [0, 1],
   ];
   for (const [dx, dy] of dilation) {
-    let cursor = left;
-    for (const letter of SIGN_WORD) {
-      drawGlyph(canvas, letter, cursor + dx, signTop + dy, 'glass_lit_00', SIGN_SCALE);
-      cursor += 4 * SIGN_SCALE;
+    for (const placed of letters) {
+      drawSignLetter(
+        canvas,
+        placed.letter,
+        placed.x + dx,
+        placed.y + dy,
+        placed.metrics,
+        'glass_lit_00',
+      );
     }
   }
 
@@ -942,11 +1425,9 @@ function forgeRidgeFarGlowHalo(core: PixelCanvas): PixelCanvas {
 function forgeRidgeFarBeacon(): PixelCanvas {
   const canvas = new PixelCanvas(RIDGE_FAR_PX, RIDGE_FAR_HEIGHT_PX);
   const { towerX, baseY } = towerLayout();
-  const beaconY = baseY - TOWER_HEIGHT_PX - 1;
-  for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
-    canvas.plot(wrapX(towerX + dx, RIDGE_FAR_PX), beaconY + dy, 'light_tail_02');
-  }
-  canvas.plot(wrapX(towerX, RIDGE_FAR_PX), beaconY, 'light_brake_01');
+  const beaconY = baseY - TOWER_HEIGHT_PX - 2;
+  canvas.fillCircle(wrapX(towerX, RIDGE_FAR_PX), beaconY, 3, 'light_tail_02');
+  canvas.fillCircle(wrapX(towerX, RIDGE_FAR_PX), beaconY, 1, 'light_brake_01');
   return canvas;
 }
 
@@ -955,11 +1436,27 @@ function forgeRidgeFarBeacon(): PixelCanvas {
 // ---------------------------------------------------------------------------
 
 /**
- * A hillside house: a box on stilts with a roof and a window or two.
+ * A hillside house: a box on posts, cantilevered out over a slope too steep to build on.
  *
- * The stilts are the whole point. A Hollywood Hills house sitting flat on the ground
- * reads as a shed in a field; the posts under its downhill half are what say "built on
- * a slope steeper than it should be", which is the character of the place.
+ * ## What was wrong with it
+ *
+ * It was a flat `sand_01` rectangle with a one-pixel top edge, a three-step roof and a
+ * row of 2 x 2 blocks for windows, drawn through the authored-scale bridge so every one
+ * of those blocks came out as a 4 x 4 square. At night `forgeEmissiveFrom` lights
+ * whatever sits in the `glass` ramp, so the houses' lights were sixteen-pixel squares of
+ * flat colour scattered up a hill — which is the "textures on the house hills" report.
+ * A window is the one thing on a distant building that has *structure*: a frame, a
+ * head, a sill, and glass that is darker than the wall around it by day and brighter by
+ * night. None of that fits in two pixels.
+ *
+ * ## What it is now
+ *
+ * Drawn at 64 px/m, so a house is 50-110 px of frontage rather than 24-52, and every
+ * part of it is the part it claims to be: a shaded wall with a storey band, a deck with
+ * a rail and posts under it, a glazed elevation divided into panes with its own frame,
+ * and a roof with an eave that oversails the wall and throws a shadow on it. The glass
+ * is still in the `glass` ramp and still lit by remap rather than by a second asset
+ * (invariant 7); what changed is that there is now a window for it to be.
  */
 function drawHillsideHouse(
   canvas: PixelCanvas,
@@ -969,45 +1466,127 @@ function drawHillsideHouse(
   const { x, groundY, width, height } = options;
   const top = groundY - height;
 
-  for (let postX = x + Math.floor(width / 2); postX < x + width; postX += 4) {
-    canvas.vLine(postX, top, height + 6, 'wood_01');
+  /*
+   * The posts, under the downhill half only, and the whole point of the house.
+   *
+   * A Hollywood Hills house sitting flat on the ground reads as a shed in a field; the
+   * posts under its outer half are what say "built on a slope steeper than it should
+   * be", which is the character of the place. Cross-braced, because at this size a bare
+   * post is a stick and a braced bay is a structure.
+   */
+  const postFrom = x + Math.floor(width / 2);
+  const postSpacing = 10;
+  const postDrop = height + 14;
+  const posts: number[] = [];
+  for (let postX = postFrom; postX < x + width; postX += postSpacing) posts.push(postX);
+  for (const postX of posts) {
+    canvas.fillRect(postX, top, 2, postDrop, 'wood_01');
+    canvas.vLine(postX, top, postDrop, 'wood_02');
+  }
+  for (let i = 0; i + 1 < posts.length; i++) {
+    const a = posts[i] as number;
+    const b = posts[i + 1] as number;
+    canvas.line(a, top + Math.round(postDrop * 0.45), b, top + postDrop - 2, 'wood_00');
   }
 
-  canvas.fillRect(x, top, width, height, 'sand_01');
-  canvas.hLine(x, top, width, 'sand_03');
-  canvas.vLine(x, top, height, 'sand_02');
-  canvas.vLine(x + width - 1, top, height, 'neutral_00');
+  /*
+   * The wall. Three tones across its height rather than one flat fill: the underside of
+   * a cantilever is in shadow, the body is lit, and there is a storey band where the
+   * deck meets it. Stucco rather than sand — these are stucco houses, and the sand ramp
+   * was the hillside's own colour, which is why they used to disappear into it.
+   */
+  const deckY = top + Math.round(height * 0.58);
+  for (let y = top; y < groundY; y++) {
+    const tone = y < deckY - 1 ? 'stucco_02' : y < deckY + 2 ? 'stucco_00' : 'stucco_01';
+    canvas.hLine(x, y, width, tone);
+  }
+  canvas.vLine(x, top, height, 'stucco_03');
+  canvas.vLine(x + width - 1, top, height, 'stucco_00');
+  // The underside of the floor slab, which is what you actually see from below.
+  canvas.hLine(x, groundY - 1, width, 'neutral_00');
+  canvas.hLine(x, groundY - 2, width, 'stucco_00');
 
-  // A shallow pitch or a flat roof with a parapet — both are common up there.
-  if (rng.chance(0.55)) {
-    for (let step = 0; step < 3; step++) {
-      canvas.hLine(x + step, top - 1 - step, width - step * 2, 'brick_01');
+  /*
+   * The glazed elevation. These houses are mostly window on the view side, so the glass
+   * is one run divided into panes rather than a scatter of holes — which is also what
+   * makes the night reading right: a lit house up there is a bright *band*, not a
+   * constellation of dots.
+   */
+  const glassFrom = x + 3;
+  const glassTo = x + width - 3;
+  const glassTop = top + 4;
+  const glassBottom = deckY - 3;
+  if (glassBottom > glassTop + 3) {
+    canvas.fillRect(glassFrom, glassTop, glassTo - glassFrom, glassBottom - glassTop, 'glass_01');
+    // Two tones of glass, split on the diagonal the sky reflects off.
+    for (let gy = glassTop; gy < glassBottom; gy++) {
+      for (let gx = glassFrom; gx < glassTo; gx++) {
+        if (gx - glassFrom > (gy - glassTop) * 2 + (glassTo - glassFrom) * 0.45) continue;
+        canvas.plot(gx, gy, 'glass_02');
+      }
     }
-  } else {
-    canvas.hLine(x - 1, top - 1, width + 2, 'concrete_02');
+    // Mullions every couple of metres, and the frame around the whole run.
+    for (let mx = glassFrom + 6; mx < glassTo - 2; mx += 7) {
+      canvas.vLine(mx, glassTop, glassBottom - glassTop, 'neutral_01');
+    }
+    canvas.hLine(glassFrom - 1, glassTop - 1, glassTo - glassFrom + 2, 'neutral_02');
+    canvas.hLine(glassFrom - 1, glassBottom, glassTo - glassFrom + 2, 'neutral_00');
+    canvas.vLine(glassFrom - 1, glassTop - 1, glassBottom - glassTop + 2, 'neutral_02');
+    canvas.vLine(glassTo, glassTop - 1, glassBottom - glassTop + 2, 'neutral_01');
   }
 
-  // Windows in the `glass` ramp, so the runtime lights them by remap the way every
-  // other window in the game does rather than by a second asset (invariant 7).
-  for (let wx = x + 2; wx < x + width - 2; wx += 4) {
-    if (!rng.chance(0.7)) continue;
-    canvas.fillRect(wx, top + 2, 2, 2, rng.chance(0.35) ? 'glass_03' : 'glass_01');
+  /*
+   * The deck rail along the front. Uprights with a top rail, which at this distance is
+   * three rows and is the difference between a house and a shipping container.
+   */
+  const railTop = deckY + 3;
+  canvas.hLine(x + 1, railTop, width - 2, 'neutral_02');
+  for (let rx = x + 2; rx < x + width - 2; rx += 4) {
+    canvas.vLine(rx, railTop + 1, 4, 'neutral_01');
+  }
+
+  /*
+   * The roof. A shallow pitch or a flat one with a parapet — both are common up there —
+   * and either way it oversails the wall and throws a shadow line under its eave.
+   */
+  if (rng.chance(0.55)) {
+    const pitch = Math.max(4, Math.round(width * 0.14));
+    for (let step = 0; step < pitch; step++) {
+      const inset = Math.round((step / pitch) * (width * 0.36));
+      canvas.hLine(x - 2 + inset, top - 1 - step, width + 4 - inset * 2, step < 2 ? 'brick_02' : 'brick_01');
+    }
+    canvas.hLine(x - 2, top - 1, width + 4, 'brick_03');
+  } else {
+    canvas.fillRect(x - 3, top - 4, width + 6, 4, 'concrete_02');
+    canvas.hLine(x - 3, top - 4, width + 6, 'concrete_04');
+    canvas.hLine(x - 3, top - 1, width + 6, 'concrete_00');
+  }
+  // The shadow the eave throws on the wall below it.
+  canvas.hLine(x, top, width, 'stucco_00');
+
+  // A carport light or a lit doorway at the uphill end, which is where the road is.
+  if (rng.chance(0.6)) {
+    canvas.fillRect(x + 2, deckY + 8, 3, Math.max(3, groundY - deckY - 9), 'glass_01');
   }
 }
 
 /** A cypress: a narrow flame-shaped silhouette. The other tree in those canyons. */
 function drawCypress(canvas: PixelCanvas, rng: Rng, x: number, groundY: number, height: number): void {
+  const halfMax = Math.max(2, Math.round(height * 0.16));
   for (let row = 0; row < height; row++) {
     const through = row / Math.max(1, height - 1);
     // Widest a third of the way up, tapering to a point at the top.
-    const halfWidth = Math.max(0, Math.round(Math.sin(Math.pow(through, 0.55) * Math.PI) * 3));
+    const halfWidth = Math.max(0, Math.round(Math.sin(Math.pow(through, 0.55) * Math.PI) * halfMax));
     const y = groundY - height + row;
     for (let dx = -halfWidth; dx <= halfWidth; dx++) {
-      canvas.plot(x + dx, y, dx < 0 ? 'foliage_02' : 'foliage_01');
+      const across = halfWidth === 0 ? 0 : dx / halfWidth;
+      canvas.plot(x + dx, y, across < -0.4 ? 'foliage_03' : across < 0.3 ? 'foliage_02' : 'foliage_01');
     }
-    if (halfWidth > 0 && rng.chance(0.3)) canvas.plot(x - halfWidth, y, 'foliage_03');
+    // A ragged lit edge, so the silhouette is foliage rather than a leaf shape.
+    if (halfWidth > 0 && rng.chance(0.35)) canvas.plot(x - halfWidth, y, 'foliage_04');
+    if (halfWidth > 1 && rng.chance(0.2)) canvas.clear(x + halfWidth, y);
   }
-  canvas.vLine(x, groundY - 3, 3, 'wood_01');
+  canvas.fillRect(x - 1, groundY - 6, 2, 6, 'wood_01');
 }
 
 /** The nearer canyon shoulder, and what people have built on it. */
@@ -1015,57 +1594,74 @@ function forgeCanyon(): PixelCanvas {
   const canvas = new PixelCanvas(CANYON_PX, CANYON_HEIGHT_PX);
   const rng = streamFor('canyon');
   const heightAt = CANYON_HEIGHT_AT;
-  drawRidge(canvas, heightAt, { body: 'foliage_01', crest: 'foliage_02', rim: 'foliage_03' });
-  // The nearest tier, so the least hazed and the darkest: a hillside in its own shadow.
+  drawRidge(canvas, heightAt, {
+    // The nearest tier, so the least hazed and the darkest: a hillside in its own
+    // shadow, running from dry grass on the crest down into deep chaparral.
+    band: ['dry_grass_01', 'foliage_03', 'foliage_02', 'foliage_01'],
+    crest: 'dry_grass_02',
+    rim: 'foliage_04',
+    shade: 'foliage_00',
+  });
   scrub(canvas, rng, {
-    colourIds: ['foliage_00', 'foliage_02', 'dry_grass_00', 'dry_grass_01'],
-    density: 0.09,
-    spreadPx: 2,
+    colourIds: ['dry_grass_01', 'foliage_02', 'dry_grass_00', 'foliage_00'],
+    density: 0.012,
+    spreadPx: 6,
   });
 
   /*
    * The canyon road: a pale line a little way down from the crest, following the slope,
    * with guardrail posts on its downhill side. It is the strongest single cue that the
-   * hill is a *place* rather than scenery, and it costs three rows.
+   * hill is a *place* rather than scenery, and it costs a handful of rows.
    */
   for (let x = 0; x < CANYON_PX; x++) {
     const road =
-      canvas.height - heightAt(x) + 16 + Math.round(Math.sin((x / CANYON_PX) * Math.PI * 6) * 4);
+      canvas.height - heightAt(x) + 32 + Math.round(Math.sin((x / CANYON_PX) * Math.PI * 6) * 8);
     if (!canvas.isOpaque(x, road)) continue;
+    canvas.plot(x, road - 2, 'concrete_04');
+    canvas.plot(x, road - 1, 'concrete_03');
     canvas.plot(x, road, 'asphalt_04');
-    canvas.plot(x, road + 1, 'asphalt_02');
-    canvas.plot(x, road - 1, 'concrete_04');
-    if (x % 6 === 0) canvas.plot(x, road + 2, 'metal_04');
+    canvas.plot(x, road + 1, 'asphalt_03');
+    canvas.plot(x, road + 2, 'asphalt_02');
+    canvas.plot(x, road + 3, 'neutral_00');
+    // A broken centre line, and guardrail posts on the downhill side.
+    if (x % 24 < 10) canvas.plot(x, road + 1, 'neutral_04');
+    if (x % 12 === 0) {
+      canvas.vLine(x, road + 4, 4, 'metal_04');
+      canvas.plot(x, road + 4, 'metal_05');
+    }
   }
 
   // Retaining walls where the slope is steepest — the only way anything gets built there.
-  for (let x = 4; x < CANYON_PX - 24; x++) {
-    if (Math.abs(heightAt(x + 3) - heightAt(x - 3)) < 2 || !rng.chance(0.02)) continue;
-    const width = rng.int(10, 22);
-    const top = canvas.height - heightAt(x) + rng.int(22, 40);
-    canvas.fillRect(x, top, width, 3, 'concrete_02');
+  for (let x = 8; x < CANYON_PX - 48; x++) {
+    if (Math.abs(heightAt(x + 6) - heightAt(x - 6)) < 4 || !rng.chance(0.01)) continue;
+    const width = rng.int(20, 44);
+    const top = canvas.height - heightAt(x) + rng.int(44, 80);
+    canvas.fillRect(x, top, width, 7, 'concrete_02');
     canvas.hLine(x, top, width, 'concrete_04');
+    canvas.hLine(x, top + 6, width, 'concrete_00');
+    // Weep holes, which is the detail that makes a concrete wall a retaining wall.
+    for (let hole = x + 4; hole < x + width - 3; hole += 9) canvas.plot(hole, top + 4, 'concrete_00');
   }
 
-  let cursor = rng.int(10, 60);
-  while (cursor < CANYON_PX - 30) {
-    const width = rng.int(12, 26);
+  let cursor = rng.int(20, 120);
+  while (cursor < CANYON_PX - 60) {
+    const width = rng.int(26, 54);
     drawHillsideHouse(canvas, rng, {
       x: cursor,
-      groundY: canvas.height - heightAt(cursor) + rng.int(3, 9),
+      groundY: canvas.height - heightAt(cursor) + rng.int(8, 22),
       width,
-      height: rng.int(7, 12),
+      height: rng.int(16, 26),
     });
-    cursor += width + rng.int(30, 110);
+    cursor += width + rng.int(60, 220);
   }
 
-  cursor = rng.int(4, 40);
-  while (cursor < CANYON_PX - 8) {
-    drawCypress(canvas, rng, cursor, canvas.height - heightAt(cursor) + rng.int(2, 7), rng.int(9, 17));
-    cursor += rng.int(18, 70);
+  cursor = rng.int(8, 80);
+  while (cursor < CANYON_PX - 16) {
+    drawCypress(canvas, rng, cursor, canvas.height - heightAt(cursor) + rng.int(4, 14), rng.int(18, 34));
+    cursor += rng.int(36, 140);
   }
 
-  hazeFoot(canvas, streamFor('canyon_haze'), 10, 'neutral_03');
+  hazeFoot(canvas, streamFor('canyon_haze'), 20, 'neutral_03');
   return canvas;
 }
 
@@ -1118,16 +1714,29 @@ function drawBlockBody(
 ): void {
   const tones = BLOCK_TONES[kind];
   canvas.fillRect(x, top, width, height, tones.body);
-  // Brick gets coursing. It is the one material whose texture is legible at this
-  // distance, and it is most of why a warehouse reads as a warehouse.
+
+  // Brick gets coursing: a bed joint every 5 px with a lit arris under it, which is a
+  // course rather than the single dark line there used to be room for.
   if (kind === 'warehouse' || kind === 'theatre') {
-    for (let y = top + 2; y < top + height; y += 3) canvas.hLine(x, y, width, tones.shadow);
+    for (let y = top + 4; y < top + height; y += 5) {
+      canvas.hLine(x, y, width, tones.shadow);
+      canvas.hLine(x, y + 1, width, tones.edge);
+    }
   }
+
+  /*
+   * A parapet across the top, two pixels of coping over a shadow. A block whose wall
+   * simply stops at its top edge reads as a flat card; the coping is what gives the
+   * roofline thickness, and it is the single cheapest thing on this panel.
+   */
+  canvas.fillRect(x, top, width, 3, tones.edge);
   canvas.hLine(x, top, width, tones.edge);
-  canvas.vLine(x, top, height, tones.edge);
-  // A dark column down the far side of every block, so a run of them reads as separate
-  // buildings with gaps of shadow between rather than as one continuous facade.
-  canvas.vLine(x + width - 1, top, height, tones.shadow);
+  canvas.hLine(x, top + 3, width, tones.shadow);
+
+  // Lit down the near side, shadowed down the far one, so a run of blocks reads as
+  // separate buildings with gaps of shadow between rather than as one continuous facade.
+  canvas.fillRect(x, top, 2, height, tones.edge);
+  canvas.fillRect(x + width - 3, top, 3, height, tones.shadow);
 }
 
 /** Windows, which are most of what distinguishes one kind of block from another. */
@@ -1142,51 +1751,87 @@ function drawBlockWindows(
 ): void {
   switch (kind) {
     case 'deco': {
-      // Vertical ribbons running the full height: the Art Deco signature.
-      for (let wx = x + 4; wx < x + width - 4; wx += 7) {
-        for (let wy = top + 4; wy < groundY - 8; wy++) {
-          canvas.plot(wx, wy, 'glass_01');
-          canvas.plot(wx + 1, wy, rng.chance(0.2) ? 'glass_03' : 'glass_02');
+      // Vertical ribbons running the full height: the Art Deco signature. Each is glass
+      // between two pilasters, rather than the bare two-pixel stripe it used to be.
+      for (let wx = x + 7; wx < x + width - 9; wx += 14) {
+        canvas.fillRect(wx, top + 7, 5, groundY - top - 22, 'glass_01');
+        for (let wy = top + 7; wy < groundY - 15; wy += 2) {
+          canvas.hLine(wx, wy, 5, rng.chance(0.25) ? 'glass_03' : 'glass_02');
         }
+        canvas.vLine(wx - 1, top + 7, groundY - top - 22, 'sand_02');
+        canvas.vLine(wx + 5, top + 7, groundY - top - 22, 'sand_00');
       }
       break;
     }
     case 'warehouse': {
-      // Clerestory glazing high up, and a roller door below it.
-      for (let wx = x + 2; wx < x + width - 2; wx += 6) canvas.fillRect(wx, top + 2, 4, 3, 'glass_01');
+      // Clerestory glazing high up, in steel frames, and a roller door below it.
+      for (let wx = x + 5; wx < x + width - 8; wx += 12) {
+        canvas.fillRect(wx, top + 6, 8, 7, 'glass_01');
+        canvas.vLine(wx + 4, top + 6, 7, 'metal_01');
+        canvas.hLine(wx, top + 6, 8, 'glass_03');
+        canvas.hLine(wx, top + 13, 8, 'brick_00');
+      }
       const doorWidth = Math.floor(width / 3);
       const doorX = x + doorWidth;
-      canvas.fillRect(doorX, groundY - 8, doorWidth, 7, 'metal_02');
-      for (let wy = groundY - 8; wy < groundY - 1; wy += 2) canvas.hLine(doorX, wy, doorWidth, 'metal_03');
+      canvas.fillRect(doorX, groundY - 17, doorWidth, 16, 'metal_02');
+      // Corrugations, every 3 px, each with its own shadow: that is a roller shutter.
+      for (let wy = groundY - 17; wy < groundY - 1; wy += 3) {
+        canvas.hLine(doorX, wy, doorWidth, 'metal_03');
+        canvas.hLine(doorX, wy + 1, doorWidth, 'metal_01');
+      }
+      canvas.fillRect(doorX - 2, groundY - 20, doorWidth + 4, 3, 'metal_01');
       break;
     }
     case 'parking': {
-      // Open decks: a dark band per level with a pale spandrel between them.
-      for (let wy = top + 3; wy < groundY - 3; wy += 5) {
-        canvas.fillRect(x + 2, wy, width - 4, 3, 'ink_02');
-        canvas.hLine(x + 2, wy + 3, width - 4, 'concrete_03');
+      // Open decks: a dark band per level, a pale spandrel between, and the edge beam.
+      for (let wy = top + 7; wy < groundY - 7; wy += 11) {
+        canvas.fillRect(x + 4, wy, width - 8, 7, 'ink_02');
+        canvas.hLine(x + 4, wy - 1, width - 8, 'concrete_03');
+        canvas.hLine(x + 4, wy + 7, width - 8, 'concrete_00');
+        // The cars inside, as blocks of colour a couple of pixels tall. At this distance
+        // that is all a parked car is, and an empty deck at every level reads as derelict.
+        for (let cx = x + 6; cx < x + width - 10; cx += 9) {
+          if (!rng.chance(0.5)) continue;
+          canvas.fillRect(cx, wy + 3, 6, 3, rng.pick(['neutral_02', 'neutral_04', 'ui_03']));
+        }
       }
       break;
     }
     case 'theatre': {
       // A blank upper wall — a theatre's whole face is its marquee — with an arched
-      // window either side of centre.
-      for (const wx of [x + 3, x + width - 7]) {
-        canvas.fillRect(wx, top + 4, 4, 6, 'glass_01');
-        canvas.plot(wx + 1, top + 3, 'glass_02');
-        canvas.plot(wx + 2, top + 3, 'glass_02');
+      // window either side of centre, and the marquee itself across the ground floor.
+      for (const wx of [x + 7, x + width - 15]) {
+        canvas.fillRect(wx, top + 9, 8, 13, 'glass_01');
+        // The arch: two stepped rows rather than a flat top.
+        canvas.fillRect(wx + 1, top + 7, 6, 2, 'glass_01');
+        canvas.fillRect(wx + 2, top + 6, 4, 1, 'glass_02');
+        canvas.hLine(wx, top + 22, 8, 'brick_00');
       }
+      canvas.fillRect(x + 3, groundY - 16, width - 6, 6, 'ui_accent_00');
+      canvas.hLine(x + 3, groundY - 16, width - 6, 'ui_accent_02');
+      for (let lx = x + 5; lx < x + width - 5; lx += 5) canvas.plot(lx, groundY - 10, 'light_amber_00');
       break;
     }
     default: {
-      // Ordinary punched sash windows on an irregular grid.
-      for (let wy = top + 5; wy < groundY - 6; wy += 5) {
-        for (let wx = x + 3; wx < x + width - 3; wx += 5) {
-          if (!rng.chance(0.5)) continue;
-          canvas.plot(wx, wy, 'glass_01');
-          canvas.plot(wx + 1, wy, rng.chance(0.25) ? 'glass_03' : 'glass_02');
+      /*
+       * Ordinary punched sash windows on a regular grid. Each is a recessed opening with
+       * a lit sill under it — three pixels of detail that were simply not available when
+       * a window was a single plotted pixel and its neighbour.
+       */
+      for (let wy = top + 12; wy < groundY - 14; wy += 11) {
+        for (let wx = x + 6; wx < x + width - 8; wx += 10) {
+          if (!rng.chance(0.82)) continue;
+          canvas.fillRect(wx, wy, 5, 7, 'glass_01');
+          canvas.hLine(wx, wy, 5, rng.chance(0.25) ? 'glass_03' : 'glass_02');
+          canvas.hLine(wx, wy - 1, 5, 'stucco_00');
+          canvas.hLine(wx - 1, wy + 7, 7, 'stucco_02');
         }
       }
+      // A shopfront along the ground floor, which is what a low-rise block is for.
+      canvas.fillRect(x + 4, groundY - 13, width - 8, 9, 'glass_01');
+      for (let wx = x + 4; wx < x + width - 6; wx += 8) canvas.vLine(wx, groundY - 13, 9, 'ink_03');
+      canvas.hLine(x + 4, groundY - 13, width - 8, 'glass_03');
+      canvas.hLine(x + 4, groundY - 4, width - 8, 'stucco_00');
       break;
     }
   }
@@ -1199,6 +1844,30 @@ function drawBlockWindows(
  * One item per block, chosen by weight. Two would be clutter at this distance, and
  * none is what made the old panel a row of empty parapets.
  */
+/**
+ * The campaigns a rooftop billboard may be carrying.
+ *
+ * A fixed table rather than three random palette picks: an advertisement is *designed*,
+ * so its colours agree with each other, and three colours pulled at random from a
+ * palette look like a fault rather than like a poster. Each entry is a field, a block
+ * of contrasting weight over it and a small flash — which is the layout of almost every
+ * billboard ever printed.
+ *
+ * Nine of them, which at the twenty-odd boards on a panel means neighbours rarely
+ * repeat and the eye never finds the pattern.
+ */
+const BILLBOARD_SCHEMES: readonly { field: string; block: string; flash: string }[] = Object.freeze([
+  { field: 'paint_red_01', block: 'white_01', flash: 'paint_amber_03' },
+  { field: 'paint_blue_01', block: 'paint_amber_03', flash: 'white_01' },
+  { field: 'white_01', block: 'paint_red_02', flash: 'ink_02' },
+  { field: 'paint_violet_01', block: 'paint_amber_02', flash: 'white_00' },
+  { field: 'paint_green_01', block: 'white_00', flash: 'paint_amber_03' },
+  { field: 'ink_02', block: 'paint_amber_03', flash: 'paint_red_02' },
+  { field: 'paint_amber_02', block: 'ink_01', flash: 'white_01' },
+  { field: 'paint_exotic_02', block: 'white_01', flash: 'paint_violet_02' },
+  { field: 'paint_earth_02', block: 'paint_red_01', flash: 'paint_earth_03' },
+]);
+
 function drawRoofFurniture(
   canvas: PixelCanvas,
   rng: Rng,
@@ -1207,72 +1876,161 @@ function drawRoofFurniture(
   top: number,
   width: number,
 ): void {
-  if (width < 14) return;
+  if (width < 28) return;
   const roll = rng.range(0, 1);
 
   if (roll < 0.22) {
-    // A water tank on a frame — the one silhouette everybody reads as "roof".
-    const tankWidth = rng.int(6, 9);
-    const tankX = x + rng.int(2, Math.max(3, width - tankWidth - 2));
-    canvas.fillRect(tankX, top - 9, tankWidth, 6, 'wood_02');
-    for (let ty = top - 9; ty < top - 3; ty += 2) canvas.hLine(tankX, ty, tankWidth, 'wood_01');
-    canvas.hLine(tankX - 1, top - 10, tankWidth + 2, 'metal_02');
-    for (const legX of [tankX + 1, tankX + tankWidth - 2]) canvas.vLine(legX, top - 3, 3, 'wood_01');
+    // A water tank on a frame — the one silhouette everybody reads as "roof". Now with
+    // staves, a conical cap and cross-braced legs, which is what a redwood tank is.
+    const tankWidth = rng.int(13, 19);
+    const tankX = x + rng.int(4, Math.max(5, width - tankWidth - 4));
+    const tankTop = top - 18;
+    canvas.fillRect(tankX, tankTop, tankWidth, 12, 'wood_02');
+    for (let sx = tankX; sx < tankX + tankWidth; sx += 3) canvas.vLine(sx, tankTop, 12, 'wood_01');
+    // Hoops.
+    for (const hy of [tankTop + 2, tankTop + 6, tankTop + 10]) {
+      canvas.hLine(tankX, hy, tankWidth, 'metal_02');
+    }
+    // Conical cap.
+    for (let row = 0; row < 4; row++) {
+      const inset = Math.round((row / 4) * (tankWidth / 2 - 1));
+      canvas.hLine(tankX + inset, tankTop - 4 + row, tankWidth - inset * 2, 'wood_03');
+    }
+    // Legs and a cross-brace between them.
+    for (const legX of [tankX + 2, tankX + tankWidth - 3]) canvas.vLine(legX, tankTop + 12, 6, 'wood_01');
+    canvas.line(tankX + 2, tankTop + 12, tankX + tankWidth - 3, tankTop + 18, 'wood_00');
   } else if (roll < 0.44) {
     // A billboard on legs, with the lamps that light its face from below at night.
-    const boardWidth = Math.min(width - 4, rng.int(14, 26));
-    const boardX = x + rng.int(1, Math.max(2, width - boardWidth - 1));
-    canvas.fillRect(boardX, top - 12, boardWidth, 9, 'ui_02');
-    canvas.fillRect(boardX + 1, top - 11, boardWidth - 2, 7, 'ui_03');
-    canvas.hLine(boardX, top - 12, boardWidth, 'ui_04');
-    for (const legX of [boardX + 2, boardX + boardWidth - 3]) canvas.vLine(legX, top - 3, 3, 'metal_02');
-    for (let lampX = boardX + 2; lampX < boardX + boardWidth - 2; lampX += 6) {
-      canvas.plot(lampX, top - 2, 'light_head_00');
+    const boardWidth = Math.min(width - 8, rng.int(28, 52));
+    const boardX = x + rng.int(2, Math.max(3, width - boardWidth - 2));
+    canvas.fillRect(boardX, top - 24, boardWidth, 18, 'ui_02');
+    canvas.fillRect(boardX + 2, top - 22, boardWidth - 4, 14, 'ui_03');
+    canvas.hLine(boardX, top - 24, boardWidth, 'ui_04');
+    canvas.hLine(boardX, top - 6, boardWidth, 'ui_01');
+
+    /*
+     * The "artwork": a field, a block over it and a strip under it. Enough to read as a
+     * poster at this distance, and no more — legible type is not legible here, and
+     * baking a word in would need a file per word rather than data.
+     *
+     * The scheme is *picked*, and that is the change. It was one hardcoded pair —
+     * `ui_accent_01` over `accent_blue_01` — on every billboard in the panel, so a
+     * skyline that is otherwise full of variation carried a dozen copies of the same
+     * red-and-blue advertisement. A campaign is the one thing on a roof that is
+     * supposed to look different from its neighbours.
+     *
+     * Drawn from the `paint_*` ramps, which is where the saturated colour in this
+     * palette lives, and paired light-on-dark or dark-on-light within one ramp plus a
+     * contrasting flash — the way a real poster is laid out, rather than two random
+     * colours next to each other.
+     */
+    const scheme = rng.pick(BILLBOARD_SCHEMES);
+    canvas.fillRect(boardX + 3, top - 21, boardWidth - 6, 12, scheme.field);
+    canvas.fillRect(boardX + 5, top - 19, Math.round((boardWidth - 10) * 0.42), 8, scheme.block);
+    canvas.fillRect(
+      boardX + 7 + Math.round((boardWidth - 10) * 0.42),
+      top - 17,
+      Math.round((boardWidth - 10) * 0.34),
+      3,
+      scheme.flash,
+    );
+    canvas.fillRect(
+      boardX + 7 + Math.round((boardWidth - 10) * 0.42),
+      top - 13,
+      Math.round((boardWidth - 10) * 0.22),
+      2,
+      scheme.flash,
+    );
+
+    for (const legX of [boardX + 4, boardX + boardWidth - 6]) canvas.fillRect(legX, top - 6, 2, 6, 'metal_02');
+    for (let lampX = boardX + 4; lampX < boardX + boardWidth - 4; lampX += 11) {
+      canvas.fillRect(lampX, top - 4, 3, 2, 'light_head_00');
     }
   } else if (roll < 0.6) {
     /*
-     * A rooftop sign: uprights on a lattice, and no glyphs. Legible text four pixels
-     * tall is not legible, and baking a word in would need a new file per word rather
-     * than new data.
+     * A rooftop sign: uprights on a lattice, and no glyphs. Legible text at this size is
+     * not legible, and baking a word in would need a new file per word rather than new
+     * data.
      */
-    const signWidth = Math.min(width - 6, rng.int(12, 22));
-    const signX = x + rng.int(2, Math.max(3, width - signWidth - 2));
-    canvas.hLine(signX, top - 11, signWidth, 'metal_03');
-    canvas.hLine(signX, top - 4, signWidth, 'metal_02');
-    for (let ux = signX; ux < signX + signWidth; ux += 3) {
-      canvas.vLine(ux, top - 11, 8, rng.chance(0.5) ? 'ui_accent_01' : 'metal_03');
-      if (rng.chance(0.5)) canvas.plot(ux, top - 12, 'light_amber_00');
+    const signWidth = Math.min(width - 12, rng.int(24, 44));
+    const signX = x + rng.int(4, Math.max(5, width - signWidth - 4));
+    canvas.fillRect(signX, top - 22, signWidth, 2, 'metal_03');
+    canvas.fillRect(signX, top - 8, signWidth, 2, 'metal_02');
+    // The lattice the sign stands in, cross-braced bay by bay.
+    for (let bx = signX; bx < signX + signWidth - 6; bx += 7) {
+      canvas.line(bx, top - 20, bx + 7, top - 8, 'metal_01');
+      canvas.line(bx + 7, top - 20, bx, top - 8, 'metal_01');
+    }
+    for (let ux = signX; ux < signX + signWidth; ux += 6) {
+      canvas.fillRect(ux, top - 22, 2, 16, rng.chance(0.5) ? 'ui_accent_01' : 'metal_03');
+      if (rng.chance(0.5)) canvas.fillRect(ux, top - 24, 2, 2, 'light_amber_00');
     }
   } else if (roll < 0.78) {
     // Plant: an air handler and a vent stack, which is what most roofs actually carry.
-    const boxWidth = rng.int(5, 10);
-    const boxX = x + rng.int(2, Math.max(3, width - boxWidth - 2));
-    canvas.fillRect(boxX, top - 4, boxWidth, 4, 'metal_02');
-    canvas.hLine(boxX, top - 4, boxWidth, 'metal_04');
-    canvas.vLine(boxX + boxWidth + 2, top - 7, 7, 'metal_01');
-    canvas.plot(boxX + boxWidth + 2, top - 8, 'metal_03');
+    const boxWidth = rng.int(10, 20);
+    const boxX = x + rng.int(4, Math.max(5, width - boxWidth - 4));
+    canvas.fillRect(boxX, top - 9, boxWidth, 9, 'metal_02');
+    canvas.hLine(boxX, top - 9, boxWidth, 'metal_04');
+    canvas.fillRect(boxX + boxWidth - 3, top - 9, 3, 9, 'metal_00');
+    // Louvres across its face.
+    for (let ly = top - 7; ly < top - 1; ly += 2) canvas.hLine(boxX + 2, ly, boxWidth - 5, 'metal_01');
+    canvas.fillRect(boxX + boxWidth + 4, top - 15, 3, 15, 'metal_01');
+    canvas.fillRect(boxX + boxWidth + 3, top - 17, 5, 2, 'metal_03');
   } else if (kind !== 'parking') {
     // An aerial array. Cheap, and it breaks up a run of flat parapets.
-    const mastX = x + rng.int(3, Math.max(4, width - 4));
-    const mastHeight = rng.int(6, 13);
-    canvas.vLine(mastX, top - mastHeight, mastHeight, 'metal_03');
-    for (let armY = top - mastHeight + 2; armY < top - 2; armY += 3) {
-      canvas.hLine(mastX - 2, armY, 5, 'metal_02');
+    const mastX = x + rng.int(6, Math.max(7, width - 8));
+    const mastHeight = rng.int(14, 28);
+    canvas.fillRect(mastX, top - mastHeight, 2, mastHeight, 'metal_03');
+    for (let armY = top - mastHeight + 4; armY < top - 4; armY += 6) {
+      const arm = rng.int(4, 8);
+      canvas.hLine(mastX - arm, armY, arm * 2 + 2, 'metal_02');
+      canvas.plot(mastX - arm, armY - 1, 'metal_03');
+      canvas.plot(mastX + arm + 1, armY - 1, 'metal_03');
     }
+    // Guy wires, which is what stops a mast reading as a stray line.
+    canvas.line(mastX, top - mastHeight + 2, mastX - 9, top, 'metal_01');
+    canvas.line(mastX + 1, top - mastHeight + 2, mastX + 10, top, 'metal_01');
   }
 }
 
-/** A fire escape zigzagging down a facade. Half of Hollywood Boulevard has one. */
+/**
+ * A fire escape zigzagging down a facade. Half of Hollywood Boulevard has one.
+ *
+ * Landings, rails and a raking stair between them. It used to be two lines and a
+ * diagonal per storey, which is the most a six-pixel-wide fitting can hold; at twice the
+ * resolution the rails can be uprights with a top rail, and the stair can have treads.
+ */
 function drawFireEscape(canvas: PixelCanvas, x: number, top: number, groundY: number): void {
+  const bay = 13;
+  const wide = 14;
   let flip = false;
-  for (let y = top + 6; y < groundY - 6; y += 6) {
-    canvas.hLine(x, y, 7, 'metal_02');
-    canvas.hLine(x, y + 1, 7, 'metal_01');
-    canvas.line(flip ? x : x + 6, y + 1, flip ? x + 6 : x, y + 5, 'metal_03');
+  for (let y = top + 12; y < groundY - 12; y += bay) {
+    // The landing: a grating with a shadow under its outer edge.
+    canvas.fillRect(x, y, wide, 2, 'metal_02');
+    canvas.hLine(x, y + 2, wide, 'metal_00');
+    for (let gx = x; gx < x + wide; gx += 3) canvas.plot(gx, y, 'metal_04');
+    // The rail: uprights and a top rail, which is the part that reads at a distance.
+    for (let rx = x; rx < x + wide; rx += 4) canvas.vLine(rx, y - 5, 5, 'metal_01');
+    canvas.hLine(x, y - 5, wide, 'metal_03');
+    // The stair down to the next landing, with treads.
+    const fromX = flip ? x : x + wide - 2;
+    const toX = flip ? x + wide - 2 : x;
+    canvas.line(fromX, y + 2, toX, y + bay - 5, 'metal_03');
+    const steps = 5;
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      canvas.hLine(
+        Math.round(fromX + (toX - fromX) * t) - 1,
+        Math.round(y + 2 + (bay - 7) * t),
+        3,
+        'metal_02',
+      );
+    }
     flip = !flip;
   }
-  canvas.vLine(x, top + 6, Math.max(0, groundY - top - 12), 'metal_03');
-  canvas.vLine(x + 6, top + 6, Math.max(0, groundY - top - 12), 'metal_03');
+  // The stringers either side, tying every landing into one structure.
+  canvas.vLine(x, top + 7, Math.max(0, groundY - top - 19), 'metal_03');
+  canvas.vLine(x + wide - 1, top + 7, Math.max(0, groundY - top - 19), 'metal_03');
 }
 
 /**
@@ -1290,16 +2048,22 @@ function forgeLowRise(): PixelCanvas {
   const rng = streamFor('lowrise');
   const groundY = LOWRISE_HEIGHT_PX;
 
+  /*
+   * Block widths, now in the panel's own full-resolution pixels rather than in a drawing
+   * space half that size. The world sizes are unchanged — a 36-to-88-pixel frontage is
+   * the same frontage it always was — but a block is now made of that many real pixels
+   * instead of half as many doubled ones.
+   */
   const widths: number[] = [];
   let laid = 0;
-  while (LOWRISE_PX - laid > 46) {
-    const width = rng.int(18, 44);
+  while (LOWRISE_PX - laid > 92) {
+    const width = rng.int(36, 88);
     widths.push(width);
     laid += width;
   }
   widths.push(LOWRISE_PX - laid);
 
-  const EDGE_HEIGHT = 26;
+  const EDGE_HEIGHT = 52;
   const EDGE_KIND: BlockKind = 'shopfront';
 
   const blocks: { x: number; width: number; height: number; kind: BlockKind }[] = [];
@@ -1316,8 +2080,8 @@ function forgeLowRise(): PixelCanvas {
     const height = atEdge
       ? EDGE_HEIGHT
       : Math.max(
-          16,
-          Math.min(66, previousHeight + rng.int(-12, 12) + (rng.chance(0.1) ? rng.int(10, 26) : 0)),
+          32,
+          Math.min(132, previousHeight + rng.int(-24, 24) + (rng.chance(0.1) ? rng.int(20, 52) : 0)),
         );
     const kind = atEdge ? EDGE_KIND : (rng.pick(BLOCK_KINDS) as BlockKind);
     blocks.push({ x, width, height, kind });
@@ -1330,13 +2094,19 @@ function forgeLowRise(): PixelCanvas {
     drawBlockBody(canvas, block.kind, block.x, top, block.width, block.height);
     drawBlockWindows(canvas, rng, block.kind, block.x, top, block.width, groundY);
     drawRoofFurniture(canvas, rng, block.kind, block.x, top, block.width);
-    if (block.kind === 'shopfront' && block.width > 26 && block.height > 34 && rng.chance(0.45)) {
-      drawFireEscape(canvas, block.x + rng.int(3, block.width - 10), top, groundY);
+    if (block.kind === 'shopfront' && block.width > 52 && block.height > 68 && rng.chance(0.45)) {
+      drawFireEscape(canvas, block.x + rng.int(6, block.width - 20), top, groundY);
     }
-    // A cornice where the ground floor meets the storey above it — the horizontal that
-    // makes a run of blocks read as a *street* rather than as a fence.
-    if (block.height > 22) {
-      canvas.hLine(block.x, groundY - 14, block.width, block.kind === 'warehouse' ? 'brick_03' : 'neutral_04');
+    /*
+     * A cornice where the ground floor meets the storey above it — the horizontal that
+     * makes a run of blocks read as a *street* rather than as a fence. Three pixels with
+     * its own shadow, now that there is room for one: a single line is a drawn edge, and
+     * a cornice is a thing that sticks out and throws one.
+     */
+    if (block.height > 44) {
+      const trim = block.kind === 'warehouse' ? 'brick_03' : 'neutral_04';
+      canvas.fillRect(block.x, groundY - 28, block.width, 3, trim);
+      canvas.hLine(block.x, groundY - 25, block.width, BLOCK_TONES[block.kind].shadow);
     }
   }
 
@@ -1346,21 +2116,21 @@ function forgeLowRise(): PixelCanvas {
    * standing in the middle of a building.
    */
   for (const block of blocks) {
-    if (block.height > 34 || !rng.chance(0.28)) continue;
-    const crownX = block.x + rng.int(2, Math.max(3, block.width - 3));
-    const crownY = groundY - block.height - rng.int(4, 12);
-    for (let frond = 0; frond < 7; frond++) {
-      const spread = (frond / 6) * 2 - 1;
-      for (let step = 0; step <= 6; step++) {
-        const through = step / 6;
+    if (block.height > 68 || !rng.chance(0.28)) continue;
+    const crownX = block.x + rng.int(4, Math.max(5, block.width - 6));
+    const crownY = groundY - block.height - rng.int(8, 24);
+    for (let frond = 0; frond < 9; frond++) {
+      const spread = (frond / 8) * 2 - 1;
+      for (let step = 0; step <= 13; step++) {
+        const through = step / 13;
         canvas.plot(
-          wrapX(crownX + Math.round(spread * 7 * through), LOWRISE_PX),
-          crownY - Math.round(Math.sin(through * Math.PI * 0.7) * 3) + Math.round(3 * through * through),
+          wrapX(crownX + Math.round(spread * 15 * through), LOWRISE_PX),
+          crownY - Math.round(Math.sin(through * Math.PI * 0.7) * 6) + Math.round(7 * through * through),
           through < 0.7 ? 'foliage_02' : 'foliage_01',
         );
       }
     }
-    canvas.vLine(crownX, crownY, Math.max(0, groundY - block.height - crownY + 2), 'wood_01');
+    canvas.fillRect(crownX, crownY, 2, Math.max(0, groundY - block.height - crownY + 4), 'wood_01');
   }
 
   /*
@@ -1377,11 +2147,20 @@ function forgeLowRise(): PixelCanvas {
    * panel and strung the wires up there, which put them in mid-air above the buildings
    * instead of over the street in front of them.
    */
-  const POLE_TOP_Y = groundY - 68;
+  const POLE_TOP_Y = groundY - 136;
   for (const poleX of poleXs) {
-    canvas.vLine(poleX, POLE_TOP_Y, groundY - POLE_TOP_Y, 'wood_01');
-    canvas.hLine(poleX - 4, POLE_TOP_Y + 4, 9, 'wood_02');
-    canvas.hLine(poleX - 3, POLE_TOP_Y + 10, 7, 'wood_02');
+    canvas.fillRect(poleX, POLE_TOP_Y, 2, groundY - POLE_TOP_Y, 'wood_01');
+    canvas.vLine(poleX, POLE_TOP_Y, groundY - POLE_TOP_Y, 'wood_02');
+    for (const [armY, armWidth] of [
+      [POLE_TOP_Y + 8, 19],
+      [POLE_TOP_Y + 20, 15],
+    ] as const) {
+      canvas.fillRect(poleX - Math.floor(armWidth / 2) + 1, armY, armWidth, 2, 'wood_02');
+      // Insulators on the crossarm, which is what makes it a power pole and not a mast.
+      for (let ix = poleX - Math.floor(armWidth / 2) + 2; ix < poleX + armWidth / 2; ix += 5) {
+        canvas.plot(ix, armY - 1, 'glass_02');
+      }
+    }
   }
   for (const [index, poleX] of poleXs.entries()) {
     const nextX =
@@ -1390,10 +2169,10 @@ function forgeLowRise(): PixelCanvas {
     if (span <= 0) continue;
     for (let step = 0; step <= span; step++) {
       const through = step / span;
-      const sag = Math.round(Math.sin(through * Math.PI) * 5);
+      const sag = Math.round(Math.sin(through * Math.PI) * 10);
       const at = wrapX(poleX + step, LOWRISE_PX);
-      canvas.plot(at, POLE_TOP_Y + 4 + sag, 'ink_03');
-      if (step % 2 === 0) canvas.plot(at, POLE_TOP_Y + 10 + Math.round(sag * 0.7), 'ink_02');
+      canvas.plot(at, POLE_TOP_Y + 8 + sag, 'ink_03');
+      canvas.plot(at, POLE_TOP_Y + 20 + Math.round(sag * 0.7), 'ink_02');
     }
   }
 
@@ -1404,7 +2183,7 @@ function forgeLowRise(): PixelCanvas {
    * screen rather than as texture on a building. Material texture belongs to the
    * material, and `drawBlockBody` does it per block in that block's own ramp.
    */
-  hazeFoot(canvas, streamFor('lowrise_haze'), 6, 'neutral_03');
+  hazeFoot(canvas, streamFor('lowrise_haze'), 12, 'neutral_03');
   return canvas;
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PALETTE_HEX_SET, getRamp, rgbToHex } from '@carstasy/game-data';
+import { AUTHORED_ART_SCALE, PALETTE_HEX_SET, PIXELS_PER_METER, getRamp, rgbToHex } from '@carstasy/game-data';
 import {
   CANYON_HEIGHT_PX,
   CANYON_PX,
@@ -180,14 +180,22 @@ describe('the panels loop slowly enough not to read as wallpaper', () => {
 
   it('never brings the hills or the clouds round at all inside the area', () => {
     /*
-     * The three distant layers are sized so their wrap is never reached — that is what
+     * The two furthest layers are sized so their wrap is never reached — that is what
      * `nonRepeatingPanelPx` in the region source is for, and it is why the Hollywood sign
      * is somewhere you drive past once rather than wallpaper. Stated here in periods so
      * that shrinking a panel or speeding a layer up fails loudly on this side too.
+     *
+     * The canyon used to be a third. Covering the drive at its factor needs 17,000
+     * rasterised pixels of panel now that the world is 64 px/m, which is four times what
+     * a texture holds, so it repeats — about every 1.4 km — and the check below states
+     * that as a floor instead. The ridge is the layer worth spending the texture on,
+     * because the ridge is the one carrying the sign.
+     *
+     * In rasterised pixels, because a period is a distance on screen and the panels are
+     * authored at half this scale.
      */
-    expect(periodM(CLOUD_PX, FACTOR.clouds)).toBeGreaterThan(AREA_M);
-    expect(periodM(RIDGE_FAR_PX, FACTOR.ridgeFar)).toBeGreaterThan(AREA_M);
-    expect(periodM(CANYON_PX, FACTOR.canyon)).toBeGreaterThan(AREA_M);
+    expect(periodM(CLOUD_PX * AUTHORED_ART_SCALE, FACTOR.clouds)).toBeGreaterThan(AREA_M);
+    expect(periodM(RIDGE_FAR_PX * AUTHORED_ART_SCALE, FACTOR.ridgeFar)).toBeGreaterThan(AREA_M);
   });
 
   it('gives the low-rise band, which does repeat, a quarter of a kilometre between passes', () => {
@@ -195,12 +203,32 @@ describe('the panels loop slowly enough not to read as wallpaper', () => {
     // seconds at boulevard speed, and the reason it was noticeable. This layer is close
     // enough that repeating is fine; repeating *quickly* is not.
     expect(periodM(PANEL_PX, 0.3)).toBeLessThan(120);
-    expect(periodM(LOWRISE_PX, FACTOR.lowRise)).toBeGreaterThan(400);
+    expect(periodM(LOWRISE_PX * AUTHORED_ART_SCALE, FACTOR.lowRise)).toBeGreaterThan(400);
+    // The canyon repeats too now, and this is how seldom.
+    expect(periodM(CANYON_PX * AUTHORED_ART_SCALE, FACTOR.canyon)).toBeGreaterThan(1200);
   });
 
-  it('keeps every panel within the texture width WebGL guarantees', () => {
-    for (const width of [CLOUD_PX, RIDGE_FAR_PX, CANYON_PX, LOWRISE_PX]) {
-      expect(width).toBeLessThanOrEqual(2048);
+  it('keeps every panel inside a texture width real hardware holds', () => {
+    /*
+     * Two limits, and they are different numbers. 2,048 is the width a WebGL
+     * implementation is *required* to support and is what the panels are authored to;
+     * 4,096 is what they are rasterised to now that the render scale has doubled, and is
+     * the width every GPU made this decade actually supports. A panel past either is a
+     * black rectangle on the hardware that cannot hold it, which is the one failure mode
+     * that does not degrade — it just disappears.
+     */
+    /*
+     * Measured on the panel that is actually written out, not on the number a generator
+     * happens to reason in. Those two came apart when the low-rise band stopped drawing
+     * through the authored-scale bridge: its declared width doubled to 4,096 and its
+     * *image* did not change size at all, so a check against the declared number started
+     * failing for a panel that had not grown by a pixel. What a GPU has to hold is the
+     * image.
+     */
+    for (const [name, canvas] of set) {
+      void name;
+      expect(canvas.pixelWidth).toBeLessThanOrEqual(4096);
+      expect(canvas.pixelHeight).toBeLessThanOrEqual(4096);
     }
   });
 });
@@ -260,8 +288,19 @@ describe('the hillside reads as more than one distance', () => {
       }
       return count === 0 ? 0 : sum / count;
     };
+    /*
+     * Sampled at *fractions* of the panel rather than at rows counted from its top edge.
+     * The bands were `2..24` and `60..height-12`, which named where the two crests
+     * happened to sit on a 128-row panel; the panel is 368 rows now and its first fifty
+     * are sky, so the upper band read nothing at all and the test failed on a picture
+     * that is more separated than it has ever been, not less.
+     */
+    const upperFrom = Math.round(canvas.height * 0.16);
+    const upperTo = Math.round(canvas.height * 0.28);
+    const lowerFrom = Math.round(canvas.height * 0.62);
+    const lowerTo = Math.round(canvas.height * 0.95);
     // The upper band is the far range; the lower is the sign's ridge in front of it.
-    expect(meanRow(2, 24)).toBeGreaterThan(meanRow(60, canvas.height - 12));
+    expect(meanRow(upperFrom, upperTo)).toBeGreaterThan(meanRow(lowerFrom, lowerTo));
   });
 
   it('draws the canyon shoulder darker than the range behind it', () => {
@@ -363,7 +402,10 @@ describe('the hills are chaparral, not concrete', () => {
       return count === 0 ? 0 : sum / count;
     };
     // The upper band is the pale far range; the lower is the sign's ridge in front.
-    expect(meanLuma(14, 34) - meanLuma(70, canvas.height - 10)).toBeGreaterThan(6);
+    // At fractions of the panel, for the reason the band above it gives.
+    const upper = meanLuma(Math.round(canvas.height * 0.16), Math.round(canvas.height * 0.28));
+    const lower = meanLuma(Math.round(canvas.height * 0.62), Math.round(canvas.height * 0.95));
+    expect(upper - lower).toBeGreaterThan(6);
   });
 });
 
@@ -521,11 +563,30 @@ describe('the transmitter beacon', () => {
   });
 
   it('is a handful of pixels, not a wash across the panel', () => {
-    // A beacon is a point light. Anything more than a few pixels of it would mean the
-    // halo dilation logic from the sign's own glow leaked into this panel by mistake.
+    /*
+     * A beacon is a point light. Anything much larger than the mast it is bolted to
+     * would mean the halo dilation from the sign's own glow had leaked into this panel.
+     *
+     * Bounded against the mast's own width rather than at a flat ten pixels, which was
+     * the size of a five-pixel blob on a panel half this resolution. A lamp that is a
+     * couple of times the width of the structure carrying it is a lamp; one that is ten
+     * times it is a mistake.
+     */
     const beaconGlow = asset('hollywood/skyline_far_beacon_01.png');
+    const mastWidth = HOLLYWOOD_PARALLAX.landmarkColumnsPx.toPx - HOLLYWOOD_PARALLAX.landmarkColumnsPx.fromPx;
     expect(beaconGlow.opaqueCount()).toBeGreaterThan(0);
-    expect(beaconGlow.opaqueCount()).toBeLessThan(10);
+    expect(beaconGlow.opaqueCount()).toBeLessThan(mastWidth);
+    // And it is one blob, not a scatter: every lit pixel within a few of the others.
+    const lit: [number, number][] = [];
+    for (let y = 0; y < beaconGlow.height; y++) {
+      for (let x = 0; x < beaconGlow.width; x++) {
+        if (beaconGlow.isOpaque(x, y)) lit.push([x, y]);
+      }
+    }
+    const xs = lit.map(([x]) => x);
+    const ys = lit.map(([, y]) => y);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeLessThan(16);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(16);
   });
 });
 
@@ -620,8 +681,15 @@ describe('the Hollywood Sign', () => {
 describe('the terrazzo star decal', () => {
   it('is small and flat, meant to be scattered along a pavement, not stood upright', () => {
     const decal = asset('hollywood/terrazzo_star_01.png');
-    expect(decal.width).toBeLessThanOrEqual(16);
-    expect(decal.height).toBeLessThanOrEqual(16);
+    /*
+     * Bounded in metres rather than in pixels. A Walk of Fame star is a 60 cm brass and
+     * terrazzo inlay, so "small" means under a metre across — it was capped at 16 px,
+     * which was about right when 16 px was half a metre and became a coin once it was a
+     * quarter of one.
+     */
+    expect(decal.width).toBeLessThanOrEqual(PIXELS_PER_METER);
+    expect(decal.height).toBeLessThanOrEqual(PIXELS_PER_METER);
+    expect(decal.width).toBe(decal.height);
     expect(decal.opaqueCount()).toBeGreaterThan(0);
   });
 });

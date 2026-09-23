@@ -4,7 +4,7 @@
 
 import Phaser from 'phaser';
 import { createGameConfig } from './game/config.js';
-import { attachIntegerScaling } from './game/pixel-scale.js';
+import { attachViewportScaling } from './game/pixel-scale.js';
 
 function showBootError(cause: unknown): void {
   const element = document.querySelector<HTMLPreElement>('#boot-error');
@@ -20,7 +20,7 @@ function boot(): void {
   if (parent === null) throw new Error('Missing #game element in index.html');
 
   const game = new Phaser.Game(createGameConfig(parent));
-  const detachScaling = attachIntegerScaling(game);
+  const detachScaling = attachViewportScaling(game);
 
   // Vite replaces the module on hot update; without this the old game keeps its
   // canvas, its listeners and its audio context alive alongside the new one.

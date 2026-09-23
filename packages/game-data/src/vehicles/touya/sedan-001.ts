@@ -192,6 +192,7 @@ const induction = {
   peakTorqueScale: 1,
   peakHeatKw: 0,
   blowOff: false,
+  aspiration: 'naturally_aspirated',
 } as const;
 
 /**
@@ -311,64 +312,68 @@ const sprite = {
   canvasWidth: SEDAN_CONTRACT.canvasWidth,
   canvasHeight: SEDAN_CONTRACT.canvasHeight,
   origin: { x: SEDAN_CONTRACT.originX, y: SEDAN_CONTRACT.originY },
-  // 4.88 m body at 16 px/m is 78 px; the 2.82 m wheelbase is 45 px.
   /*
-   * Axle positions measured off the reference: the front axle sits at 0.815 of body
-   * length from the tail and the rear at 0.215, which at 16 px/m puts them 46 px
-   * apart — the 2.82 m wheelbase to within one pixel, so they are declared at the 45
-   * px the physics actually uses. y is one tyre radius above the ground-contact origin.
+   * Every number below is measured off the cut artwork rather than chosen, because the
+   * artwork is a reduction of the reference artwork onto this grid: 4.88 m
+   * of car at 64 px/m is 312 px, the 2.82 m wheelbase is 180 px, and the reference's own
+   * wheelbase came out 4% long and was corrected by a monotone warp before anything was
+   * measured. The car spans columns 100..411 and rows 130..213, with the tyres reaching
+   * the contact line at 224.
    */
   wheelCentres: [
-    { x: 87, y: 51 },
-    { x: 42, y: 51 },
+    { x: 348, y: 203 },
+    { x: 168, y: 203 },
   ],
   /*
-   * Attachment points, every one measured off the reference and expressed in canvas
-   * rows: the body spans rows 33 (roof) to 53 (sill) with the beltline at 40.
+   * Attachment points, one per slot this car has.
    *
-   * These are where *parts* land, so they follow the artwork exactly. The headlight in
-   * particular cannot simply sit at the front edge — the reference's nose falls away
-   * over its last two columns, so a lens at x 101 would float above the bonnet.
+   * These used to be hand-measured off a reference image. They are now the **centroid of
+   * the part's own pixels** in the cut, which is both derived and stable: a part that
+   * gets recut moves its own anchor with it, and there is no second set of numbers that
+   * can drift away from the artwork. The handful of slots with no stock part — a brake
+   * disc is only visible once it is oversized, a blower only exists on a car somebody has
+   * built — keep their measured position, doubled with the rest of the contract.
    *
-   * Keyed by `PartSlot`, so a part declaring `anchor: 'front_bumper'` is checked
-   * against the point of that name and a typo cannot compile. `wheel` and
-   * `brake_caliper` deliberately share the front wheel centre: the wheel sprite is
-   * authored at that position on the full canvas and drawn twice with the axle offset
-   * between them, and a caliper lives inside the same rim.
+   * Keyed by `PartSlot`, so a part declaring `anchor: 'front_bumper'` is checked against
+   * the point of that name and a typo cannot compile.
    */
   attachmentPoints: {
-    front_bumper: { x: 99, y: 50 },
-    rear_bumper: { x: 26, y: 50 },
-    side_skirt: { x: 64, y: 52 },
-    hood: { x: 90, y: 42 },
-    spoiler: { x: 30, y: 39 },
-    roof: { x: 58, y: 33 },
-    headlight: { x: 96, y: 45 },
-    taillight: { x: 26, y: 41 },
-    exhaust: { x: 27, y: 52 },
-    mirror: { x: 77, y: 39 },
-    front_splitter: { x: 101, y: 53 },
-    rear_diffuser: { x: 25, y: 53 },
-    fender: { x: 87, y: 45 },
-    door: { x: 62, y: 44 },
-    window: { x: 62, y: 37 },
-    wheel: { x: 87, y: 51 },
-    brake_caliper: { x: 87, y: 51 },
-    neon: { x: 64, y: 55 },
-    decal: { x: 62, y: 45 },
-    accessory: { x: 58, y: 32 },
+    front_bumper: { x: 387, y: 195 },
+    grille: { x: 403, y: 196 },
+    rear_bumper: { x: 123, y: 191 },
+    rear_diffuser: { x: 109, y: 200 },
+    side_skirt: { x: 258, y: 209 },
+    widebody: { x: 226, y: 173 },
+    door: { x: 250, y: 182 },
+    hood: { x: 369, y: 167 },
+    roof: { x: 216, y: 142 },
+    pillar: { x: 224, y: 148 },
+    window: { x: 240, y: 149 },
+    mirror: { x: 300, y: 161 },
+    spoiler: { x: 116, y: 156 },
+    taillight: { x: 117, y: 166 },
+    headlight: { x: 385, y: 176 },
     /*
-     * Three mounts with nothing stock attached to them, which is exactly why they have to
-     * be declared: a brake disc is only visible once it is oversized, a blower only exists
-     * on a car somebody has built, and a body kit is by definition not standard. Without a
-     * point here those parts would have nowhere to align to and `checkPartFit` would
-     * correctly refuse them.
+     * `wheel`, `brake_caliper` and `brakes` share the front axle deliberately: the wheel
+     * sprite is authored on its own square canvas with the axle at the centre and drawn
+     * twice, and a caliper and a disc live inside the same rim.
      */
-    brakes: { x: 87, y: 51 },
-    forced_induction: { x: 90, y: 40 },
-    body_kit: { x: 64, y: 47 },
+    wheel: { x: 348, y: 203 },
+    brake_caliper: { x: 348, y: 203 },
+    brakes: { x: 348, y: 203 },
+    exhaust: { x: 108, y: 208 },
+    front_splitter: { x: 404, y: 212 },
+    neon: { x: 256, y: 220 },
+    decal: { x: 248, y: 180 },
+    accessory: { x: 232, y: 128 },
+    forced_induction: { x: 360, y: 160 },
+    body_kit: { x: 256, y: 188 },
   },
-  bodyBaselineY: 53,
+  /*
+   * The body's own lower edge, which is not the contact line: the bumpers reach row 213
+   * and the tyres carry on to 224. Eleven pixels of ground clearance, which is 0.17 m.
+   */
+  bodyBaselineY: 213,
 } as const;
 
 /**
@@ -407,6 +412,23 @@ export const VEHICLE_SEDAN_001: VehicleModel = Object.freeze({
   ratings,
   seats: { driver: 1, passenger: 3 },
   defaultSetup,
+  /*
+   * The *drawn panels* are shut. Every one on this car is cut from one drawing, so an
+   * aftermarket panel is not a shape laid over a finished car — it has to fill the same
+   * region of the same silhouette, and none of them has been drawn for this cut yet.
+   * Fitting one would leave a hole where the factory panel used to be. Only stock
+   * artwork exists so far for every body slot with a sprite of its own: bumpers,
+   * bonnet, roof, spoiler, lights, mirrors, the wheel and the glass.
+   *
+   * This does not touch the body-group slots that draw nothing — paint colour, window
+   * tint, the finish, the chassis, the seats, the interior — `checkPartFit` never
+   * applies the lock to them at all, because there is no panel for them to be missing.
+   * A Seiran can already be repainted, retinted and lightened; it just cannot wear
+   * somebody else's bumper yet.
+   *
+   * The performance side is untouched by any of that: it changes numbers, not pixels.
+   */
+  modifiableGroups: ['performance'] as const,
   stockParts: SEDAN_001_STOCK_PARTS,
   priceCredits: 24000,
 });

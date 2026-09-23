@@ -25,7 +25,8 @@
  * kerb and the paint, which is the same rule the rest of the road follows.
  */
 
-import { JUNCTION_ARM_PX, LANE_SPACING_PX } from '@carstasy/game-data';
+import { JUNCTION_ARM_PX, LANE_SPACING_PX, SIGNAL_HEAD_PX } from '@carstasy/game-data';
+import { getRamp } from '@carstasy/game-data';
 import { createRng } from '@carstasy/utilities';
 import type { Rng } from '@carstasy/utilities';
 import { PixelCanvas } from '../canvas.js';
@@ -61,13 +62,26 @@ function speckle(canvas: PixelCanvas, rng: Rng, colours: readonly string[], dens
  */
 function forgeSideKerb(): PixelCanvas {
   const { sideKerbWidth } = JUNCTION_ARM_PX;
+  // Tileable vertically, so the height is a tile rather than the arm's depth.
   const height = 16;
   const canvas = new PixelCanvas(sideKerbWidth, height);
   const rng = streamFor('side_kerb');
 
-  // Left to right: the pavement side catches the light, the road side drops into shade.
-  const columns = ['concrete_05', 'concrete_03', 'concrete_01', 'concrete_00'];
-  columns.forEach((colour, x) => canvas.vLine(x, 0, height, colour));
+  /*
+   * Left to right: the pavement side catches the light, the road side drops into shade.
+   *
+   * Sampled across whatever width the kerb is rather than a list of four tones. It was a
+   * list, and when the arm's kerb doubled with the render scale the list still filled
+   * four columns and left the other four transparent — a kerb with a hole down it. A
+   * gradient that spans the width cannot go stale that way, and at eight columns it is a
+   * genuinely finer fall of light rather than the same four steps twice as wide.
+   */
+  const steps = getRamp('concrete').colours.length;
+  for (let x = 0; x < sideKerbWidth; x++) {
+    const t = x / Math.max(1, sideKerbWidth - 1);
+    const step = Math.round((steps - 1) * (1 - t));
+    canvas.vLine(x, 0, height, `concrete_0${step}`);
+  }
   speckle(canvas, rng, ['concrete_00', 'concrete_05'], 0.06);
   return canvas;
 }
@@ -121,8 +135,7 @@ function forgeJunctionSurface(material: 'asphalt' | 'concrete' | 'chipseal'): Pi
  * The boulevard's own zebra (`crossing/zebra_01`) is stripes seen along their length —
  * vertical bars in a side view. This one lies over a street running *into* the screen,
  * so its stripes are seen end-on: horizontal bands, and compressed, because the whole
- * arm is a few metres of depth flattened into a couple of dozen pixels. Painted at the
- * boulevard's scale it would give every junction three enormous rungs across it.
+ * arm is a couple of metres of depth flattened into a band of pixels.
  *
  * Tileable horizontally — every row is uniform along x, so a run of these across a
  * mouth of any width has no seam.
@@ -133,16 +146,33 @@ function forgeCrossCrossing(): PixelCanvas {
   const rng = streamFor('cross_crossing');
 
   /*
-   * Bands two pixels on and two off, inset from both edges. Equal bars of paint and
-   * tarmac read as a ladder standing on the road; leaving more tarmac than paint keeps
-   * it lying flat, which is the same reasoning the boulevard's zebra uses.
+   * Three bands across the depth, each a third of its own period.
+   *
+   * Derived from the depth rather than written as "two on, two off every four rows",
+   * which is what it was — a rule that gave three fat rungs on a 24-row band and would
+   * have given thirteen on the 56-row one the arm grew to. A crossing has a fixed
+   * *number* of stripes across it, not a fixed pitch in pixels.
+   *
+   * Three of them rather than five. The arm is only as deep as the junction mouth, and
+   * five rungs across that left so little bare tarmac between them that the side street
+   * read as a painted apron rather than as a road a car comes out of. Three is still
+   * unambiguously a crossing — the ladder shape is what carries that, not the count — and
+   * it gives the carriageway back the room it needs to read as one.
+   *
+   * A third of the period rather than a half, for the usual reason: equal bars of paint
+   * and tarmac read as a ladder standing on the road, and leaving more tarmac than paint
+   * keeps it lying flat. The same ratio the boulevard's own zebra uses.
    */
-  for (let y = 1; y + 2 <= crossingDepth - 1; y += 4) {
-    canvas.fillRect(0, y, canvas.width, 2, 'white_00');
+  const bands = 3;
+  const period = crossingDepth / bands;
+  const stripe = Math.max(2, Math.round(period * 0.34));
+  for (let band = 0; band < bands; band++) {
+    const y = Math.round(band * period + (period - stripe) / 2);
+    canvas.fillRect(0, y, canvas.width, stripe, 'white_00');
+    // A lit leading edge, so a stripe has thickness rather than being a flat bar.
+    canvas.hLine(0, y, canvas.width, 'white_01');
   }
-  // Worn, because a crossing that has never been driven over looks painted on. Lighter
-  // than the boulevard's own zebra takes: at two pixels a band, heavy wear closes the
-  // gaps up and the stripes stop reading as stripes.
+  // Worn, because a crossing that has never been driven over looks painted on.
   speckle(canvas, rng, ['asphalt_04', 'asphalt_03'], 0.1);
   return canvas;
 }
@@ -162,38 +192,82 @@ function forgeStopLine(): PixelCanvas {
 }
 
 /**
- * The ten countdown digits, as emissive glyphs.
+ * The ten countdown digits, as emissive seven-segment glyphs.
  *
- * A 3x5 block face, which is the smallest a digit can be and still be told from its
- * neighbours, and exactly what fits the nine-pixel recess under the signal's outer
- * head. They were twice this size while the head was twice this size; both came back
- * down together.
+ * ## Why segments rather than a glyph table
  *
- * Emissive, so they composite additively over the head's dark panel and are lit at noon
+ * This was a hand-encoded 6 x 10 bitmap, which was the right answer twice: at 3 x 5 when
+ * the world was 32 px/m, and again at 6 x 10 when it doubled. It stops being the right
+ * answer at 12 x 22, for two reasons that point the same way.
+ *
+ * The first is that a pedestrian countdown *is* a seven-segment display. It is not a
+ * font rendered on a screen, it is ten LED bars in a fixed arrangement, and drawing it
+ * as bars is drawing the thing rather than a picture of it — the chamfered ends, the
+ * gaps at the corners and the characteristic `1` hard against the right edge all come
+ * out for free because they are what segments do.
+ *
+ * The second is that a table of hand-encoded rows has to be re-encoded every time the
+ * cell changes size, and the last two times it changed size the check that it still
+ * matched `SIGNAL_HEAD_PX` was a `throw` at generation time. A renderer derived from the
+ * cell cannot go stale: the recess says how big a digit is and the digit is that big.
+ *
+ * Emissive, so they composite additively over the box's dark panel and are lit at noon
  * as well as at midnight — a signal that only counts down after dark is a signal nobody
  * can read in the day.
  */
-const DIGIT_GLYPHS: readonly (readonly string[])[] = Object.freeze([
-  ['111', '1 1', '1 1', '1 1', '111'],
-  [' 1 ', '11 ', ' 1 ', ' 1 ', '111'],
-  ['111', '  1', '111', '1  ', '111'],
-  ['111', '  1', '111', '  1', '111'],
-  ['1 1', '1 1', '111', '  1', '  1'],
-  ['111', '1  ', '111', '  1', '111'],
-  ['111', '1  ', '111', '1 1', '111'],
-  ['111', '  1', '  1', '  1', '  1'],
-  ['111', '1 1', '111', '1 1', '111'],
-  ['111', '1 1', '111', '  1', '111'],
+
+/** Which of the seven segments each digit lights, in `a b c d e f g` order. */
+const SEGMENTS: readonly string[] = Object.freeze([
+  'abcdef',
+  'bc',
+  'abged',
+  'abgcd',
+  'fgbc',
+  'afgcd',
+  'afgedc',
+  'abc',
+  'abcdefg',
+  'abcdfg',
 ]);
 
 function forgeDigit(digit: number): PixelCanvas {
-  const rows = DIGIT_GLYPHS[digit] as readonly string[];
-  const canvas = new PixelCanvas(3, 5);
-  rows.forEach((row, y) => {
-    [...row].forEach((cell, x) => {
-      if (cell === '1') canvas.plot(x, y, 'light_amber_03');
-    });
-  });
+  const { digitWidth: width, digitHeight: height } = SIGNAL_HEAD_PX;
+  const canvas = new PixelCanvas(width, height);
+  const lit = SEGMENTS[digit] as string;
+
+  /*
+   * Bar thickness: a ninth of the height. Much thinner and the display reads as a
+   * wireframe; at a seventh — which is where this started — the counters in `8` and `0`
+   * shrink to four pixels and the digit closes up into a solid block. Real countdown
+   * displays sit right about here.
+   */
+  const bar = Math.max(2, Math.round(height / 9));
+  const half = Math.round((height - bar) / 2);
+
+  /** A horizontal bar, tapered a pixel at each end so the corners mitre. */
+  const horizontal = (y: number): void => {
+    for (let i = 0; i < bar; i++) {
+      const inset = Math.min(i, bar - 1 - i);
+      canvas.fillRect(1 + inset, y + i, width - 2 - inset * 2, 1, 'light_amber_03');
+    }
+  };
+
+  /** A vertical bar, tapered the same way. */
+  const vertical = (x: number, top: number, run: number): void => {
+    for (let i = 0; i < bar; i++) {
+      const inset = Math.min(i, bar - 1 - i);
+      canvas.fillRect(x + i, top + inset, 1, run - inset * 2, 'light_amber_03');
+    }
+  };
+
+  if (lit.includes('a')) horizontal(0);
+  if (lit.includes('g')) horizontal(half);
+  if (lit.includes('d')) horizontal(height - bar);
+  if (lit.includes('f')) vertical(0, 1, half - 1);
+  if (lit.includes('b')) vertical(width - bar, 1, half - 1);
+  if (lit.includes('e')) vertical(0, half + bar, half - 1);
+  if (lit.includes('c')) vertical(width - bar, half + bar, half - 1);
+
   return canvas;
 }
 

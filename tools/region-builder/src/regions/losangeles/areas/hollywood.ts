@@ -99,6 +99,34 @@ const KERB_DEPTH_M = 0.25;
 const FAR_WALK_NEAR_EDGE_Y = FAR_ROAD_EDGE_Y - KERB_DEPTH_M;
 const FAR_WALK_WIDTH_M = 1.5;
 const FACADE_Y = FAR_WALK_NEAR_EDGE_Y - FAR_WALK_WIDTH_M;
+
+/*
+ * Panel heights, *rasterised*.
+ *
+ * A background panel is placed by subtracting its own height from the facade row, so a
+ * panel whose height changed and whose offset did not would float above the street or
+ * sink into it.
+ *
+ * Plain numbers again. They were `... * AUTHORED_ART_SCALE` while the hill panels were
+ * authored at 32 px/m and rasterised at two; both are drawn at the world's own scale
+ * now, so the number the forge declares is the number that lands on screen.
+ *
+ * Both grew in the pass that raised the hills, and *growing* is how they were raised:
+ * bottoming a panel out on the facade line means lifting it would lift its bottom edge
+ * with it and leave a hard cut showing through the gaps between the frontages. A taller
+ * panel with a higher base inside it puts the crest where it belongs and keeps the foot
+ * exactly where it was. See `FAR_RANGE_HEIGHT_AT` in the forge.
+ */
+const RIDGE_FAR_HEIGHT_PX = 368;
+const CANYON_HEIGHT_PX = 256;
+/*
+ * The low-rise panel is authored at full resolution now, so its height is the number
+ * itself rather than an authored-scale one. Same 176 rows on screen either way — see the
+ * note on `LOWRISE_PX` in `tools/asset-forge/src/environment/hollywood-parallax.ts`.
+ */
+const LOWRISE_HEIGHT_PX = 176;
+
+
 const FAR_WALK_Y = (FACADE_Y + FAR_WALK_NEAR_EDGE_Y) / 2;
 
 /** The near pavement: from the kerb, the same width as the far one. */
@@ -115,6 +143,68 @@ const NEAR_WALK_Y = (NEAR_KERB_FAR_EDGE_Y + NEAR_WALK_NEAR_EDGE_Y) / 2;
  * a gap of sky between the skyline and the pavement the moment `FACADE_Y` moved.
  */
 const FACADE_SCREEN_Y = Math.round(NATIVE_HEIGHT * 0.6) + Math.round(FACADE_Y * PIXELS_PER_METER);
+
+/**
+ * How far below the ridge panel's top edge the far range's own ridge line runs, native
+ * pixels — mirrored from `FAR_RANGE_HEIGHT_AT` in the forge, which builds the profile on
+ * a base of 280 in a 368-row panel.
+ *
+ * Not the panel's top edge, which is where this used to be measured from and which is
+ * sky: the harmonics never take the crest above row 46, and at its lowest it is at 130.
+ * Eighty-eight is the mean ridge line — the row the hills are actually *at*.
+ */
+const RIDGE_FAR_CREST_PX = 88;
+
+/**
+ * The row the sky gradient's brightest step lands on: the hills' crest line, not the
+ * ground and not the top of the panel they are drawn in.
+ *
+ * The gradient's job is to put its brightest band *behind* the hills' silhouette, so the
+ * band is hidden by the crest and shows through the notches. Measured from the panel's
+ * top edge it did the opposite: the panel grew to 368 rows when the hills were raised,
+ * and the top eighty-odd rows of it are sky, so the bright band sat well above the
+ * skyline with nothing in front of it — the whole of it exposed, which is the thing this
+ * row exists to avoid.
+ *
+ * Measured from the ridge line now, ten pixels under it, so it moves with the hills
+ * whatever the panel around them is doing.
+ */
+const SKY_HORIZON_PX = FACADE_SCREEN_Y - RIDGE_FAR_HEIGHT_PX + RIDGE_FAR_CREST_PX + 10;
+
+/**
+ * The frame width the Hollywood Sign's visibility is guaranteed against, native pixels.
+ *
+ * Not `NATIVE_WIDTH`. The render surface keeps the reference frame's *shape* and fits it
+ * to the window (`apps/client/src/game/pixel-scale.ts`), so 1,920 columns is what a
+ * 1080-row window gets and a 950-row one gets 1,688. The landmark arithmetic below has to
+ * hold for the narrowest frame anyone ordinarily plays in, not the widest — 1,600 columns
+ * is a 900-row window at 1x, which is a small laptop with browser chrome.
+ *
+ * Below that the sign will drift off one edge at the extremes of the drive. That is the
+ * honest cost of a very short window and it is bounded: everything else in the area is
+ * laid out in world metres and does not care how wide the frame is.
+ */
+const LANDMARK_FRAME_PX = 1600;
+
+/**
+ * How fast the hill layer carrying the sign moves, and it is set by the sign.
+ *
+ * The Hollywood Sign is on a ridge four kilometres off; you can see it from most of the
+ * city, and it does not slide out of frame because you drove a block. How long any point
+ * on a background panel stays inside the camera's window is `frame / (factor *
+ * PIXELS_PER_METER)` metres — independent of how wide the *panel* is, so the only control
+ * is the factor.
+ *
+ * At 0.03 that was 1,330 m: the sign appeared somewhere around Vine and was gone again by
+ * the underpass. At 0.005 it was about 8,000 m, comfortably past the 5,120 m area — while
+ * the frame was 1,920 columns. It is 0.0038 now, which is the same guarantee made against
+ * `LANDMARK_FRAME_PX` instead, and it costs about a fifth of the hills' movement.
+ *
+ * The layer still moves: the window slides ~1,245 px along the panel end to end, so the
+ * sign drifts most of a screen width, right to left, over the drive. Slow, but not
+ * pinned — a hill at factor zero is a painted flat.
+ */
+const SKYLINE_FAR_FACTOR = 0.0038;
 
 const AREA: Area = {
   id: 'hollywood',
@@ -528,7 +618,7 @@ export function hollywoodArea(): AreaDefinition {
          * `palette.json`'s own sky ramps, because a baked sky would be a dawn copy, a
          * noon copy and a dusk copy of one asset.
          */
-        gradientHorizonPx: 60,
+        gradientHorizonPx: SKY_HORIZON_PX,
       },
       {
         id: 'clouds',
@@ -584,14 +674,14 @@ export function hollywoodArea(): AreaDefinition {
       {
         id: 'skyline_far',
         depth: 2,
-        factor: 0.005,
+        factor: SKYLINE_FAR_FACTOR,
         assetId: 'env_hollywood_skyline_far_01',
         // The sign's steady core — on whenever the lights are, at whatever level the
         // hour has already set. The halo that used to be baked into this same panel is
         // `skyline_far_halo` now, so it can breathe independently of this one.
         emissiveAssetId: 'env_hollywood_skyline_far_core_01',
         tile: true,
-        yOffsetPx: FACADE_SCREEN_Y - 128,
+        yOffsetPx: FACADE_SCREEN_Y - RIDGE_FAR_HEIGHT_PX,
       },
       /*
        * The transmitter's obstruction beacon, on its own layer rather than folded into
@@ -607,12 +697,12 @@ export function hollywoodArea(): AreaDefinition {
       {
         id: 'skyline_far_beacon',
         depth: 2.5,
-        factor: 0.005,
+        factor: SKYLINE_FAR_FACTOR,
         // No `assetId`: this layer has nothing to show by day, and `tile` describes
         // whether *that* repeats — a validator rejects a tiled layer with no day
         // artwork, correctly, since it would otherwise be silently drawing nothing.
         emissiveAssetId: 'env_hollywood_skyline_far_beacon_01',
-        yOffsetPx: FACADE_SCREEN_Y - 128,
+        yOffsetPx: FACADE_SCREEN_Y - RIDGE_FAR_HEIGHT_PX,
       },
       /*
        * The halo around the sign's core, same reasoning as the beacon above: sharing
@@ -625,9 +715,9 @@ export function hollywoodArea(): AreaDefinition {
       {
         id: 'skyline_far_halo',
         depth: 2.6,
-        factor: 0.005,
+        factor: SKYLINE_FAR_FACTOR,
         emissiveAssetId: 'env_hollywood_skyline_far_halo_01',
-        yOffsetPx: FACADE_SCREEN_Y - 128,
+        yOffsetPx: FACADE_SCREEN_Y - RIDGE_FAR_HEIGHT_PX,
       },
       {
         id: 'skyline_canyon',
@@ -637,7 +727,7 @@ export function hollywoodArea(): AreaDefinition {
         // Windows in the hillside houses, scattered up a dark canyon.
         emissiveAssetId: 'env_hollywood_skyline_canyon_glow_01',
         tile: true,
-        yOffsetPx: FACADE_SCREEN_Y - 96,
+        yOffsetPx: FACADE_SCREEN_Y - CANYON_HEIGHT_PX,
       },
       {
         id: 'buildings_mid',
@@ -647,7 +737,7 @@ export function hollywoodArea(): AreaDefinition {
         // Lit windows along the boulevard, and the lamps on its rooftop signage.
         emissiveAssetId: 'env_hollywood_skyline_mid_glow_01',
         tile: true,
-        yOffsetPx: FACADE_SCREEN_Y - 88,
+        yOffsetPx: FACADE_SCREEN_Y - LOWRISE_HEIGHT_PX,
       },
       { id: 'buildings_main', depth: 5, factor: 0.7 },
       { id: 'gameplay', depth: 6, factor: 1 },
@@ -1026,7 +1116,16 @@ export const HOLLYWOOD_LAYOUT = Object.freeze({
    * file checks the arithmetic, which is the part that silently breaks if the area's
    * width or a layer's factor is ever retuned.
    */
-  nonRepeatingPanelPx: Object.freeze({ skyline_far: 1280, skyline_canyon: 4480 }),
+  /*
+   * Rasterised widths, mirrored from the forge.
+   *
+   * The canyon left this list when the render scale doubled. Covering the whole drive at
+   * its factor now needs 17,000 pixels of panel, which is four times what any GPU will
+   * hold in one texture — so it repeats, about every 1.4 km, and the ridge above it does
+   * the work of being a landmark. That is the right layer to spend the texture on: the
+   * ridge is the one carrying the sign.
+   */
+  nonRepeatingPanelPx: Object.freeze({ skyline_far: 3648 }),
   /**
    * The columns the Hollywood Sign and its transmitter occupy on the far panel, mirrored
    * from `HOLLYWOOD_PARALLAX.landmarkColumnsPx` in the forge.
@@ -1036,5 +1135,7 @@ export const HOLLYWOOD_LAYOUT = Object.freeze({
    * landmark stays on screen for the whole drive is a fact about *both*. The test next
    * to the panel-width one checks them against each other.
    */
-  landmarkColumnsPx: Object.freeze({ fromPx: 517, toPx: 604 }),
+  landmarkColumnsPx: Object.freeze({ fromPx: 1288, toPx: 1465 }),
+  /** The frame width the landmark's visibility is guaranteed against. See above. */
+  landmarkFramePx: LANDMARK_FRAME_PX,
 });

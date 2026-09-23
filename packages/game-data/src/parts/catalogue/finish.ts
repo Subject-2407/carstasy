@@ -19,6 +19,11 @@
  * rendering concern, and the renderer reads the fitted finish rather than the catalogue
  * shipping five copies of every panel.
  *
+ * The colours themselves live in `colour.ts`, in a slot of their own. A finish carries
+ * the mass of what goes *over* the base coat — the clear, the flake, the wrap — and the
+ * base coat's own two kilograms are on the colour, so a car still ends up wearing about
+ * eight kilograms of paint however the two are combined.
+ *
  * ## Underglow draws behind the car
  *
  * `neon` sits at sprite layer 0, below the base body, so the glow spills onto the road
@@ -43,7 +48,7 @@ export const FINISH_PARTS: readonly PartDefinition[] = Object.freeze([
     displayName: 'Factory Gloss',
     description: 'Solid colour, clear coat over it. What every car in the street is wearing.',
     priceCredits: 0,
-    massKg: 8,
+    massKg: 6,
     effects: {},
     compatibility: {},
     sprite: null,
@@ -60,7 +65,7 @@ export const FINISH_PARTS: readonly PartDefinition[] = Object.freeze([
     displayName: 'Matte Finish',
     description: 'Flat, chalky and it eats the highlights. Looks extraordinary and marks easily.',
     priceCredits: 1600,
-    massKg: 8,
+    massKg: 6,
     effects: {},
     compatibility: {},
     sprite: null,
@@ -77,7 +82,7 @@ export const FINISH_PARTS: readonly PartDefinition[] = Object.freeze([
     displayName: 'Metallic Finish',
     description: 'Flake in the base coat. Comes alive under a streetlight and dies in the shade.',
     priceCredits: 1200,
-    massKg: 8.4,
+    massKg: 6.4,
     effects: {},
     compatibility: {},
     sprite: null,
@@ -94,7 +99,7 @@ export const FINISH_PARTS: readonly PartDefinition[] = Object.freeze([
     displayName: 'Pearlescent Finish',
     description: 'Shifts colour with the angle. Four coats, and it costs what four coats cost.',
     priceCredits: 4800,
-    massKg: 9.6,
+    massKg: 7.6,
     effects: {},
     compatibility: {},
     sprite: null,
@@ -111,7 +116,7 @@ export const FINISH_PARTS: readonly PartDefinition[] = Object.freeze([
     displayName: 'Chrome Wrap',
     description: 'A mirror the shape of a car. Absurd, expensive, and nobody will miss you.',
     priceCredits: 14000,
-    massKg: 11,
+    massKg: 9,
     effects: {},
     compatibility: {},
     sprite: null,

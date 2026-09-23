@@ -10,7 +10,7 @@
  * than one generator wants to draw belongs from now on.
  */
 
-import { getRamp, rampColour, rampToneId, rgbToHex } from '@carstasy/game-data';
+import { PIXELS_PER_METER, getRamp, rampColour, rampToneId, rgbToHex } from '@carstasy/game-data';
 import { createRng } from '@carstasy/utilities';
 import type { Rng } from '@carstasy/utilities';
 import { PixelCanvas } from './canvas.js';
@@ -22,6 +22,15 @@ import { PixelCanvas } from './canvas.js';
  * required, and nothing in the kit currently relies on it.
  */
 const FALLBACK_RNG = createRng('carstasy.shapes.window.fallback');
+
+/**
+ * Metres to whole native pixels.
+ *
+ * Here for the same reason the road set and the building kit have one: every shape below
+ * was written with its offsets typed in against a 32 px/m world, so when the scale
+ * doubled a four-pixel column stayed four pixels and became six centimetres of stone.
+ */
+const m = (metres: number): number => Math.round(metres * PIXELS_PER_METER);
 
 /** How a window's glass is divided into panes: columns and rows of them. */
 export interface WindowPaneGrid {
@@ -62,12 +71,17 @@ const PANE_DRESSINGS: readonly PaneDressing[] = Object.freeze([
 ]);
 
 /**
- * Smallest pane with room for anything behind it but a gradient.
+ * Smallest pane with room for anything behind it but a gradient: 25 cm.
  *
  * A curtain needs a few folds to read as fabric and a blind needs a few slats to read
- * as a blind; drawn into a five-pixel fanlight either one is three stray dark pixels.
+ * as a blind; drawn into a fanlight either one is three stray dark pixels.
+ *
+ * A length rather than a pixel count, like every other threshold in this block. They
+ * were all typed in against a 32 px/m world, so when the scale doubled a "small pane"
+ * silently became a 9 cm one — which is why the kit's windows came out divided into a
+ * dozen 19 cm panes each, a grid far finer than any real glazing.
  */
-const DRESSING_MIN_PX = 6;
+const DRESSING_MIN_PX = Math.round(0.25 * PIXELS_PER_METER);
 
 /**
  * What a window frame is painted, and it is always something dark.
@@ -88,10 +102,20 @@ const FRAME_TONES: readonly string[] = Object.freeze(['ink_04', 'ink_03', 'wood_
  * is not it: subdividing an eight-pixel ribbon window would leave two-pixel slivers
  * either side of the mullion, which reads as damage rather than as glazing bars.
  */
-const PANE_DIVIDE_THRESHOLD_PX = 18;
+const PANE_DIVIDE_THRESHOLD_PX = Math.round(0.7 * PIXELS_PER_METER);
 
-/** The pane size a divided window is aiming for, before rounding to a whole count. */
-const PANE_TARGET_PX = 12;
+/** The pane size a divided window is aiming for: 55 cm, an ordinary sheet of glass. */
+const PANE_TARGET_PX = Math.round(0.55 * PIXELS_PER_METER);
+
+/**
+ * How thick a window's frame and its glazing bars are: 4 cm.
+ *
+ * A joinery section is a real piece of timber or steel, so it is a length. At one pixel
+ * it was a hairline — 1.5 cm at this scale — and a hairline is exactly what disappears
+ * when a window is lit: the frame is the only thing keeping a glowing window from
+ * reading as a plain bright rectangle, and it cannot do that job one pixel wide.
+ */
+const JOINERY_PX = Math.max(1, Math.round(0.04 * PIXELS_PER_METER));
 
 /**
  * Which pane layouts a window of this size could plausibly get, left to its own
@@ -188,10 +212,12 @@ function drawPaneInterior(
      * short of the sill about as often as not — a curtain that always reached exactly
      * the bottom of its own pane would be the tell that these are generated.
      */
-    const hem = height - rng.int(0, Math.min(2, Math.max(0, height - 4)));
+    const hem = height - rng.int(0, Math.min(Math.round(height / 6), Math.max(0, height - 4)));
+    // A fold is about 8 cm of fabric. At one or two pixels it was a comb, not a curtain.
+    const foldMin = Math.max(2, Math.round(0.08 * PIXELS_PER_METER));
     let col = 0;
     while (col < width) {
-      const fold = rng.int(2, 4);
+      const fold = rng.int(Math.max(2, foldMin), Math.max(3, foldMin * 2));
       canvas.vLine(x + col, y, hem, 'glass_00');
       if (col + 1 < width) canvas.vLine(x + col + 1, y, hem, 'glass_03');
       for (let i = 2; i < fold && col + i < width; i++) canvas.vLine(x + col + i, y, hem, 'glass_02');
@@ -204,7 +230,12 @@ function drawPaneInterior(
     // Slats, and usually only pulled part of the way down: the drop is what stops a row
     // of blinds down a frontage looking like one texture stamped repeatedly.
     const drop = height - rng.int(0, Math.floor(height / 3));
-    for (let row = 0; row < drop; row += 2) canvas.hLine(x, y + row, width, 'glass_00');
+    // Slats every 5 cm, each its own thickness: at a fixed two-pixel period they were a
+    // 3 cm venetian blind, which at any distance is a flat dark block.
+    const slat = Math.max(1, Math.round(0.025 * PIXELS_PER_METER));
+    for (let row = 0; row < drop; row += slat * 2) {
+      canvas.fillRect(x, y + row, width, slat, 'glass_00');
+    }
     return;
   }
 
@@ -214,7 +245,7 @@ function drawPaneInterior(
     // companion — it belongs to both states.
     const slope = rng.chance(0.5) ? 1 : -1;
     const start = rng.int(0, width - 1);
-    const thickness = width >= 12 ? 2 : 1;
+    const thickness = Math.max(1, Math.round(width / 18));
     for (let row = 0; row < height; row++) {
       const streakX = start + Math.round(row * 0.7) * slope;
       for (let i = 0; i < thickness; i++) {
@@ -280,7 +311,8 @@ export function window(
   const frameTone = stream.pick(FRAME_TONES);
   const dressing = stream.pick(PANE_DRESSINGS);
 
-  canvas.fillRect(x - 1, y - 1, width + 2, height + 2, frameTone);
+  const bar = JOINERY_PX;
+  canvas.fillRect(x - bar, y - bar, width + bar * 2, height + bar * 2, frameTone);
 
   const colBounds = paneBoundaries(width, grid.cols);
   const rowBounds = paneBoundaries(height, grid.rows);
@@ -301,14 +333,29 @@ export function window(
   }
 
   // Muntins: the bars that make a grid of panes read as one window rather than several.
-  for (let col = 1; col < grid.cols; col++) canvas.vLine(x + (colBounds[col] as number), y, height, frameTone);
-  for (let row = 1; row < grid.rows; row++) canvas.hLine(x, y + (rowBounds[row] as number), width, frameTone);
+  for (let col = 1; col < grid.cols; col++) {
+    canvas.fillRect(x + (colBounds[col] as number) - (bar >> 1), y, bar, height, frameTone);
+  }
+  for (let row = 1; row < grid.rows; row++) {
+    canvas.fillRect(x, y + (rowBounds[row] as number) - (bar >> 1), width, bar, frameTone);
+  }
 
-  // The sill catches the light — the wall's own brightest step, so the one warm edge on
-  // the window still ties it to the material it is set into.
-  canvas.hLine(x - 1, y + height, width + 2, rampToneId(frameRamp, 1));
+  /*
+   * The sill: the wall's brightest step along the top of it and its own shadow below, so
+   * the window reads as set *into* the wall. One bright line on its own is a highlight
+   * with nothing casting it, which at this size reads as a seam rather than as a ledge.
+   */
+  const sill = Math.max(1, Math.round(bar * 1.5));
+  canvas.fillRect(x - bar * 2, y + height + bar, width + bar * 4, sill, rampToneId(frameRamp, 1));
+  canvas.hLine(x - bar * 2, y + height + bar + sill, width + bar * 4, rampToneId(frameRamp, 0));
 
-  return { x: x - 1, y: y - 1, width: width + 2, height: height + 2 };
+  // A reveal down each side and a lintel shadow above: the three edges that put a window
+  // in a thick wall rather than on it.
+  canvas.fillRect(x - bar * 2, y - bar * 2, width + bar * 4, bar, rampToneId(frameRamp, 0));
+  canvas.fillRect(x - bar * 2, y - bar, bar, height + bar * 2, rampToneId(frameRamp, 0.25));
+  canvas.fillRect(x + width + bar, y - bar, bar, height + bar * 2, rampToneId(frameRamp, 1));
+
+  return { x: x - bar, y: y - bar, width: width + bar * 2, height: height + bar * 2 };
 }
 
 /**
@@ -356,22 +403,25 @@ export function porthole(
  */
 export function drawDiscStackCap(canvas: PixelCanvas, width: number, ramp: string): void {
   const centre = Math.floor(width / 2);
-  // Three bands, each a little narrower than the one below — the "stack" read.
+  // Three discs, each a little narrower than the one below — the "stack" read. Sized in
+  // metres off the bottom of the cap, so the silhouette survives the cap changing height.
   const bands: readonly { y: number; height: number; inset: number }[] = [
-    { y: canvas.height - 6, height: 6, inset: 0 },
-    { y: canvas.height - 11, height: 5, inset: 2 },
-    { y: canvas.height - 15, height: 4, inset: 4 },
+    { y: canvas.height - m(0.38), height: m(0.38), inset: 0 },
+    { y: canvas.height - m(0.68), height: m(0.3), inset: m(0.12) },
+    { y: canvas.height - m(0.92), height: m(0.24), inset: m(0.25) },
   ];
   for (const band of bands) {
     const bandWidth = width - band.inset * 2;
     canvas.fillRect(band.inset, band.y, bandWidth, band.height, rampToneId(ramp, 0.5));
-    canvas.hLine(band.inset, band.y, bandWidth, rampToneId(ramp, 0.85));
-    canvas.vLine(band.inset, band.y, band.height, rampToneId(ramp, 0.7));
-    canvas.vLine(band.inset + bandWidth - 1, band.y, band.height, rampToneId(ramp, 0.3));
+    canvas.fillRect(band.inset, band.y, bandWidth, m(0.05), rampToneId(ramp, 0.85));
+    canvas.fillRect(band.inset, band.y, m(0.05), band.height, rampToneId(ramp, 0.7));
+    canvas.fillRect(band.inset + bandWidth - m(0.05), band.y, m(0.05), band.height, rampToneId(ramp, 0.3));
+    // The shadow each disc throws on the one under it, which is what makes them stack.
+    canvas.hLine(band.inset, band.y + band.height, bandWidth, rampToneId(ramp, 0.15));
   }
   // The needle spike, rising clear of the discs.
-  canvas.vLine(centre, canvas.height - 16, 3, 'metal_04');
-  canvas.plot(centre, canvas.height - 17, 'light_amber_00');
+  canvas.fillRect(centre - m(0.03), canvas.height - m(1), m(0.06), m(0.34), 'metal_04');
+  canvas.fillCircle(centre, canvas.height - m(1), m(0.05), 'light_amber_00');
 }
 
 /**
@@ -380,25 +430,34 @@ export function drawDiscStackCap(canvas: PixelCanvas, width: number, ramp: strin
  */
 export function drawPagodaCap(canvas: PixelCanvas, width: number): void {
   const tier = (topY: number, height: number, baseWidth: number): void => {
-    const topWidth = Math.max(2, baseWidth - 6);
+    const topWidth = Math.max(m(0.1), baseWidth - m(0.45));
     const baseInset = Math.floor((width - baseWidth) / 2);
     const topInset = Math.floor((width - topWidth) / 2);
     for (let row = 0; row < height; row++) {
       const through = row / Math.max(1, height - 1);
-      const rowWidth = Math.round(baseWidth + (topWidth - baseWidth) * through);
-      const inset = Math.round(baseInset + (topInset - baseInset) * through);
-      canvas.hLine(inset, topY + row, rowWidth, 'foliage_02');
+      /*
+       * Eased rather than linear. An upturned eave is a *curve* — a straight taper is a
+       * trapezium, which reads as a tent. At four pixels a tier the difference was
+       * invisible; at twenty it is the whole silhouette.
+       */
+      const eased = Math.sin((through * Math.PI) / 2);
+      const rowWidth = Math.round(baseWidth + (topWidth - baseWidth) * eased);
+      const inset = Math.round(baseInset + (topInset - baseInset) * eased);
+      canvas.hLine(inset, topY + row, rowWidth, through < 0.35 ? 'foliage_03' : 'foliage_02');
     }
-    canvas.hLine(baseInset - 1, topY + height - 1, baseWidth + 2, 'foliage_00');
-    // The upturned eave tips, one pixel flicked up at each end.
-    canvas.plot(baseInset - 1, topY + height - 2, 'light_amber_02');
-    canvas.plot(baseInset + baseWidth, topY + height - 2, 'light_amber_02');
+    // The ridge under the tier, and the upturned eave tips flicked up at each end.
+    canvas.fillRect(baseInset - m(0.06), topY + height - m(0.06), baseWidth + m(0.12), m(0.06), 'foliage_00');
+    for (const x of [baseInset - m(0.06), baseInset + baseWidth]) {
+      canvas.fillRect(x, topY + height - m(0.16), m(0.06), m(0.12), 'light_amber_02');
+      canvas.plot(x, topY + height - m(0.2), 'light_amber_03');
+    }
   };
 
-  tier(canvas.height - 6, 6, width);
-  tier(canvas.height - 11, 5, width - 6);
+  tier(canvas.height - m(0.42), m(0.42), width);
+  tier(canvas.height - m(0.74), m(0.34), width - m(0.45));
   // A gold finial where the tiers meet the sky.
-  canvas.plot(Math.floor(width / 2), canvas.height - 12, 'light_amber_03');
+  canvas.fillRect(Math.floor(width / 2) - m(0.03), canvas.height - m(0.92), m(0.06), m(0.2), 'light_amber_03');
+  canvas.fillCircle(Math.floor(width / 2), canvas.height - m(0.95), m(0.06), 'light_amber_03');
 }
 
 /**
@@ -409,15 +468,29 @@ export function drawPagodaCap(canvas: PixelCanvas, width: number): void {
  * that tiles.
  */
 export function drawColonnade(canvas: PixelCanvas, width: number, baseY: number, height: number): void {
-  const columnWidth = 4;
-  const spacing = 10;
-  for (let x = 3; x + columnWidth <= width; x += spacing) {
-    canvas.fillRect(x, baseY - height, columnWidth, height, 'brick_02');
-    canvas.vLine(x, baseY - height, height, 'brick_03');
-    canvas.vLine(x + columnWidth - 1, baseY - height, height, 'brick_00');
-    // A gold capital and base ring on each column.
-    canvas.hLine(x - 1, baseY - height, columnWidth + 2, 'light_amber_02');
-    canvas.hLine(x - 1, baseY - 1, columnWidth + 2, 'light_amber_02');
+  // A real column: 35 cm through, on a 90 cm centre. At 4 px on a 10 px pitch it was a
+  // picket fence rather than a colonnade.
+  const columnWidth = m(0.35);
+  const spacing = m(0.9);
+  const capital = m(0.12);
+
+  for (let x = m(0.12); x + columnWidth <= width; x += spacing) {
+    // The shaft, shaded across its width so it reads as round rather than as a plank.
+    for (let i = 0; i < columnWidth; i++) {
+      const across = i / (columnWidth - 1);
+      const shade = across < 0.25 ? 'brick_03' : across < 0.7 ? 'brick_02' : 'brick_00';
+      canvas.vLine(x + i, baseY - height, height, shade);
+    }
+    // Fluting: three shadow lines down the lit face, which is what carries "column" at
+    // this size more than the shading does.
+    for (let i = 1; i < 4; i++) {
+      canvas.vLine(x + Math.round((columnWidth * i) / 4), baseY - height + capital, height - capital * 2, 'brick_01');
+    }
+    // A gold capital and base ring, each oversailing the shaft as a real one does.
+    for (const y of [baseY - height, baseY - capital]) {
+      canvas.fillRect(x - m(0.05), y, columnWidth + m(0.1), capital, 'light_amber_02');
+      canvas.hLine(x - m(0.05), y, columnWidth + m(0.1), 'light_amber_03');
+    }
   }
 }
 
@@ -430,22 +503,33 @@ export function drawColonnade(canvas: PixelCanvas, width: number, baseY: number,
  * unlit step of `light_amber`, lit at runtime the same way a headlight is.
  */
 export function drawMarqueeCanopy(canvas: PixelCanvas, width: number, canopyY: number): void {
-  canvas.fillRect(0, canopyY, width, 4, 'ui_accent_00');
+  const fascia = m(0.45);
+  canvas.fillRect(0, canopyY, width, fascia, 'ui_accent_00');
   canvas.hLine(0, canopyY, width, 'ui_accent_02');
-  canvas.hLine(0, canopyY + 3, width, 'ui_00');
-  // Bulbs along the canopy's leading edge.
-  for (let x = 1; x < width - 1; x += 3) canvas.plot(x, canopyY + 4, 'light_amber_00');
+  canvas.fillRect(0, canopyY + fascia - m(0.06), width, m(0.06), 'ui_00');
 
-  // The blade sign: a narrow vertical panel centred on the module, rising above roof
-  // height so it reads over the building next to it.
-  const bladeWidth = 6;
+  // Bulbs along the canopy's leading edge: a real marquee's are a hand apart, and they
+  // are what the whole thing is recognised by after dark.
+  for (let x = m(0.1); x < width - m(0.05); x += m(0.22)) {
+    canvas.fillCircle(x, canopyY + fascia + m(0.04), m(0.04), 'light_amber_00');
+  }
+  // A second row across the fascia itself, which is where the letters would sit.
+  for (let x = m(0.16); x < width - m(0.1); x += m(0.3)) {
+    canvas.fillRect(x, canopyY + m(0.14), m(0.06), m(0.16), 'light_amber_00');
+  }
+
+  /*
+   * The blade sign: a narrow vertical panel centred on the module, rising above roof
+   * height so it reads over the building next to it.
+   */
+  const bladeWidth = m(0.45);
   const bladeX = Math.floor((width - bladeWidth) / 2);
   canvas.fillRect(bladeX, 0, bladeWidth, canopyY, 'ui_accent_01');
-  canvas.vLine(bladeX, 0, canopyY, 'ui_accent_03');
-  canvas.vLine(bladeX + bladeWidth - 1, 0, canopyY, 'ui_accent_00');
-  for (let y = 1; y < canopyY; y += 3) {
-    canvas.plot(bladeX - 1, y, 'light_amber_00');
-    canvas.plot(bladeX + bladeWidth, y, 'light_amber_00');
+  canvas.fillRect(bladeX, 0, m(0.06), canopyY, 'ui_accent_03');
+  canvas.fillRect(bladeX + bladeWidth - m(0.06), 0, m(0.06), canopyY, 'ui_accent_00');
+  for (let y = m(0.1); y < canopyY; y += m(0.22)) {
+    canvas.fillCircle(bladeX - m(0.04), y, m(0.035), 'light_amber_00');
+    canvas.fillCircle(bladeX + bladeWidth + m(0.04), y, m(0.035), 'light_amber_00');
   }
 }
 
@@ -457,77 +541,272 @@ export function drawMarqueeCanopy(canvas: PixelCanvas, width: number, canopyY: n
  * stamped many times, the same discipline as every other reusable prop.
  */
 export function drawStarDecal(): PixelCanvas {
-  const size = 12;
+  // A Walk of Fame star is about 60 cm across. It used to be a 12 px square, which at
+  // 64 px/m is a coin lying in the pavement.
+  const size = m(0.62);
   const canvas = new PixelCanvas(size, size);
-  const centre = size / 2 - 0.5;
+  const centre = (size - 1) / 2;
+  const radius = size / 2 - 1;
 
-  canvas.fillCircle(Math.round(centre), Math.round(centre), 5, 'ink_04');
-  canvas.strokeCircle(Math.round(centre), Math.round(centre), 5, 'light_amber_02');
+  canvas.fillCircle(Math.round(centre), Math.round(centre), radius, 'ink_04');
+  canvas.strokeCircle(Math.round(centre), Math.round(centre), radius, 'light_amber_02');
+  canvas.strokeCircle(Math.round(centre), Math.round(centre), radius - 1, 'light_amber_01');
 
+  /*
+   * The star itself, filled rather than plotted point by point. Ten points around the
+   * circle, each triangle from the centre to two neighbours — which is what makes it a
+   * star at this size, where the five single pixels the original set would be lost.
+   */
   const points = 5;
-  const outer = 4;
-  const inner = 1.6;
-  for (let i = 0; i < points * 2; i++) {
-    const radius = i % 2 === 0 ? outer : inner;
+  const outer = radius - m(0.06);
+  const inner = outer * 0.42;
+  const vertex = (i: number): { x: number; y: number } => {
     const angle = (Math.PI / points) * i - Math.PI / 2;
-    const x = Math.round(centre + Math.cos(angle) * radius);
-    const y = Math.round(centre + Math.sin(angle) * radius);
-    canvas.plot(x, y, 'chrome_03');
+    const r = i % 2 === 0 ? outer : inner;
+    return { x: centre + Math.cos(angle) * r, y: centre + Math.sin(angle) * r };
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let inside = false;
+      for (let i = 0; i < points * 2; i++) {
+        const a = vertex(i);
+        const b = vertex((i + 1) % (points * 2));
+        // Point-in-triangle against (centre, a, b), which tiles the whole star.
+        const d1 = (x - a.x) * (centre - a.y) - (centre - a.x) * (y - a.y);
+        const d2 = (x - b.x) * (a.y - b.y) - (a.x - b.x) * (y - b.y);
+        const d3 = (x - centre) * (b.y - centre) - (b.x - centre) * (y - centre);
+        const negative = d1 < 0 || d2 < 0 || d3 < 0;
+        const positive = d1 > 0 || d2 > 0 || d3 > 0;
+        if (!(negative && positive)) {
+          inside = true;
+          break;
+        }
+      }
+      if (!inside) continue;
+      // Lit from the top-left like everything else, so it is a cast bronze star rather
+      // than a flat sticker.
+      canvas.plot(x, y, y - centre < (x - centre) * 0.4 ? 'chrome_03' : 'chrome_01');
+    }
   }
-  canvas.plot(Math.round(centre), Math.round(centre), 'chrome_03');
   return canvas;
 }
 
 /**
- * A tiny 3x5 block-letter glyph, for spelling HOLLYWOOD across a hillside silhouette
- * (`environment/hollywood-parallax.ts`). Only the six letters that word needs.
+ * The Hollywood Sign's letterforms, drawn as shapes rather than encoded as a bitmap.
  *
- * Hand-encoded rather than an imported font: the real sign is exactly this — plain
- * sans-serif capitals, entirely legible from a distance at low resolution — and there
- * is no existing pixel-font table shared with the Node-side forge to reuse
- * (`apps/client/src/ui/pixel-font.ts` is a client-side Phaser text renderer).
+ * ## Why this is not a glyph table any more
+ *
+ * It was a 3 x 5 table, block-scaled by two. That was an honest answer at 32 px/m, where
+ * a letter was six pixels wide and there was nothing in it to be faithful *to* — but a
+ * block-scaled bitmap has no diagonals in it, so the `W` was a rectangle with a notch
+ * and the `Y` was a `T` with a foot, and the `O`s were square. The real sign is nine
+ * plain sans-serif capitals with genuinely round bowls and genuinely raked diagonals,
+ * and at 64 px/m there are enough pixels for all three of those to read.
+ *
+ * So the letters are *constructed*: bars, raked strokes and elliptical rings, rasterised
+ * at whatever size they are asked for. That also means they cannot go stale the way the
+ * table did — it had to be re-encoded every time the world's scale changed, and the last
+ * time it did not get re-encoded it was simply scaled, which is how the sign came to be
+ * a row of blocks twice as coarse as everything around it.
+ *
+ * Only the six letters HOLLYWOOD needs. The sign is the only consumer and always will
+ * be: legible text anywhere else in this world is a runtime font (`ui/pixel-font.ts`),
+ * not baked pixels.
  */
-const GLYPHS: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  H: ['1 1', '1 1', '111', '1 1', '1 1'],
-  O: ['111', '1 1', '1 1', '1 1', '111'],
-  L: ['1  ', '1  ', '1  ', '1  ', '111'],
-  Y: ['1 1', '1 1', '111', ' 1 ', ' 1 '],
-  W: ['1 1', '1 1', '1 1', '111', '1 1'],
-  D: ['11 ', '1 1', '1 1', '1 1', '11 '],
-});
+export interface SignLetterMetrics {
+  /** Cell width. */
+  readonly width: number;
+  /** Cell height. */
+  readonly height: number;
+  /** Stroke thickness. A seventh of the height is about right for a sans capital. */
+  readonly stroke: number;
+  /** Space between two cells. */
+  readonly gap: number;
+}
+
+/** A square brush, so a raked stroke has the same weight as an upright one. */
+function stamp(canvas: PixelCanvas, x: number, y: number, size: number, colourId: string): void {
+  const half = (size - 1) / 2;
+  canvas.fillRect(Math.round(x - half), Math.round(y - half), size, size, colourId);
+}
 
 /**
- * Draw one glyph's top-left corner at `(x, y)`. Each glyph is 3 wide and 5 tall, times
- * `scale`.
+ * A straight stroke of a given thickness between two points.
  *
- * `scale` multiplies whole cells into whole squares of pixels, so a scaled glyph is
- * still hard-edged and still lands on the pixel grid — this is nearest-neighbour
- * upscaling done at generation time, not a resampled bitmap.
- * The sign on Hollywood's ridge is drawn at 2, which is roughly the angular size the
- * real one subtends from the boulevard; at 1 it was legible only if you knew it was
- * there.
+ * Stepped along its own longer axis so the brush lands on every row or column it
+ * crosses — a line drawn by stepping x on a near-vertical stroke leaves gaps, which on
+ * a `W` shows up as a dotted diagonal.
  */
-export function drawGlyph(
+function rakedStroke(
+  canvas: PixelCanvas,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  thickness: number,
+  colourId: string,
+): void {
+  const steps = Math.max(1, Math.round(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))));
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    stamp(canvas, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, thickness, colourId);
+  }
+}
+
+/**
+ * An elliptical ring, optionally only one side of it.
+ *
+ * Tested per pixel against two normalised radii rather than traced as a curve, because a
+ * traced ring of thickness `t` has to decide what "thickness" means on a curve and gets
+ * it wrong at the ends of the major axis. Two ellipses and the region between them is
+ * the shape a letter's bowl actually is.
+ */
+function ellipticalRing(
+  canvas: PixelCanvas,
+  centreX: number,
+  centreY: number,
+  radiusX: number,
+  radiusY: number,
+  thickness: number,
+  colourId: string,
+  side: 'both' | 'right' = 'both',
+): void {
+  const innerX = Math.max(0.5, radiusX - thickness);
+  const innerY = Math.max(0.5, radiusY - thickness);
+  for (let y = Math.round(centreY - radiusY); y <= Math.round(centreY + radiusY); y++) {
+    for (let x = Math.round(centreX - radiusX); x <= Math.round(centreX + radiusX); x++) {
+      if (side === 'right' && x < centreX) continue;
+      const nx = (x - centreX) / radiusX;
+      const ny = (y - centreY) / radiusY;
+      if (nx * nx + ny * ny > 1) continue;
+      const ix = (x - centreX) / innerX;
+      const iy = (y - centreY) / innerY;
+      if (ix * ix + iy * iy <= 1) continue;
+      canvas.plot(x, y, colourId);
+    }
+  }
+}
+
+/**
+ * Draw one letter of the sign with its top-left corner at `(x, y)`.
+ *
+ * Each is built the way a signwriter would set it out: uprights on the cell edges,
+ * bowls on the cell's own ellipse, diagonals struck corner to corner. The proportions
+ * are the real sign's — letters half again as tall as they are wide, with a stroke about
+ * a seventh of the height.
+ */
+export function drawSignLetter(
   canvas: PixelCanvas,
   letter: string,
   x: number,
   y: number,
+  metrics: SignLetterMetrics,
   colourId: string,
-  scale = 1,
 ): void {
-  const rows = GLYPHS[letter];
-  if (rows === undefined) throw new Error(`drawGlyph: no glyph for "${letter}"`);
-  rows.forEach((row, rowIndex) => {
-    [...row].forEach((cell, columnIndex) => {
-      if (cell !== '1') return;
-      canvas.fillRect(x + columnIndex * scale, y + rowIndex * scale, scale, scale, colourId);
-    });
-  });
+  const { width: w, height: h, stroke: t } = metrics;
+  const right = x + w - t;
+  const bottom = y + h - t;
+  const centreX = x + (w - 1) / 2;
+  const centreY = y + (h - 1) / 2;
+
+  switch (letter) {
+    case 'H':
+      canvas.fillRect(x, y, t, h, colourId);
+      canvas.fillRect(right, y, t, h, colourId);
+      canvas.fillRect(x, Math.round(centreY - (t - 1) / 2), w, t, colourId);
+      return;
+
+    case 'O':
+      ellipticalRing(canvas, centreX, centreY, w / 2, h / 2, t, colourId);
+      return;
+
+    case 'L':
+      canvas.fillRect(x, y, t, h, colourId);
+      canvas.fillRect(x, bottom, w, t, colourId);
+      return;
+
+    case 'Y': {
+      /*
+       * The arms meet a little above the middle and the stem falls from there. A `Y`
+       * whose junction is at the midline reads as a `V` with a tail; the real sign's is
+       * high, which is what makes the letter recognisable at a distance.
+       */
+      const junction = y + Math.round(h * 0.46);
+      rakedStroke(canvas, x + (t - 1) / 2, y + (t - 1) / 2, centreX, junction, t, colourId);
+      rakedStroke(canvas, x + w - 1 - (t - 1) / 2, y + (t - 1) / 2, centreX, junction, t, colourId);
+      canvas.fillRect(Math.round(centreX - (t - 1) / 2), junction, t, y + h - junction, colourId);
+      return;
+    }
+
+    case 'W': {
+      /*
+       * Four strokes, the inner apex stopping short of the cap line so the middle of the
+       * letter does not close up into a solid triangle.
+       *
+       * This only works because the `W` is given a **wider cell** than the rest of the
+       * word (see `signLetterWidth`). Four diagonals and three counters in the cell an
+       * `O` uses for a single ring is not a spacing preference, it is arithmetic: a
+       * diagonal whose run is shorter than its stroke is a vertical bar, so in a narrow
+       * cell all three counters close and the letter becomes a white block with a nick
+       * in the top of it. Widening the cell is also what the real sign does, and for the
+       * same reason.
+       */
+      const apex = y + Math.round(h * 0.24);
+      const footLeft = x + Math.round(w * 0.3);
+      const footRight = x + Math.round(w * 0.7);
+      const top = y + (t - 1) / 2;
+      const foot = y + h - 1 - (t - 1) / 2;
+      rakedStroke(canvas, x + (t - 1) / 2, top, footLeft, foot, t, colourId);
+      rakedStroke(canvas, footLeft, foot, centreX, apex, t, colourId);
+      rakedStroke(canvas, centreX, apex, footRight, foot, t, colourId);
+      rakedStroke(canvas, footRight, foot, x + w - 1 - (t - 1) / 2, top, t, colourId);
+      return;
+    }
+
+    case 'D': {
+      canvas.fillRect(x, y, t, h, colourId);
+      // The bowl, and the two bars that carry it back to the stem. Drawn on an ellipse
+      // centred a little left of the cell so the curve leaves the stem square.
+      const bowlCentreX = x + t - 1;
+      ellipticalRing(canvas, bowlCentreX, centreY, w - t, h / 2, t, colourId, 'right');
+      canvas.fillRect(x, y, Math.round(w * 0.45), t, colourId);
+      canvas.fillRect(x, bottom, Math.round(w * 0.45), t, colourId);
+      return;
+    }
+
+    default:
+      throw new Error(`drawSignLetter: no letterform for "${letter}"`);
+  }
 }
 
-/** Total pixel width of a word drawn with `drawGlyph`, one cell of spacing between letters. */
-export function glyphWordWidth(word: string, scale = 1): number {
-  return (word.length * 3 + (word.length - 1) * 1) * scale;
+/** Total width of a word set with `drawSignLetter`, including the gaps between letters. */
+export function signWordWidth(word: string, metrics: SignLetterMetrics): number {
+  const cells = [...word].reduce((sum, letter) => sum + signLetterWidth(letter, metrics), 0);
+  return cells + (word.length - 1) * metrics.gap;
+}
+
+/**
+ * How wide one letter's cell is. Every letter but `W` takes the word's nominal width.
+ *
+ * Not a typographic nicety — a `W` fits four diagonals and three counters where an `O`
+ * fits one ring, so it is the first letter to run out of room as the stroke gets heavier,
+ * and it runs out completely rather than gracefully: a diagonal whose horizontal run is
+ * shorter than its own stroke is just a vertical bar, and three of those side by side are
+ * a solid block. The real sign's `W` is visibly wider than its neighbours for exactly this
+ * reason, so widening the cell is the faithful answer as well as the legible one.
+ *
+ * Half again, which is what it takes at a quarter-height stroke. Everything that lays the
+ * word out goes through here, so the word's width, the letters' positions and both glow
+ * passes all agree without any of them knowing why.
+ */
+export function signLetterWidth(letter: string, metrics: SignLetterMetrics): number {
+  return letter === 'W' ? Math.round(metrics.width * 1.5) : metrics.width;
+}
+
+/** `metrics` as the given letter wants them — the same object unless the cell differs. */
+export function signLetterMetrics(letter: string, metrics: SignLetterMetrics): SignLetterMetrics {
+  const width = signLetterWidth(letter, metrics);
+  return width === metrics.width ? metrics : Object.freeze({ ...metrics, width });
 }
 
 /**
@@ -537,11 +816,20 @@ export function glyphWordWidth(word: string, scale = 1): number {
  * "grain a wall" step and previously each had its own copy.
  */
 export function grain(canvas: PixelCanvas, rng: Rng, ramp: string, density = 0.05): void {
-  for (let y = 0; y < canvas.height; y++) {
-    for (let x = 0; x < canvas.width; x++) {
-      if (!canvas.isOpaque(x, y)) continue;
-      if (!rng.chance(density)) continue;
-      canvas.plot(x, y, rng.chance(0.5) ? rampToneId(ramp, 0.25) : rampToneId(ramp, 0.75));
+  /*
+   * Device space, so grain is grain at whatever scale the canvas rasterises at. Plotted
+   * in drawing space it came out as 2x2 blocks on any canvas using the authored-scale
+   * bridge — and a 2x2 block of an off-tone is not grain, it is a speck of damage. The
+   * density is divided by the area of one drawing pixel so the *proportion* of the
+   * surface that is grained stays what the caller asked for.
+   */
+  const k = canvas.scale;
+  const perPixel = density / (k * k);
+  for (let y = 0; y < canvas.pixelHeight; y++) {
+    for (let x = 0; x < canvas.pixelWidth; x++) {
+      if (!canvas.isOpaqueDevice(x, y)) continue;
+      if (!rng.chance(perPixel)) continue;
+      canvas.plotDevice(x, y, rng.chance(0.5) ? rampToneId(ramp, 0.25) : rampToneId(ramp, 0.75));
     }
   }
 }

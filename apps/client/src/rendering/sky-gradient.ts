@@ -31,8 +31,6 @@
 
 import Phaser from 'phaser';
 import {
-  NATIVE_HEIGHT,
-  NATIVE_WIDTH,
   SKY_DITHER_PX,
   getPaletteColour,
   skyGradientTile,
@@ -40,6 +38,7 @@ import {
   skyStopsFor,
 } from '@carstasy/game-data';
 import type { TimePhase } from '@carstasy/game-data';
+import { surfaceHeight, surfaceWidth } from '../game/viewport.js';
 
 /** Texture key the sky tile sprite is built from. */
 export const SKY_TEXTURE_KEY = 'sky_gradient_runtime';
@@ -76,7 +75,7 @@ export interface SkyTextureOptions {
  * its own tiling pattern from the frame it was given.
  */
 export function buildSkyTexture(scene: Phaser.Scene, options: SkyTextureOptions): string {
-  const heightPx = options.heightPx ?? NATIVE_HEIGHT;
+  const heightPx = options.heightPx ?? surfaceHeight();
   const tile = skyGradientTile({
     stops: skyStopsFor(options.phase.from),
     blendStops: skyStopsFor(options.phase.to),
@@ -85,15 +84,15 @@ export function buildSkyTexture(scene: Phaser.Scene, options: SkyTextureOptions)
     horizonPx: options.horizonPx,
   });
 
-  const widthPx = NATIVE_WIDTH;
+  const widthPx = surfaceWidth();
   const stars = skyStars({ phase: options.phase, widthPx, horizonPx: options.horizonPx });
 
   const existing = scene.textures.exists(SKY_TEXTURE_KEY)
     ? (scene.textures.get(SKY_TEXTURE_KEY) as Phaser.Textures.CanvasTexture)
     : null;
   /*
-   * Only recreated when the *size* changes, which happens when an area with a different
-   * viewport height loads. Repainting cannot resize a canvas texture, and at that point
+   * Only recreated when the *size* changes — an area with a different viewport height,
+   * or a window the player just resized. Repainting cannot resize a canvas texture, and at that point
    * nothing holding the old frame is still on screen anyway — the renderer is rebuilt
    * with the area. Never on a time-state change: see the note at the top of the file.
    */

@@ -35,8 +35,13 @@
  */
 
 import {
+  BUILDING_FLOOR_M,
+  BUILDING_FLOOR_PX,
   BUILDING_GLOW_MODULES,
   BUILDING_GLOW_ROLLS,
+  BUILDING_MODULE_M,
+  BUILDING_MODULE_PX,
+  BUILDING_ROOF_PX,
   PIXELS_PER_METER,
   buildingGlowAssetId,
   rampToneId,
@@ -56,16 +61,35 @@ import {
 } from '../shapes.js';
 import type { WindowFrame, WindowPaneGrid } from '../shapes.js';
 
-/** Module width in metres, matching the road tile so a facade lines up with a kerb. */
-export const MODULE_M = 2;
-/** Module width in native pixels: 32. */
-export const MODULE_PX = MODULE_M * PIXELS_PER_METER;
+/**
+ * The kit's geometry, re-exported from `@carstasy/game-data`.
+ *
+ * It used to be declared here, and the client and the forge's preview frame each had a
+ * copy of the same three numbers typed in as 32, 48 and 16 — the pixel sizes of a
+ * 32 px/m world. Only this file's were derived from `PIXELS_PER_METER`, so when the
+ * scale doubled only this file's moved, and every frontage in the game became the top
+ * quarter of a storey repeated up the wall. See `BUILDING_MODULE_M` there.
+ */
+export const MODULE_M = BUILDING_MODULE_M;
+/** Module width in native pixels: 128. */
+export const MODULE_PX = BUILDING_MODULE_PX;
 /** Storey height in metres. */
-export const FLOOR_M = 3;
-/** Storey height in native pixels: 48. */
-export const FLOOR_PX = FLOOR_M * PIXELS_PER_METER;
-/** Height of a roof cap, native pixels. */
-export const ROOF_PX = 16;
+export const FLOOR_M = BUILDING_FLOOR_M;
+/** Storey height in native pixels: 192. */
+export const FLOOR_PX = BUILDING_FLOOR_PX;
+/** Height of a roof cap, native pixels: 64. */
+export const ROOF_PX = BUILDING_ROOF_PX;
+
+/**
+ * Metres to whole native pixels.
+ *
+ * Every coordinate below goes through this, for the reason the road set's does: the kit
+ * was written with its pixel offsets typed in against a 32 px module and a 48 px storey,
+ * and when those became 128 and 192 the drawings stayed where they were. A sash window
+ * was 8 px wide, which in a two-metre module is twelve centimetres of glass — so the
+ * frontages came out as blank walls with slivers in them.
+ */
+const m = (metres: number): number => Math.round(metres * PIXELS_PER_METER);
 
 const BUILDING_SEED = 'carstasy.buildings.v1';
 
@@ -137,21 +161,53 @@ function wall(canvas: PixelCanvas, style: BuildingStyle, rng: Rng): void {
   canvas.fillRect(0, 0, canvas.width, canvas.height, tone(ramp, 'base'));
 
   if (style === 'brick') {
-    for (let y = 0; y < canvas.height; y += 4) {
+    /*
+     * A stretcher bond at something like real brick: a 25 cm course including its bed
+     * joint, laid in 9.4 cm lifts, alternate courses offset by half a brick. Both periods
+     * divide their module (128 by 16, 192 by 6), which is what keeps the bond running
+     * unbroken across every seam — a course width that did not divide the module is the
+     * usual reason a brick wall develops a vertical scar every few metres.
+     *
+     * Three tones rather than one, and that is the whole difference between brickwork and
+     * a dotted grid: the bed joint is the darkest line, the brick above it catches light
+     * along its top arris, and the brick itself varies course by course. At 32 px/m this
+     * was a 4 px course drawn in a single dark tone, which at 64 is a stipple.
+     */
+    const course = m(0.094);
+    const brick = m(0.25);
+    for (let y = 0; y < canvas.height; y += course) {
       canvas.hLine(0, y, canvas.width, tone(ramp, 'darkest'));
-      const offset = (y / 4) % 2 === 0 ? 0 : 4;
-      for (let x = offset; x < canvas.width; x += 8) canvas.vLine(x, y, 4, tone(ramp, 'darkest'));
+      canvas.hLine(0, y + 1, canvas.width, tone(ramp, 'light'));
+      const offset = (y / course) % 2 === 0 ? 0 : brick / 2;
+      for (let x = offset; x < canvas.width; x += brick) {
+        canvas.vLine(x, y, course, tone(ramp, 'darkest'));
+        canvas.vLine(x + 1, y + 2, course - 2, tone(ramp, 'shadow'));
+      }
+      // One brick in six a shade off, so the wall is masonry rather than a pattern.
+      for (let x = offset; x < canvas.width; x += brick) {
+        if (!rng.chance(0.16)) continue;
+        canvas.fillRect(x + 2, y + 2, brick - 3, course - 2, tone(ramp, rng.chance(0.5) ? 'shadow' : 'light'));
+      }
     }
   } else if (style === 'office') {
-    // A concrete frame: pilasters on the module edges and a band at each floor line.
-    canvas.vLine(0, 0, canvas.height, tone(ramp, 'light'));
-    canvas.vLine(canvas.width - 1, 0, canvas.height, tone(ramp, 'shadow'));
+    // A concrete frame: pilasters on the module edges, lit on one side and shadowed on
+    // the other so a run of modules reads as a structural bay rather than a flat slab.
+    const pier = m(0.1);
+    canvas.fillRect(0, 0, pier, canvas.height, tone(ramp, 'light'));
+    canvas.fillRect(canvas.width - pier, 0, pier, canvas.height, tone(ramp, 'shadow'));
+    canvas.vLine(0, 0, canvas.height, tone(ramp, 'highlight'));
+    canvas.vLine(canvas.width - 1, 0, canvas.height, tone(ramp, 'darkest'));
+    // The spandrel band at the floor line, which is what an office frame actually shows.
+    canvas.fillRect(0, canvas.height - m(0.35), canvas.width, m(0.35), tone(ramp, 'shadow'));
+    canvas.hLine(0, canvas.height - m(0.35), canvas.width, tone(ramp, 'light'));
   } else if (style === 'moderne') {
-    // Fluted piers: thin alternating light/shadow pinstripes, the Streamline Moderne
-    // signature — a wall of them reads as fluted stone even at this size.
-    for (let x = 0; x < canvas.width; x += 4) {
-      canvas.vLine(x, 0, canvas.height, tone(ramp, 'shadow'));
-      canvas.vLine(x + 1, 0, canvas.height, tone(ramp, 'light'));
+    // Fluted piers: alternating light and shadow pinstripes at 12 cm, the Streamline
+    // Moderne signature. A wall of them reads as fluted stone.
+    const flute = m(0.12);
+    for (let x = 0; x < canvas.width; x += flute) {
+      canvas.fillRect(x, 0, Math.max(1, flute >> 1), canvas.height, tone(ramp, 'shadow'));
+      canvas.vLine(x + (flute >> 1), 0, canvas.height, tone(ramp, 'highlight'));
+      canvas.vLine(x, 0, canvas.height, tone(ramp, 'darkest'));
     }
   } else if (style === 'capitol_records') {
     // Cylinder shading: light down the centre, dark at both edges, so a flat rectangle
@@ -161,9 +217,32 @@ function wall(canvas: PixelCanvas, style: BuildingStyle, rng: Rng): void {
       const t = 0.85 - distanceFromCentre * 0.6;
       canvas.vLine(x, 0, canvas.height, rampToneId(ramp, Math.max(0.1, t)));
     }
+  } else {
+    /*
+     * Stucco. Not left as the flat base fill it used to be: at four times the area, an
+     * unbroken rectangle of one tone is the single most artificial surface in the kit.
+     * Render is a *trowelled* finish, so it gets broad soft patches rather than grain —
+     * the mottle a wall picks up from the hand that floated it.
+     */
+    for (let i = 0; i < 14; i++) {
+      const cx = rng.int(0, canvas.width - 1);
+      const cy = rng.int(0, canvas.height - 1);
+      const radius = rng.int(m(0.12), m(0.4));
+      const patch = rng.chance(0.5) ? 'light' : 'shadow';
+      for (let y = cy - radius; y <= cy + radius; y++) {
+        for (let x = cx - radius; x <= cx + radius; x++) {
+          const dx = x - cx;
+          const dy = y - cy;
+          if (dx * dx + dy * dy > radius * radius) continue;
+          if (!rng.chance(0.3)) continue;
+          // Wrapped in x, so a patch on the seam continues into the next module.
+          canvas.plot(((x % canvas.width) + canvas.width) % canvas.width, y, tone(ramp, patch));
+        }
+      }
+    }
   }
 
-  grain(canvas, rng, ramp, style === 'office' || style === 'capitol_records' ? 0.03 : 0.06);
+  grain(canvas, rng, ramp, style === 'office' || style === 'capitol_records' ? 0.03 : 0.05);
 }
 
 // ---------------------------------------------------------------------------
@@ -185,6 +264,16 @@ interface DrawnPiece {
   windows: readonly WindowFrame[];
 }
 
+/**
+ * Where a storey's glazing sits, in metres above the floor below it.
+ *
+ * Named rather than repeated, because "the windows line up between storeys" is the thing
+ * a facade most obviously fails at when each piece picks its own numbers — and the kit
+ * draws four generic styles that all have to stack on each other.
+ */
+const SILL_M = 0.95;
+const HEAD_M = 2.55;
+
 /** An upper storey. */
 function forgeFloor(style: BuildingStyle, variant: number): DrawnPiece {
   const canvas = new PixelCanvas(MODULE_PX, FLOOR_PX);
@@ -193,50 +282,63 @@ function forgeFloor(style: BuildingStyle, variant: number): DrawnPiece {
   const ramp = WALL_RAMP[style];
   const windows: WindowFrame[] = [];
 
+  const sillY = FLOOR_PX - m(SILL_M);
+  const headY = FLOOR_PX - m(HEAD_M);
+  const openingH = sillY - headY;
+
   if (style === 'office') {
-    // A curtain wall. Big enough on both axes to land on any of plain, a single
-    // mullion or a full cross grid — an office tower is exactly the style where a mix
-    // of all three across the kit's builds reads as real variety rather than a bug.
-    windows.push(window(canvas, 3, 6, MODULE_PX - 6, FLOOR_PX - 14, ramp, undefined, rng));
+    // A curtain wall: glass from pier to pier, which is the whole point of a frame
+    // building. 1.7 m of it, floor to spandrel.
+    windows.push(window(canvas, m(0.15), m(0.2), MODULE_PX - m(0.3), FLOOR_PX - m(0.75), ramp, undefined, rng));
   } else if (style === 'moderne') {
     // Tall narrow ribbon windows either side of the centre flute, a chrome mullion
     // between them. Narrow enough that they never divide on the column axis, so they
     // never come back as a cross — only ever plain or split into horizontal lights.
-    windows.push(window(canvas, 6, 6, 8, FLOOR_PX - 16, ramp, undefined, rng));
-    windows.push(window(canvas, MODULE_PX - 14, 6, 8, FLOOR_PX - 16, ramp, undefined, rng));
-    canvas.vLine(Math.floor(MODULE_PX / 2), 6, FLOOR_PX - 16, 'chrome_01');
+    const ribbon = m(0.42);
+    windows.push(window(canvas, m(0.3), headY, ribbon, openingH, ramp, undefined, rng));
+    windows.push(window(canvas, MODULE_PX - m(0.3) - ribbon, headY, ribbon, openingH, ramp, undefined, rng));
+    canvas.fillRect(Math.floor(MODULE_PX / 2) - m(0.03), headY, m(0.06), openingH, 'chrome_01');
   } else if (style === 'capitol_records') {
-    // Round portholes — the building's real windows are circular.
-    porthole(canvas, 10, 16, 4, tone(ramp, 'highlight'));
-    porthole(canvas, 22, 16, 4, tone(ramp, 'highlight'));
+    // Round portholes — the building's real windows are circular. Half a metre across.
+    porthole(canvas, m(0.55), m(1.5), m(0.26), tone(ramp, 'highlight'));
+    porthole(canvas, m(1.45), m(1.5), m(0.26), tone(ramp, 'highlight'));
   } else if (style === 'chinese_theatre') {
-    // A lattice window: a 2x2 grid of small panes behind a gold grid. Each cell is too
-    // small to divide further, so this stays four plain panes rather than becoming a
-    // cross of its own.
+    // A lattice window: a 2x2 grid of small panes behind a gold grid.
+    const cell = m(0.42);
     for (let row = 0; row < 2; row++) {
       for (let col = 0; col < 2; col++) {
-        windows.push(window(canvas, 6 + col * 12, 8 + row * 16, 8, 12, ramp, undefined, rng));
+        windows.push(
+          window(canvas, m(0.42) + col * m(0.66), headY + row * m(0.7), cell, m(0.55), ramp, undefined, rng),
+        );
       }
     }
-    canvas.vLine(MODULE_PX / 2, 6, FLOOR_PX - 12, 'light_amber_02');
-    canvas.hLine(4, FLOOR_PX / 2, MODULE_PX - 8, 'light_amber_02');
+    canvas.fillRect(MODULE_PX / 2 - m(0.03), headY, m(0.06), m(1.4), 'light_amber_02');
+    canvas.fillRect(m(0.35), headY + m(0.66), MODULE_PX - m(0.7), m(0.06), 'light_amber_02');
   } else if (style === 'marquee') {
-    // A plain-ish upper storey — the marquee's whole identity is at street level, so
-    // this only ever splits one way if it splits at all.
-    windows.push(window(canvas, 6, 10, MODULE_PX - 12, 16, ramp, undefined, rng));
+    // A plain-ish upper storey — the marquee's whole identity is at street level.
+    windows.push(window(canvas, m(0.35), headY, MODULE_PX - m(0.7), openingH, ramp, undefined, rng));
   } else if (variant === 1) {
-    // Two square sash windows, the ordinary case. Each is double-hung — an upper and a
-    // lower light divided by a centre rail, the real detail a sash window is known by,
-    // and deliberate rather than left to the random pick every other window here gets.
+    /*
+     * Two double-hung sash windows, the ordinary case: 75 cm of glass apiece with a
+     * centre rail, between a 95 cm sill and a 2.55 m head. They were 8 px wide here,
+     * which in a two-metre module is twelve centimetres — a letterbox, not a window.
+     */
     const sash: WindowPaneGrid = { cols: 1, rows: 2 };
-    windows.push(window(canvas, 5, 10, 8, 14, ramp, sash, rng));
-    windows.push(window(canvas, 19, 10, 8, 14, ramp, sash, rng));
+    const wide = m(0.75);
+    windows.push(window(canvas, m(0.22), headY, wide, openingH, ramp, sash, rng));
+    windows.push(window(canvas, MODULE_PX - m(0.22) - wide, headY, wide, openingH, ramp, sash, rng));
   } else {
-    // A wider opening with a balcony rail under it.
-    windows.push(window(canvas, 6, 8, MODULE_PX - 12, 16, ramp, undefined, rng));
-    canvas.hLine(4, 26, MODULE_PX - 8, 'metal_03');
-    for (let x = 5; x < MODULE_PX - 4; x += 4) canvas.vLine(x, 26, 5, 'metal_02');
-    canvas.hLine(4, 30, MODULE_PX - 8, 'metal_01');
+    // A wider opening — French doors — with a balcony rail across it.
+    windows.push(window(canvas, m(0.3), headY, MODULE_PX - m(0.6), openingH + m(0.5), ramp, undefined, rng));
+
+    const railY = FLOOR_PX - m(0.6);
+    const railH = m(0.55);
+    canvas.fillRect(m(0.16), railY, MODULE_PX - m(0.32), m(0.05), 'metal_03');
+    canvas.hLine(m(0.16), railY, MODULE_PX - m(0.32), 'metal_05');
+    for (let x = m(0.22); x < MODULE_PX - m(0.2); x += m(0.13)) {
+      canvas.fillRect(x, railY, m(0.03), railH, 'metal_02');
+    }
+    canvas.fillRect(m(0.16), railY + railH, MODULE_PX - m(0.32), m(0.05), 'metal_01');
   }
 
   return { canvas, windows };
@@ -250,53 +352,86 @@ function forgeGround(style: BuildingStyle): DrawnPiece {
   const ramp = WALL_RAMP[style];
 
   // A plinth, because a facade that runs straight into the pavement looks unfinished.
-  canvas.fillRect(0, FLOOR_PX - 5, MODULE_PX, 5, tone(ramp, 'shadow'));
-  canvas.hLine(0, FLOOR_PX - 5, MODULE_PX, tone(ramp, 'light'));
+  const plinth = m(0.3);
+  canvas.fillRect(0, FLOOR_PX - plinth, MODULE_PX, plinth, tone(ramp, 'shadow'));
+  canvas.hLine(0, FLOOR_PX - plinth, MODULE_PX, tone(ramp, 'light'));
+  canvas.hLine(0, FLOOR_PX - 1, MODULE_PX, tone(ramp, 'darkest'));
 
   if (style === 'capitol_records') {
-    porthole(canvas, 10, 16, 4, tone(ramp, 'highlight'));
-    porthole(canvas, 22, 16, 4, tone(ramp, 'highlight'));
+    porthole(canvas, m(0.55), m(1.5), m(0.26), tone(ramp, 'highlight'));
+    porthole(canvas, m(1.45), m(1.5), m(0.26), tone(ramp, 'highlight'));
     // Portholes are drawn as circles rather than through `window()`, so they have no
     // frame to declare — the emissive pass finds them by flood fill instead.
     return { canvas, windows: [] };
   }
 
   if (style === 'chinese_theatre') {
-    const lattice = window(canvas, 12, 12, 8, 12, ramp, undefined, rng);
-    drawColonnade(canvas, MODULE_PX, FLOOR_PX - 5, 18);
+    const lattice = window(canvas, m(0.7), m(0.7), m(0.6), m(0.8), ramp, undefined, rng);
+    drawColonnade(canvas, MODULE_PX, FLOOR_PX - plinth, m(1.7));
     // A hanging lantern either side of the window.
-    canvas.fillCircle(5, 10, 2, 'light_amber_01');
-    canvas.fillCircle(27, 10, 2, 'light_amber_01');
+    canvas.fillCircle(m(0.28), m(0.55), m(0.13), 'light_amber_01');
+    canvas.fillCircle(MODULE_PX - m(0.28), m(0.55), m(0.13), 'light_amber_01');
     return { canvas, windows: [lattice] };
   }
 
   if (style === 'marquee') {
-    const frame = window(canvas, 5, 20, MODULE_PX - 10, FLOOR_PX - 30, ramp, undefined, rng);
-    drawMarqueeCanopy(canvas, MODULE_PX, 12);
+    const frame = window(canvas, m(0.3), m(1.3), MODULE_PX - m(0.6), FLOOR_PX - m(1.6), ramp, undefined, rng);
+    drawMarqueeCanopy(canvas, MODULE_PX, m(0.85));
     return { canvas, windows: [frame] };
   }
 
-  // A shopfront is the kit's biggest single pane and the one most worth varying: it is
-  // the window every player sees closest and most often, so it is also the one where
-  // "every stucco shop has the exact same grid" would read as the most repetitive.
-  const frame = window(canvas, 4, 14, MODULE_PX - 8, FLOOR_PX - 24, ramp, undefined, rng);
+  /*
+   * A shopfront: the kit's biggest single pane and the one a player sees closest and most
+   * often. A real one is glass from a 40 cm stallriser up to a fascia at about 2.6 m, so
+   * that is what it is — it used to be 24 px of glass in a 48 px storey, which came out a
+   * third of the height it should have been once the world doubled.
+   */
+  const stall = m(0.4);
+  const glassTop = m(0.85);
+  const frame = window(
+    canvas,
+    m(0.18),
+    glassTop,
+    MODULE_PX - m(0.36),
+    FLOOR_PX - plinth - stall - glassTop,
+    ramp,
+    undefined,
+    rng,
+  );
 
   if (style === 'moderne') {
-    // Streamline speed-lines across the base, the other Moderne signature.
-    canvas.hLine(2, FLOOR_PX - 8, MODULE_PX - 4, 'chrome_00');
-    canvas.hLine(2, FLOOR_PX - 10, MODULE_PX - 4, 'chrome_01');
-    canvas.hLine(2, FLOOR_PX - 12, MODULE_PX - 4, 'chrome_02');
+    // Streamline speed-lines across the fascia, the other Moderne signature.
+    for (let i = 0; i < 3; i++) {
+      canvas.fillRect(m(0.1), m(0.2) + i * m(0.14), MODULE_PX - m(0.2), m(0.05), `chrome_0${2 - i}`);
+    }
   } else if (style !== 'office') {
     /*
-     * A fabric awning. It is the single strongest cue that a ground floor is a shop
-     * rather than a wall with a big window, and at this size it costs four rows.
+     * A fabric awning: the single strongest cue that a ground floor is a shop rather than
+     * a wall with a big window. At 64 px/m it can be a *shape* — a valance that projects,
+     * scalloped along its leading edge and striped across it — rather than the four flat
+     * rows of one colour it used to be.
      */
-    for (let row = 0; row < 4; row++) {
-      const inset = row;
-      canvas.hLine(1 + inset, 9 + row, MODULE_PX - 2 - inset * 2, row < 2 ? 'ui_accent_01' : 'ui_accent_00');
+    const awningY = m(0.5);
+    const drop = m(0.34);
+    for (let row = 0; row < drop; row++) {
+      const t = row / (drop - 1);
+      const inset = Math.round((1 - t) * m(0.1));
+      canvas.hLine(inset, awningY + row, MODULE_PX - inset * 2, t < 0.45 ? 'ui_accent_01' : 'ui_accent_00');
+    }
+    const scallop = m(0.33);
+    for (let x = 0; x < MODULE_PX; x += scallop) {
+      for (let i = 0; i < scallop; i++) {
+        const t = i / (scallop - 1);
+        const dip = Math.round(Math.sin(t * Math.PI) * m(0.07));
+        canvas.fillRect(x + i, awningY + drop, 1, dip, 'ui_accent_00');
+        canvas.plot(x + i, awningY + drop + dip, 'ui_accent_02');
+      }
+    }
+    for (let x = m(0.08); x < MODULE_PX; x += m(0.22)) {
+      canvas.fillRect(x, awningY + m(0.06), m(0.08), drop, 'ui_accent_02');
     }
   } else {
-    canvas.fillRect(0, 8, MODULE_PX, 3, tone(ramp, 'light'));
+    canvas.fillRect(0, m(0.4), MODULE_PX, m(0.12), tone(ramp, 'light'));
   }
 
   return { canvas, windows: [frame] };
@@ -309,47 +444,65 @@ function forgeDoor(style: BuildingStyle): DrawnPiece {
   wall(canvas, style, rng);
   const ramp = WALL_RAMP[style];
 
-  canvas.fillRect(0, FLOOR_PX - 5, MODULE_PX, 5, tone(ramp, 'shadow'));
-  canvas.hLine(0, FLOOR_PX - 5, MODULE_PX, tone(ramp, 'light'));
+  const plinth = m(0.3);
+  canvas.fillRect(0, FLOOR_PX - plinth, MODULE_PX, plinth, tone(ramp, 'shadow'));
+  canvas.hLine(0, FLOOR_PX - plinth, MODULE_PX, tone(ramp, 'light'));
 
   if (style === 'chinese_theatre') {
     // A round moon-gate opening rather than a rectangular door, with a small lattice
-    // transom above it so this piece still has a window to light at dusk like every
-    // other one in the kit.
+    // transom above it so this piece still has a window to light at dusk.
     const centreX = Math.floor(MODULE_PX / 2);
-    const centreY = FLOOR_PX - 12;
-    const transom = window(canvas, centreX - 5, 2, 10, 8, ramp, undefined, rng);
-    canvas.vLine(centreX, 2, 8, 'light_amber_02');
-    canvas.fillCircle(centreX, centreY, 11, tone(ramp, 'darkest'));
-    canvas.fillCircle(centreX, centreY, 9, 'wood_02');
-    canvas.strokeCircle(centreX, centreY, 11, 'light_amber_02');
-    canvas.fillRect(centreX - 3, FLOOR_PX - 3, 6, 3, tone(ramp, 'light'));
+    const centreY = FLOOR_PX - m(0.85);
+    const transom = window(canvas, centreX - m(0.32), m(0.2), m(0.64), m(0.45), ramp, undefined, rng);
+    canvas.fillRect(centreX - m(0.03), m(0.2), m(0.06), m(0.45), 'light_amber_02');
+    canvas.fillCircle(centreX, centreY, m(0.72), tone(ramp, 'darkest'));
+    canvas.fillCircle(centreX, centreY, m(0.6), 'wood_02');
+    canvas.strokeCircle(centreX, centreY, m(0.72), 'light_amber_02');
+    canvas.fillRect(centreX - m(0.2), FLOOR_PX - m(0.12), m(0.4), m(0.12), tone(ramp, 'light'));
     return { canvas, windows: [transom] };
   }
 
-  const doorWidth = 12;
+  // A real doorway: 90 cm wide, 2.1 m to the head, set into a reveal.
+  const doorWidth = m(0.9);
   const doorX = Math.floor((MODULE_PX - doorWidth) / 2);
-  const doorTop = 18;
+  const doorTop = FLOOR_PX - plinth - m(2.1);
+  const reveal = m(0.08);
 
-  // A recess, so the door reads as set into the wall rather than painted on it.
-  canvas.fillRect(doorX - 2, doorTop - 2, doorWidth + 4, FLOOR_PX - doorTop, tone(ramp, 'darkest'));
-  canvas.fillRect(doorX, doorTop, doorWidth, FLOOR_PX - doorTop - 3, 'wood_02');
-  canvas.vLine(doorX, doorTop, FLOOR_PX - doorTop - 3, 'wood_03');
-  canvas.vLine(doorX + doorWidth - 1, doorTop, FLOOR_PX - doorTop - 3, 'wood_01');
+  canvas.fillRect(doorX - reveal, doorTop - reveal, doorWidth + reveal * 2, FLOOR_PX - doorTop, tone(ramp, 'darkest'));
+  canvas.fillRect(doorX, doorTop, doorWidth, FLOOR_PX - doorTop - plinth / 2, 'wood_02');
+  canvas.fillRect(doorX, doorTop, m(0.04), FLOOR_PX - doorTop - plinth / 2, 'wood_03');
+  canvas.fillRect(doorX + doorWidth - m(0.04), doorTop, m(0.04), FLOOR_PX - doorTop - plinth / 2, 'wood_01');
+
+  /*
+   * Two raised panels in the leaf. A flat slab of `wood_02` a metre wide is a plank; the
+   * panels are what make it a door, and they cost two rectangles each.
+   */
+  for (const [top, height] of [
+    [doorTop + m(0.22), m(0.62)],
+    [doorTop + m(1.0), m(0.85)],
+  ] as const) {
+    canvas.fillRect(doorX + m(0.14), top, doorWidth - m(0.28), height, 'wood_01');
+    canvas.fillRect(doorX + m(0.18), top + m(0.04), doorWidth - m(0.36), height - m(0.08), 'wood_02');
+    canvas.hLine(doorX + m(0.14), top, doorWidth - m(0.28), 'wood_00');
+    canvas.hLine(doorX + m(0.14), top + height, doorWidth - m(0.28), 'wood_03');
+  }
 
   // A fanlight over the door, in the glass ramp so it lights with everything else.
-  canvas.fillRect(doorX + 1, doorTop + 2, doorWidth - 2, 5, 'glass_01');
-  canvas.hLine(doorX + 1, doorTop + 2, doorWidth - 2, 'glass_03');
+  canvas.fillRect(doorX, doorTop - m(0.42), doorWidth, m(0.34), 'glass_01');
+  canvas.hLine(doorX, doorTop - m(0.42), doorWidth, 'glass_03');
+  canvas.fillRect(doorX + doorWidth / 2 - m(0.02), doorTop - m(0.42), m(0.04), m(0.34), 'wood_00');
 
-  // The handle, and a step up off the pavement. Moderne and the marquee get a chrome
-  // surround instead of a plain one, matching their glossier street level.
+  // Moderne and the marquee get a chrome surround instead of a plain one.
   if (style === 'moderne' || style === 'marquee') {
-    canvas.hLine(doorX - 2, doorTop - 2, doorWidth + 4, 'chrome_02');
-    canvas.vLine(doorX - 2, doorTop - 2, FLOOR_PX - doorTop, 'chrome_01');
-    canvas.vLine(doorX + doorWidth + 1, doorTop - 2, FLOOR_PX - doorTop, 'chrome_01');
+    canvas.fillRect(doorX - reveal, doorTop - m(0.5), doorWidth + reveal * 2, m(0.06), 'chrome_02');
+    canvas.fillRect(doorX - reveal, doorTop - m(0.5), m(0.05), FLOOR_PX - doorTop + m(0.5), 'chrome_01');
+    canvas.fillRect(doorX + doorWidth + reveal - m(0.05), doorTop - m(0.5), m(0.05), FLOOR_PX - doorTop + m(0.5), 'chrome_01');
   }
-  canvas.fillRect(doorX + doorWidth - 4, doorTop + 14, 2, 2, 'chrome_02');
-  canvas.fillRect(doorX - 3, FLOOR_PX - 3, doorWidth + 6, 3, tone(ramp, 'light'));
+
+  // The handle, and a step up off the pavement.
+  canvas.fillRect(doorX + doorWidth - m(0.18), doorTop + m(1.1), m(0.08), m(0.12), 'chrome_02');
+  canvas.fillRect(doorX - m(0.16), FLOOR_PX - m(0.12), doorWidth + m(0.32), m(0.12), tone(ramp, 'light'));
+  canvas.hLine(doorX - m(0.16), FLOOR_PX - m(0.12), doorWidth + m(0.32), tone(ramp, 'highlight'));
 
   // The fanlight is a bare rectangle of glass rather than a framed `window()`, so like
   // the portholes it declares nothing and is found by flood fill.
@@ -372,30 +525,57 @@ function forgeRoof(style: BuildingStyle): PixelCanvas {
   }
 
   if (style === 'brick') {
-    // A stepped cornice. Older commercial frontages are read by their cornice line.
-    canvas.fillRect(0, 6, MODULE_PX, ROOF_PX - 6, tone(ramp, 'base'));
-    canvas.fillRect(0, 4, MODULE_PX, 2, tone(ramp, 'light'));
-    canvas.fillRect(1, 2, MODULE_PX - 2, 2, tone(ramp, 'light'));
-    canvas.hLine(0, 6, MODULE_PX, tone(ramp, 'darkest'));
+    /*
+     * A bracketed cornice. Older commercial frontages are read by their cornice line, and
+     * at a full metre of cap there is finally room for the thing that actually says
+     * "cornice": modillion brackets under a projecting bed mould.
+     */
+    canvas.fillRect(0, m(0.45), MODULE_PX, ROOF_PX - m(0.45), tone(ramp, 'base'));
+    for (let x = m(0.08); x < MODULE_PX; x += m(0.26)) {
+      canvas.fillRect(x, m(0.5), m(0.12), m(0.35), tone(ramp, 'shadow'));
+      canvas.vLine(x, m(0.5), m(0.35), tone(ramp, 'light'));
+    }
+    canvas.fillRect(0, m(0.3), MODULE_PX, m(0.2), tone(ramp, 'light'));
+    canvas.hLine(0, m(0.3), MODULE_PX, tone(ramp, 'highlight'));
+    canvas.fillRect(m(0.05), m(0.12), MODULE_PX - m(0.1), m(0.18), tone(ramp, 'base'));
+    canvas.hLine(m(0.05), m(0.12), MODULE_PX - m(0.1), tone(ramp, 'highlight'));
+    canvas.hLine(0, m(0.45), MODULE_PX, tone(ramp, 'darkest'));
   } else if (style === 'moderne') {
     // A three-step ziggurat crown, the Art Deco skyscraper silhouette in miniature.
-    canvas.fillRect(0, 10, MODULE_PX, 6, tone(ramp, 'base'));
-    canvas.fillRect(3, 6, MODULE_PX - 6, 4, tone(ramp, 'light'));
-    canvas.fillRect(7, 2, MODULE_PX - 14, 4, tone(ramp, 'highlight'));
-    canvas.hLine(7, 2, MODULE_PX - 14, 'chrome_02');
+    canvas.fillRect(0, m(0.6), MODULE_PX, ROOF_PX - m(0.6), tone(ramp, 'base'));
+    canvas.fillRect(m(0.14), m(0.34), MODULE_PX - m(0.28), m(0.26), tone(ramp, 'light'));
+    canvas.fillRect(m(0.34), m(0.1), MODULE_PX - m(0.68), m(0.24), tone(ramp, 'highlight'));
+    canvas.fillRect(m(0.34), m(0.1), MODULE_PX - m(0.68), m(0.05), 'chrome_02');
+    // A chrome fin at the centre, which is what a Moderne parapet does.
+    canvas.fillRect(MODULE_PX / 2 - m(0.04), 0, m(0.08), m(0.34), 'chrome_01');
+    canvas.vLine(MODULE_PX / 2 - m(0.04), 0, m(0.34), 'chrome_03');
   } else {
-    // A flat parapet with a lighter coping along the top.
-    canvas.fillRect(0, 4, MODULE_PX, ROOF_PX - 4, tone(ramp, 'base'));
-    canvas.hLine(0, 4, MODULE_PX, tone(ramp, 'highlight'));
-    canvas.hLine(0, 5, MODULE_PX, tone(ramp, 'light'));
+    /*
+     * A flat parapet with a projecting coping. The coping is the part that matters: a
+     * parapet is a low wall standing above the roof, and what reads as its thickness is
+     * the stone cap oversailing it with a shadow underneath.
+     */
+    canvas.fillRect(0, m(0.28), MODULE_PX, ROOF_PX - m(0.28), tone(ramp, 'base'));
+    canvas.fillRect(0, m(0.28), MODULE_PX, m(0.06), tone(ramp, 'darkest'));
+    canvas.fillRect(0, m(0.12), MODULE_PX, m(0.16), tone(ramp, 'light'));
+    canvas.hLine(0, m(0.12), MODULE_PX, tone(ramp, 'highlight'));
+    // Weathering down the face: a parapet is the wettest part of a building.
+    for (let x = 0; x < MODULE_PX; x += m(0.5)) {
+      if (!rng.chance(0.4)) continue;
+      canvas.fillRect(x + rng.int(0, m(0.3)), m(0.34), m(0.03), ROOF_PX - m(0.34), tone(ramp, 'shadow'));
+    }
   }
 
-  grain(canvas, rng, ramp, 0.05);
+  grain(canvas, rng, ramp, 0.04);
 
   if (style === 'office') {
-    // A rooftop plant box, offset from the module edges so a run of them is not a wall.
-    canvas.fillRect(10, 0, 12, 5, 'metal_02');
-    canvas.hLine(10, 0, 12, 'metal_04');
+    // Rooftop plant, offset from the module edges so a run of them is not a wall.
+    canvas.fillRect(m(0.5), m(0.4), m(0.8), m(0.4), 'metal_02');
+    canvas.hLine(m(0.5), m(0.4), m(0.8), 'metal_04');
+    for (let x = m(0.56); x < m(1.3); x += m(0.1)) canvas.vLine(x, m(0.44), m(0.32), 'metal_01');
+    // A vent stack beside it.
+    canvas.fillRect(m(1.5), m(0.2), m(0.12), m(0.6), 'metal_03');
+    canvas.fillRect(m(1.46), m(0.16), m(0.2), m(0.08), 'metal_04');
     canvas.outline('ink');
   }
 

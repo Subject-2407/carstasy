@@ -70,7 +70,7 @@ export type ImpactSide = (typeof ImpactSide)[keyof typeof ImpactSide];
  * 0.62 was outside that window by five millimetres: it satisfied the second and quietly
  * failed the first, so a car stopped half way across the road was hit by nothing at all.
  */
-export const VEHICLE_LATERAL_EXTENT_M = 0.7;
+export const VEHICLE_LATERAL_EXTENT_M = 0.62;
 
 /** The minimum a collidable thing must tell the solver about itself. */
 export interface CollisionBody {

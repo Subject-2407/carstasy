@@ -26,7 +26,7 @@
  * painted on.
  */
 
-import { PART_SLOTS, PartSlot } from '@carstasy/shared-types';
+import { PART_SLOTS, PartSlot, PartSlotGroup } from '@carstasy/shared-types';
 import type { PartCategory } from '@carstasy/shared-types';
 
 /**
@@ -38,12 +38,15 @@ import type { PartCategory } from '@carstasy/shared-types';
  */
 export const BODY_SPRITE_LAYER = 20;
 
-/** Which garage menu a slot appears under. */
-export const PartSlotGroup = {
-  Body: 'body',
-  Performance: 'performance',
-} as const;
-export type PartSlotGroup = (typeof PartSlotGroup)[keyof typeof PartSlotGroup];
+/*
+ * Which garage menu a slot appears under.
+ *
+ * Re-exported rather than declared. It moved into `shared-types` when `VehicleModel`
+ * gained `modifiableGroups` — a vehicle declares which groups it will accept a change
+ * in, and the type of that field has to live where the model does. Two declarations of
+ * the same vocabulary is exactly the second representation the architecture contract forbids.
+ */
+export { PartSlotGroup } from '@carstasy/shared-types';
 
 export interface PartSlotInfo {
   slot: PartSlot;
@@ -65,6 +68,12 @@ export interface PartSlotInfo {
    * A car without a gearbox is not a build, it is a bug — so those slots always carry
    * at least the factory item, and the garage refuses to leave them empty. A car
    * without a spoiler is just a car.
+   *
+   * **Panels are no longer required.** They were, while every car was cut the same way;
+   * they stopped being when the Seiran turned out to have one `Widebody` flank and no
+   * boot lid at all. Which panels a vehicle has is the vehicle's own business, declared
+   * by its attachment points — requiring a slot globally would require every future
+   * vehicle to have been drawn the same way as the first one.
    */
   required: boolean;
   description: string;
@@ -132,8 +141,40 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     group: PartSlotGroup.Body,
     typicalCategory: 'hybrid',
     spriteLayer: 28,
-    required: true,
+    required: false,
     description: 'What a wide wheel needs before it will fit under the arch.',
+  },
+  /*
+   * Same layer as `Fender`, and that is the point: on a car whose flank is one pressing
+   * the two are alternatives, not neighbours. A vehicle declares one or the other by
+   * which attachment point it has.
+   */
+  [PartSlot.Widebody]: {
+    slot: PartSlot.Widebody,
+    displayName: 'Widebody',
+    group: PartSlotGroup.Body,
+    typicalCategory: 'hybrid',
+    spriteLayer: 28,
+    required: false,
+    description: 'The whole flank, arch lips included. What a flare bulges out of.',
+  },
+  [PartSlot.Grille]: {
+    slot: PartSlot.Grille,
+    displayName: 'Grille',
+    group: PartSlotGroup.Body,
+    typicalCategory: 'hybrid',
+    spriteLayer: 25,
+    required: false,
+    description: 'The front intake. Black on a red car, and how much air gets in.',
+  },
+  [PartSlot.Pillar]: {
+    slot: PartSlot.Pillar,
+    displayName: 'Pillars',
+    group: PartSlotGroup.Body,
+    typicalCategory: 'cosmetic',
+    spriteLayer: 35,
+    required: false,
+    description: 'Gloss black uprights and window frames. Not the painted surround.',
   },
   [PartSlot.Door]: {
     slot: PartSlot.Door,
@@ -143,6 +184,33 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     spriteLayer: 30,
     required: true,
     description: 'Heavy, and full of things a racer takes out.',
+  },
+  [PartSlot.RearQuarter]: {
+    slot: PartSlot.RearQuarter,
+    displayName: 'Rear Quarter',
+    group: PartSlotGroup.Body,
+    typicalCategory: 'hybrid',
+    spriteLayer: 27,
+    required: false,
+    description: 'The wing over the back wheel, and the C-pillar that lands on it.',
+  },
+  [PartSlot.Boot]: {
+    slot: PartSlot.Boot,
+    displayName: 'Boot Lid',
+    group: PartSlotGroup.Body,
+    typicalCategory: 'hybrid',
+    spriteLayer: 29,
+    required: false,
+    description: 'The rear deck. Where a ducktail goes, and where weight comes off.',
+  },
+  [PartSlot.Rocker]: {
+    slot: PartSlot.Rocker,
+    displayName: 'Rocker',
+    group: PartSlotGroup.Body,
+    typicalCategory: 'hybrid',
+    spriteLayer: 21,
+    required: false,
+    description: 'The sill between the arches — structure, not trim. A skirt bolts to it.',
   },
   [PartSlot.BodyKit]: {
     slot: PartSlot.BodyKit,
@@ -207,6 +275,20 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     required: true,
     description: 'Tint and material. Polycarbonate is light and scratches.',
   },
+  [PartSlot.WindowTint]: {
+    slot: PartSlot.WindowTint,
+    displayName: 'Window Tint',
+    group: PartSlotGroup.Body,
+    typicalCategory: 'cosmetic',
+    /*
+     * No layer of its own: a film is not a thing you can see the edge of, it is what
+     * colour the glass already in the car is. It speaks to the `glass` tint channel and
+     * the glazing layer wears the answer.
+     */
+    spriteLayer: null,
+    required: false,
+    description: 'A film over whatever glass is fitted. Hue and darkness, bought together.',
+  },
   [PartSlot.Headlight]: {
     slot: PartSlot.Headlight,
     displayName: 'Headlights',
@@ -214,7 +296,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'cosmetic',
     spriteLayer: 62,
     required: true,
-    description: 'Colour and throw. Drawn emissive, so night is when they matter.',
+    description: 'Colour and throw. The lens lights over the housing, day or night.',
   },
   [PartSlot.Taillight]: {
     slot: PartSlot.Taillight,
@@ -272,12 +354,27 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
   },
   [PartSlot.Paint]: {
     slot: PartSlot.Paint,
-    displayName: 'Paint',
+    displayName: 'Finish',
     group: PartSlotGroup.Body,
     typicalCategory: 'cosmetic',
     spriteLayer: null,
     required: true,
-    description: 'A runtime tint on the body, never a second copy of the artwork.',
+    description: 'Gloss, matte, metallic, pearl or chrome. How the colour is laid on.',
+  },
+  [PartSlot.PaintColour]: {
+    slot: PartSlot.PaintColour,
+    displayName: 'Colour',
+    group: PartSlotGroup.Body,
+    typicalCategory: 'cosmetic',
+    /*
+     * No layer, for the same reason the finish has none: a colour is not drawn, it is a
+     * runtime tint on every panel that takes the paint. It speaks to the `body` channel
+     * and the whole silhouette wears the answer at once, which is what keeps a repaint
+     * from being a hundred and sixty copies of the artwork.
+     */
+    spriteLayer: null,
+    required: true,
+    description: 'What colour the car is. A tint on the neutral bodywork, never a repaint.',
   },
   [PartSlot.Wheel]: {
     slot: PartSlot.Wheel,
