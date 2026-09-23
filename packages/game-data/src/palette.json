@@ -195,7 +195,7 @@
     },
     "glazing": {
       "kind": "shade",
-      "description": "Vehicle glazing. Neutral for the same reason `bodybase` is: the glass sheet is drawn in these greys and coloured at runtime by a glazing tint, so a bronze film comes out bronze instead of olive. The stock tint is #8dddff, the illustration's own glass hue.",
+      "description": "Vehicle glazing. Neutral for the same reason `bodybase` is: the glass sheet is drawn in these greys and coloured at runtime by a glazing tint, so a bronze film comes out bronze instead of olive. The stock tint is #8a939b, a neutral grey matching real automotive glass.",
       "colours": [
         "#313943",
         "#495560",
@@ -206,9 +206,9 @@
     },
     "glazing_film": {
       "kind": "semantic",
-      "description": "Glazing films. Not colours anything is drawn in: these are the *tints* a window part multiplies the neutral glass sheet by. Entry 0 is the illustration's own glass hue and reproduces the reference exactly; the rest are what you buy.",
+      "description": "Glazing films. Not colours anything is drawn in: these are the *tints* a window part multiplies the neutral glass sheet by. Entry 0 is the stock neutral grey glass every car ships with; the rest are what you buy.",
       "colours": [
-        "#8dddff",
+        "#8a939b",
         "#2c343e",
         "#e8964a",
         "#7ae0b4"
