@@ -196,8 +196,8 @@ export const TRIM_PARTS: readonly PartDefinition[] = Object.freeze([
      * The one layer with a tint channel of its own. Glass is a second material with two
      * dials — a film colour and a darkness — and a player sets them independently of the
      * body colour, so it cannot be expressed as `tintable: true`. The sprite is drawn
-     * neutral and the stock tint is the illustration's own glass hue; the opacity is what
-     * makes the cabin behind it show through.
+     * neutral and the stock tint is a neutral grey; the opacity is what makes the cabin
+     * behind it show through.
      */
     sprite: {
       variant: 'stock',

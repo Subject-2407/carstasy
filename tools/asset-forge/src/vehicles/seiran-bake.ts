@@ -61,8 +61,8 @@ export const SHADOW_RUNS: readonly number[] = [426,0,0,0,109,1,0,1,175,0,0,0,181
  *
  * The glass sprite is drawn *neutral* and coloured at runtime, for the same reason the
  * bodywork ramp is neutral: the tint is a multiply, so any colour left in the sprite is
- * a ceiling the tint can never get past. This pair reproduces the illustration exactly;
- * changing either is what a tint or a privacy film does.
+ * a ceiling the tint can never get past. This pair is the stock neutral grey glass every
+ * car ships with; changing either is what a tint or a privacy film does.
  */
-export const GLASS_TINT = 0x8dddff;
+export const GLASS_TINT = 0x8a939b;
 export const GLASS_OPACITY = 0.588235;
