@@ -6,7 +6,9 @@
  */
 
 import Phaser from 'phaser';
-import { NATIVE_HEIGHT, NATIVE_WIDTH, getPaletteColour } from '@carstasy/game-data';
+import { getPaletteColour } from '@carstasy/game-data';
+import { computeRenderSurface } from './pixel-scale.js';
+import { setRenderSurface } from './viewport.js';
 import { BootScene } from '../scenes/boot-scene.js';
 import { DrivingScene } from '../scenes/driving-scene.js';
 import { WorldScene } from '../scenes/world-scene.js';
@@ -14,11 +16,22 @@ import { DebugOverlayScene } from '../scenes/debug-overlay-scene.js';
 import { VersionOverlayScene } from '../scenes/version-overlay-scene.js';
 
 export function createGameConfig(parent: HTMLElement): Phaser.Types.Core.GameConfig {
+  /*
+   * The frame the window gives us, not the reference frame. Sized here as well as in
+   * `attachViewportScaling` so the very first frame Phaser draws is already the right
+   * shape — creating the game at 1920 x 1080 and resizing it a tick later showed as a
+   * visible reflow of the boot screen on every load.
+   */
+  const surface = computeRenderSurface(window.innerWidth, window.innerHeight);
+  // Published before any scene is constructed, so the first layout any of them computes
+  // is already against the real frame.
+  setRenderSurface(surface);
+
   return {
     type: Phaser.AUTO,
     parent,
-    width: NATIVE_WIDTH,
-    height: NATIVE_HEIGHT,
+    width: surface.width,
+    height: surface.height,
 
     // Sets nearest-neighbour sampling and disables antialiasing across the renderer.
     pixelArt: true,
@@ -31,7 +44,7 @@ export function createGameConfig(parent: HTMLElement): Phaser.Types.Core.GameCon
       // introduce a fractional scale and blur the pixel grid.
       mode: Phaser.Scale.NONE,
       autoCenter: Phaser.Scale.NO_CENTER,
-      zoom: 1,
+      zoom: surface.zoom,
     },
 
     render: {

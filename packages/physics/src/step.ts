@@ -59,8 +59,11 @@ import {
   computeAxleLoads,
   computeLongitudinalForce,
   computeSlipRatio,
+  effectiveChassisMass,
   effectiveWheelInertia,
   resolveWheelSpeed,
+  settleFreeWheel,
+  tyreDampingNPerMsPerSecond,
   tyreDampingNmPerRadPerSecond,
   wheelSideInertia,
 } from './tyre.js';
@@ -162,6 +165,14 @@ export interface StepTelemetry {
   stalled: boolean;
   /** Set on the tick the engine was started. */
   started: boolean;
+  /**
+   * Set on the tick the engine was switched off at the key.
+   *
+   * Distinct from simply reading `!engineRunning`, and distinct from a stall: a car that
+   * has been turned off deliberately should wind down rather than cough, and the two
+   * arrive at the same state by different routes.
+   */
+  stopped: boolean;
   /** Set on the tick facing flipped. */
   facingFlipped: boolean;
   perfectShift: PerfectShiftOutcome;
@@ -419,14 +430,75 @@ export function stepVehicle(
       : steerIntent;
 
   /*
-   * The starter has its own control. It used to share `interact`, on the reasoning that
+   * The ignition has its own control. It used to share `interact`, on the reasoning that
    * there is nothing else to interact with while driving — which stopped being true the
    * moment `interact` also meant "get out of the car", and the two then did opposite
    * things on the same button.
+   *
+   * **It is a key, and a key turns both ways.** For a long time this could only ever
+   * *start* an engine: there was no path in the whole simulation from running to not
+   * running except stalling it, so a parked car idled forever and the control appeared
+   * to do nothing to anyone who had not first botched a clutch.
+   *
+   * The two directions are not symmetrical, and pretending they were is the trap here.
+   * Switching off happens the moment the key turns, so it reads the **edge** — a toggle
+   * on the level would flip once per tick for as long as the key was down. Starting
+   * cannot read the edge, because the conditions for it are not all true yet on the tick
+   * the key moves: the clutch pedal takes about a third of a second to travel far enough
+   * for `canStartEngine` to allow a crank, so an edge-only starter is refused on its one
+   * attempt and nothing happens at all.
+   *
+   * So the edge decides the *direction* and `ignitionCranking` carries it: turn the key
+   * on a running engine and it stops, turn it on a dead one and the starter cranks for
+   * as long as you hold it. That is also what stops the two fighting — without the latch,
+   * the level would restart the engine on the tick after the shut-off killed it.
+   *
+   * A crank that catches does **not** end the crank, and that is not an oversight. The
+   * earliest tick `canStartEngine` allows one is the tick the clutch passes the
+   * threshold, and at that point it is still feeding enough torque into a stationary car
+   * in first to drag the engine straight back under `stallRpm` — it fires and dies in the
+   * same tick. Holding the key through that is what a real starter does and what the
+   * player is already doing; the guard below simply refuses to crank an engine that is
+   * running, so there is nothing to stop.
    */
+  const ignitionTurned = input.startEngine && !state.ignitionHeld;
+  state.ignitionHeld = input.startEngine;
+
   let started = false;
+  let stopped = false;
+  if (ignitionTurned && state.engineRunning) {
+    /*
+     * Switching off is never refused. A running engine can always be killed — that is
+     * what an ignition *is* — and the conditions below guard the other direction only,
+     * where they stop a restart launching the car forward. Doing it in gear at speed is
+     * allowed and lands the car in the state a stall already produces, so nothing
+     * downstream meets anything it has not seen before.
+     *
+     * The key goes all the way back to off, so the car loses its power as well as its
+     * engine. That is the difference between this and a stall, which leaves the key in
+     * run: a stalled car keeps its headlights on the battery and a switched-off one goes
+     * dark, and one bit could not have said both.
+     */
+    state.engineRunning = false;
+    state.electricalOn = false;
+    state.revLimiterLatched = false;
+    state.ignitionCranking = false;
+    stopped = true;
+  } else if (ignitionTurned) {
+    /*
+     * Turning the key the other way passes through run to reach the starter, so the car
+     * has power from the moment the key moves — before the engine catches, and even if
+     * it never does. A crank refused because the clutch is out still leaves the lamps
+     * lit, which is both what a real car does and the only feedback the player gets that
+     * the key did anything at all.
+     */
+    state.electricalOn = true;
+    state.ignitionCranking = true;
+  }
+  if (!input.startEngine) state.ignitionCranking = false;
+
   if (
-    input.startEngine &&
+    state.ignitionCranking &&
     hasUsableEnergy(state.energyMj) &&
     canStartEngine(state.engineRunning, state.gear, state.clutchEngagement)
   ) {
@@ -657,6 +729,7 @@ export function stepVehicle(
     braking,
   );
 
+
   if (solution.synchronizeEngineToWheels && totalRatio !== 0) {
     // Rigid constraint: derive engine speed rather than integrating it, so the two
     // sides cannot drift apart tick by tick.
@@ -732,7 +805,31 @@ export function stepVehicle(
     gradeForceN +
     nonDrivenBrakeForceN +
     turnaroundRealignForceN;
-  const accelerationMs2 = normalizeZero(netForceN / chassis.massKg);
+
+  /*
+   * The chassis's own counterpart to `wheelInertiaKgM2` above — see
+   * `tyreDampingNPerMsPerSecond` for why the body needs the same semi-implicit
+   * treatment the wheel already gets.
+   *
+   * Gated to near-rest rather than applied unconditionally. The instability it guards
+   * against is specifically the one `resolveWheelSpeed`'s brake zero-crossing clamp can
+   * cause: a wheel forced to exactly zero one tick and pulled away from it the next,
+   * which is by construction a near-standstill event — `resolveWheelSpeed` only ever
+   * fires there. Away from rest the chassis is never the marginal degree of freedom
+   * (a heavily-modified launch was checked directly: this term is a fraction of a
+   * percent of chassis mass above walking pace), and folding it in unconditionally
+   * measurably softened ordinary wheelspin — enough to push a shift's resync slip past
+   * `maxSlipRatio` and cost a shift the perfect-shift suite pins as landable. Scoping it
+   * to the regime that actually needs it avoids that cost entirely.
+   */
+  const chassisMassKg = effectiveChassisMass(
+    chassis.massKg,
+    Math.abs(state.velocityMs) < REST_SNAP_SPEED_MS
+      ? tyreDampingNPerMsPerSecond(tyreForceInput, state.velocityMs)
+      : 0,
+    dt,
+  );
+  const accelerationMs2 = normalizeZero(netForceN / chassisMassKg);
 
   const nextVelocity = state.velocityMs + accelerationMs2 * dt;
 
@@ -778,6 +875,22 @@ export function stepVehicle(
     (Math.abs(nextVelocity) < Math.abs(state.velocityMs) || state.velocityMs === 0);
 
   state.velocityMs = crossesRest || settlingToRest ? 0 : nextVelocity;
+
+  /*
+   * A wheel with nothing driving it grips rather than creeping — see `settleFreeWheel`.
+   *
+   * **After** the body is integrated, not up with the rest of the wheel maths. Run
+   * there it compares against the *previous* tick's road speed, and a wheel snapped to
+   * a road speed the car no longer has gains a little rotation every tick instead of
+   * losing it — the creep it exists to remove grew, very slowly, forever.
+   */
+  state.wheelAngularVelocity = settleFreeWheel(
+    state.wheelAngularVelocity,
+    forwardSpeedMs(state.velocityMs, state.facing),
+    tyres.radiusM,
+    totalRatio !== 0 && state.clutchEngagement > 0,
+    REST_SNAP_SPEED_MS,
+  );
   state.previousAccelerationMs2 = accelerationMs2;
   state.positionM += state.velocityMs * dt;
 
@@ -1048,6 +1161,7 @@ export function stepVehicle(
       gearChangeCrunched,
       stalled,
       started,
+      stopped,
       facingFlipped: directionResult.facingFlipped,
       perfectShift,
       lateralMovedM: state.lateralM - lateralBefore,

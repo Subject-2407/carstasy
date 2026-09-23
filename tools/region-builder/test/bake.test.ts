@@ -392,28 +392,44 @@ describe('generation is per chunk, not baked into the package (P2A-T9/T10)', () 
     const factor = layer?.factor ?? 0;
     const { fromPx, toPx } = HOLLYWOOD_LAYOUT.landmarkColumnsPx;
 
+    /*
+     * Checked against `landmarkFramePx`, not `NATIVE_WIDTH`.
+     *
+     * The render surface keeps the reference frame's shape and fits it to the window, so
+     * the number of columns on screen is a property of the player's window: 1,920 at
+     * 1080 rows, 1,688 at 950. Asserting against the widest possible frame is asserting
+     * the thing that does not need to hold — the narrow frame is the one the sign falls
+     * out of, and it fell out of it silently.
+     */
+    const frame = HOLLYWOOD_LAYOUT.landmarkFramePx;
     const overscanPx = CHUNK_WIDTH_M * PIXELS_PER_METER;
     const areaPx = HOLLYWOOD_LAYOUT.widthM * PIXELS_PER_METER;
     for (let px = -overscanPx; px <= areaPx + overscanPx; px += HOLLYWOOD_LAYOUT.districtLengthM * PIXELS_PER_METER) {
       // The camera's left edge, which is what the parallax offset is taken from.
-      const windowLeft = (px - NATIVE_WIDTH / 2) * factor;
+      const windowLeft = (px - frame / 2) * factor;
       const screenFrom = fromPx - windowLeft;
       const screenTo = toPx - windowLeft;
       const atM = (px / PIXELS_PER_METER).toFixed(0);
       expect(screenFrom, `sign runs off the left at ${atM} m`).toBeGreaterThanOrEqual(0);
-      expect(screenTo, `sign runs off the right at ${atM} m`).toBeLessThanOrEqual(NATIVE_WIDTH);
+      expect(screenTo, `sign runs off the right at ${atM} m`).toBeLessThanOrEqual(frame);
     }
   });
 
   it('keeps the further hill layer the slower one', () => {
-    // The relationship to preserve if these are ever retuned: a nearer layer needs a
-    // *wider* panel, not a narrower one, and the ridge is the far one.
+    /*
+     * The relationship to preserve if these are ever retuned: a nearer layer moves faster
+     * and therefore needs a *wider* panel to cross the drive without repeating, and the
+     * ridge is the far one.
+     *
+     * Only the ridge is in `nonRepeatingPanelPx` now. The canyon's requirement passed
+     * what a texture can hold when the render scale doubled — 17,000 pixels — so it
+     * repeats, and the comparison that used to be made between two entries is made
+     * against the requirement itself instead.
+     */
     const far = definition.parallaxLayers.find((l) => l.id === 'skyline_far');
     const canyon = definition.parallaxLayers.find((l) => l.id === 'skyline_canyon');
     expect(far?.factor).toBeLessThan(canyon?.factor ?? 0);
-    expect(HOLLYWOOD_LAYOUT.nonRepeatingPanelPx.skyline_far).toBeLessThan(
-      HOLLYWOOD_LAYOUT.nonRepeatingPanelPx.skyline_canyon,
-    );
+    expect(Object.keys(HOLLYWOOD_LAYOUT.nonRepeatingPanelPx)).toEqual(['skyline_far']);
   });
 
   it('spaces the traffic lights the way an arterial does, not the way a lattice does', () => {

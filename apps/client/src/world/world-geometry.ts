@@ -31,7 +31,7 @@
 
 import { NATIVE_HEIGHT, PIXELS_PER_METER, metresToPixels } from '@carstasy/game-data';
 import { lerp, snapToPixel } from '@carstasy/utilities';
-import { HUD_TOP_PX } from '../ui/hud-layout.js';
+import { hudTopPx } from '../ui/hud-layout.js';
 
 /**
  * The ground row a *baked* region's screen-space offsets were computed against, native
@@ -46,6 +46,15 @@ import { HUD_TOP_PX } from '../ui/hud-layout.js';
  * from the street standing in front of it.
  */
 export const GROUND_SCREEN_Y = Math.round(NATIVE_HEIGHT * 0.6);
+
+/*
+ * Note that this one stays on `NATIVE_HEIGHT` — the *reference* frame — while
+ * `groundScreenYFor` below follows the window. That is the whole point of the pair: the
+ * baked offsets were computed against a fixed row at bake time and cannot move, and the
+ * difference between the two is exactly the shift a scene applies to them
+ * (`WorldScene`'s `bakedOffsetShift`). Making this one dynamic would make the shift zero
+ * and detach every skyline from its street.
+ */
 
 /**
  * Screen row an area's ground plane — world y of zero — is drawn at, native pixels.
@@ -67,7 +76,7 @@ export const GROUND_SCREEN_Y = Math.round(NATIVE_HEIGHT * 0.6);
  * sits on, not who applies it.
  */
 export function groundScreenYFor(nearestSurfaceYM: number): number {
-  return HUD_TOP_PX - Math.round(metresToPixels(nearestSurfaceYM));
+  return hudTopPx() - Math.round(metresToPixels(nearestSurfaceYM));
 }
 
 /** A point in the world, as the renderer needs it. */
@@ -214,6 +223,15 @@ export const DEPTH_BIAS = Object.freeze({
   building: -10,
   /** Props: lights, poles, signs. */
   prop: 0,
+  /**
+   * What an entity casts on the road it is standing on.
+   *
+   * Between the props and the entity itself, so a car's shadow falls over the kerb it is
+   * parked against and under the car it belongs to. It is a depth of its own rather than
+   * a layer inside the car because a shadow belongs to the ground: a car that leaves the
+   * road leaves its shadow behind, and it cannot do that from inside the car's container.
+   */
+  shadow: 5,
   /** Vehicles and avatars. */
   entity: 10,
   /** Effects over an entity. */

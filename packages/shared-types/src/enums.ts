@@ -495,6 +495,42 @@ export const PartSlot = {
   Roof: 'roof',
   Fender: 'fender',
   Door: 'door',
+  /**
+   * The three panels a side view has that the first pass forgot.
+   *
+   * They exist because a car is now *assembled* from its panels rather than drawn as
+   * one body with parts laid over it. That only works if the panels tile the whole
+   * silhouette, and with no boot lid, rear quarter or rocker there were three holes
+   * in the car that nothing owned.
+   *
+   * The Seiran has none of them: its flank is one `Widebody` pressing and its rear deck
+   * belongs to the roof. They stay in the vocabulary because a vehicle declares which
+   * slots it *has* — a three-box saloon with a separate boot lid is a different cut of
+   * the same car — and removing a slot from the enum would be removing it from every
+   * future vehicle as well.
+   */
+  RearQuarter: 'rear_quarter',
+  Boot: 'boot',
+  Rocker: 'rocker',
+  /**
+   * The flank at both ends, arch lips included: front wing, rear quarter and the lip
+   * round both wheel openings, as one pressing.
+   *
+   * Named for what it is *for* rather than what it is. There is no shut line on a car
+   * between a wing and the arch it wraps into, so cutting them apart would have drawn a
+   * seam the car does not have; what a flare replaces is the whole flank.
+   */
+  Widebody: 'widebody',
+  /** The front intake. Black moulding, and it stays black on a red car. */
+  Grille: 'grille',
+  /**
+   * The uprights and window frames, gloss black.
+   *
+   * Not the *surround*: the drip rail and the beltline moulding are pressed steel and
+   * take the paint. What is in here is only what is black on every car whatever colour
+   * the car is.
+   */
+  Pillar: 'pillar',
   /** An all-in-one visual package that resolves into panel parts (§12.2). */
   BodyKit: 'body_kit',
   Spoiler: 'spoiler',
@@ -503,6 +539,16 @@ export const PartSlot = {
   Mirror: 'mirror',
   Seat: 'seat',
   Window: 'window',
+  /**
+   * The film over the glass, not the glass itself.
+   *
+   * Its own slot because a film and a window are two purchases. Folding the tint into
+   * the `window` slot — which is where it started — made "bronze tint" and
+   * "polycarbonate" mutually exclusive for no reason anybody could defend, and meant the
+   * catalogue had to carry a part for every material times every colour times every
+   * darkness. A film is something you have applied to whatever glass is already there.
+   */
+  WindowTint: 'window_tint',
   Headlight: 'headlight',
   Taillight: 'taillight',
   Decal: 'decal',
@@ -512,7 +558,20 @@ export const PartSlot = {
   Accessory: 'accessory',
   /** Stripping the interior out. An item you fit, not a value you tune (§18). */
   InteriorGutting: 'interior_gutting',
+  /** The **finish**: gloss, matte, metallic, pearl, chrome. Not the colour. */
   Paint: 'paint',
+  /**
+   * The colour, which is a different purchase from the finish.
+   *
+   * Two slots rather than one because they are two decisions at a body shop and because
+   * multiplying them is the whole point: thirty-two colours and five finishes is a
+   * hundred and sixty looks out of thirty-seven catalogue entries, where one slot would
+   * have needed a hundred and sixty.
+   *
+   * The colour reaches the car as a runtime tint on the neutral `bodybase` ramp and
+   * never as a second copy of the artwork (SRS 43.1, CLAUDE.md invariant 10).
+   */
+  PaintColour: 'paint_colour',
   Wheel: 'wheel',
 
   // Powertrain and running gear
@@ -536,6 +595,20 @@ export const PartSlot = {
 } as const;
 export type PartSlot = (typeof PartSlot)[keyof typeof PartSlot];
 export const PART_SLOTS = values(PartSlot);
+
+/**
+ * Which garage menu a slot appears under (Vehicle Feature Design §55).
+ *
+ * Here rather than in `game-data`'s slot table because `VehicleModel` names it: a
+ * vehicle declares which groups it will accept a change in, and the type of that field
+ * has to live where the model does.
+ */
+export const PartSlotGroup = {
+  Body: 'body',
+  Performance: 'performance',
+} as const;
+export type PartSlotGroup = (typeof PartSlotGroup)[keyof typeof PartSlotGroup];
+export const PART_SLOT_GROUPS = values(PartSlotGroup);
 
 /** What a part is for (SRS §13.2). A hybrid part changes both look and behaviour. */
 export const PartCategory = {
@@ -618,6 +691,14 @@ export const PanelMaterial = {
   Aluminium: 'aluminium',
   Fiberglass: 'fiberglass',
   CarbonFiber: 'carbon_fiber',
+  /**
+   * Mouldings rather than panels: a grille, a valance, a window frame.
+   *
+   * They are in the panel vocabulary because on a cut-from-one-drawing body they *are*
+   * panels — every pixel of the car belongs to a part — but they are not pressed steel
+   * and they never take the paint.
+   */
+  Plastic: 'plastic',
 } as const;
 export type PanelMaterial = (typeof PanelMaterial)[keyof typeof PanelMaterial];
 export const PANEL_MATERIALS = values(PanelMaterial);

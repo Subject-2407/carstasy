@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PALETTE_HEX_SET, rgbToHex } from '@carstasy/game-data';
+import { PALETTE_HEX_SET, PIXELS_PER_METER, getPaletteColour, rgbToHex } from '@carstasy/game-data';
 import {
   HOLLYWOOD_PROPS,
   PALM_SWAY_FRAMES,
@@ -81,10 +81,42 @@ describe('the Hollywood streetlight', () => {
      */
     const generic = forgeRoadSet().get('light/street_01.png') as PixelCanvas;
     expect(light().toRgba()).not.toEqual(generic.toRgba());
-    // Taller and wider: a fluted post with two bracket globes and an acorn lantern
-    // simply does not fit in the generic fitting's canvas.
-    expect(light().height).toBeGreaterThan(generic.height);
-    expect(light().width).toBeGreaterThan(generic.width);
+
+    /*
+     * Checked as *shape*, not as size.
+     *
+     * This used to assert that the ornate fitting was the taller and wider of the two,
+     * and that held only because the generic one was accidentally 56 px — under a metre,
+     * a bollard rather than a street light. Now that it is the 5.5 m highway fitting it
+     * was always meant to be, it is legitimately the taller of the pair: a cobra head on
+     * a mast arm stands over the carriageway, and a period pedestrian standard does not.
+     * Height was never the difference worth defending anyway.
+     *
+     * What actually distinguishes them is where the light is. The ornate fitting carries
+     * three lamps at head height, symmetrically about its post; the cobra head carries
+     * one, out on an arm over the road. So: the ornate one's lit glass straddles its own
+     * centreline and the generic one's sits entirely to one side of it.
+     */
+    const lampSpan = (canvas: PixelCanvas): { left: boolean; right: boolean } => {
+      const centre = Math.floor(canvas.width / 2);
+      let left = false;
+      let right = false;
+      for (let y = 0; y < canvas.height; y++) {
+        for (let x = 0; x < canvas.width; x++) {
+          const pixel = canvas.get(x, y);
+          if (pixel === null) continue;
+          if (rgbToHex(pixel) !== getPaletteColour('light_head_00').hex) continue;
+          if (x < centre - 4) left = true;
+          if (x > centre + 4) right = true;
+        }
+      }
+      return { left, right };
+    };
+
+    const ornate = lampSpan(light());
+    expect(ornate.left && ornate.right, 'ornate fitting lights both sides of its post').toBe(true);
+    const cobra = lampSpan(generic);
+    expect(cobra.left && cobra.right, 'cobra head lights only one side of its post').toBe(false);
   });
 
   it('stands on the bottom row of its canvas, centred, as StreetView expects', () => {
@@ -194,10 +226,28 @@ describe('the Hollywood palms', () => {
         expect(frame.height).toBe(base.height);
         // Genuinely a different picture...
         expect(frame.toRgba()).not.toEqual(base.toRgba());
-        // ...but only a little: the trunk and crown are unmoved.
-        const differing = countDifferences(base, frame);
-        expect(differing).toBeGreaterThan(0);
-        expect(differing / base.opaqueCount()).toBeLessThan(0.6);
+        expect(countDifferences(base, frame)).toBeGreaterThan(0);
+        /*
+         * ...and the *trunk* is untouched, which is the property that actually matters:
+         * a palm whose trunk moved between frames would read as three palms rather than
+         * one in the wind. Stated as the bottom half of the canvas rather than as a
+         * fraction of the whole picture, because the fronds are most of the pixels and a
+         * global ratio says almost nothing about whether the tree stayed put — it was a
+         * proxy, and it stopped meaning what it used to the moment the fronds were drawn
+         * as finer lines.
+         */
+        let trunkDifferences = 0;
+        for (let y = Math.floor(base.height / 2); y < base.height; y++) {
+          for (let x = 0; x < base.width; x++) {
+            const a = base.get(x, y);
+            const b = frame.get(x, y);
+            if (a === null && b === null) continue;
+            if (a === null || b === null || a.r !== b.r || a.g !== b.g || a.b !== b.b) {
+              trunkDifferences++;
+            }
+          }
+        }
+        expect(trunkDifferences).toBe(0);
       }
     }
   });
@@ -216,8 +266,20 @@ describe('the Hollywood palms', () => {
   it('leaves the region’s own palms untouched', () => {
     // The shared LA set is what DTLA, Beverly Hills, Santa Monica and Venice draw.
     const shared = forgeLosAngelesParallax();
-    expect((shared.get('losangeles/palm_01.png') as PixelCanvas).width).toBe(56);
-    expect((shared.get('losangeles/palm_01.png') as PixelCanvas).height).toBe(200);
+    const regionPalm = shared.get('losangeles/palm_01.png') as PixelCanvas;
+    /*
+     * The region's street palm is 4 m by 7.2, and Hollywood's boulevard one is 5 by 9.2.
+     * The sizes moved together when `palm.ts` stopped drawing through the authored-scale
+     * bridge — both were previously *half* the world size their numbers claimed — but
+     * what this guards is that they are still two different trees drawn by one generator,
+     * which is the whole reason the geometry was extracted into `palm.ts`.
+     */
+    expect(regionPalm.width).toBe(4 * PIXELS_PER_METER);
+    expect(regionPalm.height).toBe(Math.round(7.2 * PIXELS_PER_METER));
+
+    const boulevard = set.get('hollywood/palm_01.png') as PixelCanvas;
+    expect(boulevard.width).toBeGreaterThan(regionPalm.width);
+    expect(boulevard.height).toBeGreaterThan(regionPalm.height);
   });
 });
 
@@ -259,6 +321,64 @@ describe('the surface decals', () => {
 });
 
 describe('the published geometry', () => {
+  it('puts every glow on a lamp, on both the ornate fitting and the generic one', () => {
+    /*
+     * The assertion the pair of canvases being the same size does *not* make.
+     *
+     * A fitting and its emissive companion are drawn from one shared set of lamp
+     * coordinates precisely so they cannot drift, and the reason that matters is that a
+     * glow one pixel off its lamp is invisible until dusk — so nothing in a daytime
+     * screenshot, a size check or a palette check would ever catch it. This walks the
+     * brightest pixels of each overlay and insists there is lamp glass under them.
+     *
+     * Checked on both fittings, because they are two independent drawings of the same
+     * idea and the shared-constant discipline has to hold in both.
+     */
+    const brightest = getPaletteColour('light_head_03').hex;
+    const lampGlass = getPaletteColour('light_head_00').hex;
+
+    const pairs: readonly [string, PixelCanvas, PixelCanvas][] = [
+      [
+        'hollywood streetlight',
+        asset('hollywood/streetlight_01.png'),
+        asset('hollywood/streetlight_glow_01.png'),
+      ],
+      [
+        'generic cobra head',
+        forgeRoadSet().get('light/street_01.png') as PixelCanvas,
+        forgeRoadSet().get('light/street_glow_01.png') as PixelCanvas,
+      ],
+    ];
+
+    for (const [label, fitting, glow] of pairs) {
+      expect(glow.width, label).toBe(fitting.width);
+      expect(glow.height, label).toBe(fitting.height);
+
+      // Where the fitting's unlit glass is.
+      const glass: [number, number][] = [];
+      for (let y = 0; y < fitting.height; y++) {
+        for (let x = 0; x < fitting.width; x++) {
+          const pixel = fitting.get(x, y);
+          if (pixel !== null && rgbToHex(pixel) === lampGlass) glass.push([x, y]);
+        }
+      }
+      expect(glass.length, `${label}: the fitting has unlit lamp glass`).toBeGreaterThan(0);
+
+      let cores = 0;
+      let onLamp = 0;
+      for (let y = 0; y < glow.height; y++) {
+        for (let x = 0; x < glow.width; x++) {
+          const pixel = glow.get(x, y);
+          if (pixel === null || rgbToHex(pixel) !== brightest) continue;
+          cores++;
+          if (glass.some(([gx, gy]) => Math.abs(gx - x) <= 4 && Math.abs(gy - y) <= 4)) onLamp++;
+        }
+      }
+      expect(cores, `${label}: the overlay has a bright core`).toBeGreaterThan(0);
+      expect(onLamp, `${label}: ${onLamp} of ${cores} core pixels sit on lamp glass`).toBe(cores);
+    }
+  });
+
   it('keeps the lamp positions the fitting and its glow are both drawn from', () => {
     expect(HOLLYWOOD_PROPS.streetlight.width).toBe(asset('hollywood/streetlight_01.png').width);
     expect(HOLLYWOOD_PROPS.marqueeSign.width).toBe(asset('hollywood/marquee_sign_01.png').width);

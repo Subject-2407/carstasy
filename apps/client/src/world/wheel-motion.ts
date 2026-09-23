@@ -1,12 +1,35 @@
 /**
  * Rolling wheels: the maths, with no Phaser in it.
  *
- * Two sprites laid over the body's own baked wheels, each showing a pre-rendered
- * rotation frame. Frames rather than `setRotation`, because rotating a texture by an
- * arbitrary angle resamples it and softens every pixel — which CLAUDE.md invariant 8
- * forbids, and which on a twelve-pixel rim is the difference between a wheel and a
- * grey smudge. The rim is four-fold symmetric by design, so the frames span a quarter
- * turn and that quarter is the whole visual cycle.
+ * Two sprites over the body's arches, each **genuinely rotated** — one texture per
+ * rim, turned to whatever angle the wheel is actually at.
+ *
+ * This used to be a six-frame flip-book spanning a quarter turn, and the reason was
+ * sound at the time: rotating a texture by an arbitrary angle resamples it and softens
+ * every pixel, which CLAUDE.md invariant 8 forbids, and on a ten-pixel rim the result
+ * was a grey smudge. Doubling the render scale changed the arithmetic. At twenty-one
+ * pixels across, a wheel drawn from filled wedges and bands two pixels thick survives
+ * nearest-neighbour resampling with its shape intact, while a six-frame cycle of a
+ * five-spoke alloy visibly strobes. The trade ran the other way, so the flip-book went.
+ *
+ * What the forge had to change for this is worth knowing, because it is the whole
+ * reason it works: nothing on the wheel is one pixel wide any more. A one-pixel ring
+ * rotated nine degrees comes out dashed and a one-pixel spoke comes out as dots — not
+ * because the drawing is bad but because that is what resampling does to a feature
+ * thinner than the sample grid.
+ *
+ * **Both axles are counted in the car's own frame, never the world's.** This file
+ * returns turns as seen from behind the wheel — positive is forwards, whichever way the
+ * car is pointing — and `wheel-view.ts` negates them once for a mirrored car. That is
+ * one convention, applied in one place, and it exists because the sim publishes the two
+ * inputs in *different* frames: `wheelAngularVelocity` is already car-local (it is what
+ * `slipRatio` is measured against), while `velocityMs` is signed along world x with its
+ * own documented warning that the sign is direction of travel and not facing.
+ *
+ * Mixing the two is what made a left-facing car's free axle spin backwards: the driven
+ * pair were local and correct, the free pair were world-signed and got negated a second
+ * time by the renderer. `forwardSpeedMs` puts them in the same frame before anything
+ * else happens.
  *
  * **The angles are derived here, not simulated.** The sim integrates one lumped wheel
  * speed, and splitting it per axle in the state would change the determinism hash for
@@ -30,11 +53,8 @@
 
 import { PIXELS_PER_METER } from '@carstasy/game-data';
 import type { VehicleModel } from '@carstasy/shared-types';
-import { Facing } from '@carstasy/shared-types';
 import type { VehicleSimState } from '@carstasy/physics';
-
-/** Frames in the forged rotation set. Matches `WHEEL_FRAME_COUNT` in the forge. */
-export const WHEEL_FRAME_COUNT = 6;
+import { forwardSpeedMs } from '@carstasy/physics';
 
 /**
  * Slip beyond which the tyre is sliding rather than rolling, matching the sim's own
@@ -70,8 +90,15 @@ export function advanceWheels(
   const radiusM = model.tyres.radiusM;
   const circumferenceM = 2 * Math.PI * radiusM;
 
-  // Road speed as an angular rate: what a wheel that is neither driven nor braked does.
-  const rollingTurnsPerSecond = state.velocityMs / circumferenceM;
+  /*
+   * Road speed as an angular rate: what a wheel that is neither driven nor braked does.
+   *
+   * Taken in the car's own frame rather than the world's, because that is the frame
+   * `wheelAngularVelocity` below is already in. `velocityMs` is signed along world x —
+   * negative for anything travelling left, whichever way it is pointing — so using it
+   * raw made the free axle of a left-facing car disagree with the driven one by a sign.
+   */
+  const rollingTurnsPerSecond = forwardSpeedMs(state.velocityMs, state.facing) / circumferenceM;
   // What the sim's own wheel is doing, which is the road speed plus whatever slip.
   const drivenTurnsPerSecond = state.wheelAngularVelocity / (2 * Math.PI);
 
@@ -99,16 +126,17 @@ export function advanceWheels(
 }
 
 /**
- * Which forged frame shows a given angle.
+ * A wheel's angle in radians, for a rotation the renderer can apply directly.
  *
- * Wrapped into a quarter turn first, because that is the rim's period. `Math.floor` of a
- * negative remainder would index backwards, so the modulo is normalised — a car
- * reversing must roll its wheels backwards, not blank them.
+ * Unwrapped turns come in and a bounded angle goes out. Bounding it matters: the turn
+ * count grows without limit as a car drives, and handing a renderer an ever-larger
+ * float eventually costs it precision in exactly the place a wheel's angle is most
+ * visible. The remainder is normalised so a reversing car turns its wheels backwards
+ * rather than jumping a whole revolution.
  */
-export function wheelFrameFor(turns: number): number {
-  const quarters = turns * 4;
-  const wrapped = ((quarters % 1) + 1) % 1;
-  return Math.min(WHEEL_FRAME_COUNT - 1, Math.floor(wrapped * WHEEL_FRAME_COUNT));
+export function wheelAngleRadians(turns: number): number {
+  const wrapped = ((turns % 1) + 1) % 1;
+  return wrapped * Math.PI * 2;
 }
 
 /**
@@ -121,22 +149,18 @@ export function wheelFrameFor(turns: number): number {
 export const DEFAULT_WHEEL_VARIANT = 'steel';
 
 /**
- * Texture keys the wheel set needs, in frame order.
+ * The texture key for a fitted wheel.
  *
- * Keyed by the fitted wheel's variant, because wheels are a part like any other now:
- * `vehicle_sedan_001_wheel_forged_03` is the third frame of the forged rim, and lives
- * at `sprites/components/wheel/forged_03.png`. There is deliberately no separate rule
- * for the factory wheel — it is simply the `steel` variant, which is what keeps the
- * asset resolver down to one branch instead of one plus an exception.
+ * One key, not six. `vehicle_sedan_001_wheel_forged` is the forged rim and lives at
+ * `sprites/components/wheel/forged.png`. There is deliberately no separate rule for
+ * the factory wheel — it is simply the `steel` variant, which is what keeps the asset
+ * resolver down to one branch instead of one plus an exception.
  */
-export function wheelTextureKeys(
+export function wheelTextureKey(
   model: VehicleModel,
   variant: string = DEFAULT_WHEEL_VARIANT,
-): string[] {
-  return Array.from(
-    { length: WHEEL_FRAME_COUNT },
-    (_, frame) => `${model.id}_wheel_${variant}_0${frame + 1}`,
-  );
+): string {
+  return `${model.id}_wheel_${variant}`;
 }
 
 /** Metres a wheel of this model covers per revolution. */

@@ -49,30 +49,31 @@ function walkFor(
 }
 
 describe('avatar scale', () => {
-  it('is 28 native pixels, scale-true against the car', () => {
+  it('is 112 native pixels, scale-true against the car', () => {
     /*
      * The number the whole avatar art set is authored against, and it is derived, not
-     * chosen: 1.75 m at the canonical 16 px/m. The sedan's body is 23 px, so a person
-     * standing beside it clears the roof by five pixels — exactly as they do in life.
+     * chosen: 1.75 m at the canonical 64 px/m. The Seiran's body is 93 px, so a person
+     * standing beside it clears the roof by nineteen pixels — exactly as they do in life.
      */
-    expect(AVATAR_HEIGHT_PX).toBe(28);
+    expect(AVATAR_HEIGHT_PX).toBe(112);
     expect(AVATAR_HEIGHT_M * PIXELS_PER_METER).toBe(AVATAR_HEIGHT_PX);
 
     const sedan = getVehicleSpriteContract('sedan');
     const sedanBodyPx = Math.round(1.45 * PIXELS_PER_METER);
-    expect(AVATAR_HEIGHT_PX - sedanBodyPx).toBe(5);
+    expect(AVATAR_HEIGHT_PX - sedanBodyPx).toBe(19);
     expect(sedan.originY).toBeGreaterThan(0);
   });
 
   it('shares one canvas and origin with every modular part of itself', () => {
     // The same contract idea the vehicle uses: composition needs no offsets, and a
     // replacement part cannot land half a pixel out.
-    expect(AVATAR_SPRITE_CONTRACT.canvasWidth).toBe(32);
-    expect(AVATAR_SPRITE_CONTRACT.canvasHeight).toBe(32);
+    expect(AVATAR_SPRITE_CONTRACT.canvasWidth).toBe(128);
+    expect(AVATAR_SPRITE_CONTRACT.canvasHeight).toBe(128);
     expect(AVATAR_SPRITE_CONTRACT.originX).toBe(AVATAR_SPRITE_CONTRACT.canvasWidth / 2);
-    // Headroom above the figure for hair and hats; one row below for a contact shadow.
-    expect(AVATAR_SPRITE_CONTRACT.originY - AVATAR_HEIGHT_PX).toBe(2);
-    expect(AVATAR_SPRITE_CONTRACT.canvasHeight - AVATAR_SPRITE_CONTRACT.originY).toBe(2);
+    // Headroom above the figure for hair and hats; rows below for a contact shadow.
+    // Doubled with the render scale, so the clearance is the same in metres.
+    expect(AVATAR_SPRITE_CONTRACT.originY - AVATAR_HEIGHT_PX).toBe(8);
+    expect(AVATAR_SPRITE_CONTRACT.canvasHeight - AVATAR_SPRITE_CONTRACT.originY).toBe(8);
   });
 });
 

@@ -24,6 +24,7 @@ import { PART_SLOTS } from '@carstasy/shared-types';
 import type { PartDefinition, PartId, PartSlot, PartTier } from '@carstasy/shared-types';
 import { AERO_PARTS } from './catalogue/aero.js';
 import { BREATHING_PARTS } from './catalogue/breathing.js';
+import { COLOUR_PARTS } from './catalogue/colour.js';
 import { DRIVELINE_PARTS } from './catalogue/driveline.js';
 import { ENGINE_PARTS } from './catalogue/engine.js';
 import { FINISH_PARTS } from './catalogue/finish.js';
@@ -44,6 +45,7 @@ export const PART_CATALOGUE: readonly PartDefinition[] = Object.freeze([
   ...AERO_PARTS,
   ...TRIM_PARTS,
   ...FINISH_PARTS,
+  ...COLOUR_PARTS,
 ]);
 
 const byId = new Map<PartId, PartDefinition>(PART_CATALOGUE.map((part) => [part.id, part]));

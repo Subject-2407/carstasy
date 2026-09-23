@@ -13,10 +13,11 @@
  */
 
 import Phaser from 'phaser';
-import { NATIVE_WIDTH, getPaletteColour } from '@carstasy/game-data';
+import { getPaletteColour } from '@carstasy/game-data';
+import { surfaceWidth } from '../game/viewport.js';
 import { SeatRole } from '@carstasy/shared-types';
 import { GLYPH_HEIGHT, createPixelText, measureText } from './pixel-font.js';
-import { HUD_TOP_PX } from './hud-layout.js';
+import { hudTopPx } from './hud-layout.js';
 
 /** Native pixels between the prompt's text and the edge of its plate. */
 const PADDING_X = 3;
@@ -91,7 +92,7 @@ export class InteractionPrompt {
   private current: string | null = null;
 
   constructor(scene: Phaser.Scene) {
-    const y = HUD_TOP_PX - HUD_GAP_PX;
+    const y = hudTopPx() - HUD_GAP_PX;
 
     this.plate = scene.add
       .rectangle(0, 0, 1, 1, Number.parseInt(getPaletteColour('ui_01').hex.slice(1), 16), 0.85)
@@ -126,8 +127,8 @@ export class InteractionPrompt {
     const width = measureText(text) + PADDING_X * 2;
     const height = GLYPH_HEIGHT + PADDING_Y * 2;
     // Snapped, like everything else that reaches the screen.
-    const centreX = Math.round(NATIVE_WIDTH / 2);
-    const centreY = Math.round(HUD_TOP_PX - HUD_GAP_PX - height / 2);
+    const centreX = Math.round(surfaceWidth() / 2);
+    const centreY = Math.round(hudTopPx() - HUD_GAP_PX - height / 2);
 
     this.plate.setPosition(centreX, centreY).setSize(width, height).setVisible(true);
     this.label.setPosition(centreX, centreY).setVisible(true);

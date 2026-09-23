@@ -22,11 +22,11 @@ import Phaser from 'phaser';
 import type { ParallaxLayer } from '@carstasy/region-schema';
 import type { ParallaxLayerId } from '@carstasy/shared-types';
 import {
-  VIEWPORT_PX,
   layerDepth,
   placeLayer,
   sortedLayers,
   tileCountFor,
+  viewportPx,
 } from './parallax-layout.js';
 
 export interface ParallaxLayerView {
@@ -75,7 +75,7 @@ export interface ParallaxRendererOptions {
    * stands beside its own pavement.
    */
   baseYFor?: (layer: ParallaxLayer) => number;
-  /** Viewport size, native pixels. Defaults to the canonical 640 x 360. */
+  /** Viewport size, native pixels. Defaults to the frame the window currently gives. */
   viewportWidthPx?: number;
   viewportHeightPx?: number;
 }
@@ -84,8 +84,8 @@ export class ParallaxRenderer {
   private readonly views = new Map<ParallaxLayerId, ParallaxLayerView>();
   private readonly baseY = new Map<ParallaxLayerId, number>();
   private readonly order: readonly ParallaxLayer[];
-  private readonly viewportWidthPx: number;
-  private readonly viewportHeightPx: number;
+  private viewportWidthPx: number;
+  private viewportHeightPx: number;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -93,8 +93,8 @@ export class ParallaxRenderer {
     options: ParallaxRendererOptions = {},
   ) {
     this.order = sortedLayers(layers);
-    this.viewportWidthPx = options.viewportWidthPx ?? VIEWPORT_PX.width;
-    this.viewportHeightPx = options.viewportHeightPx ?? VIEWPORT_PX.height;
+    this.viewportWidthPx = options.viewportWidthPx ?? viewportPx().width;
+    this.viewportHeightPx = options.viewportHeightPx ?? viewportPx().height;
 
     for (const layer of this.order) {
       const depth = layerDepth(layer);
@@ -266,6 +266,57 @@ export class ParallaxRenderer {
     const view = this.views.get(id);
     if (view === undefined || view.tile === null || view.textureKey === null) return;
     view.tile.setTexture(view.textureKey);
+  }
+
+  /**
+   * Re-seat every layer's base row, and nothing else.
+   *
+   * The cheap half of `resize`, and it exists because the HUD's hide animation moves the
+   * world's floor a pixel at a time for a fifth of a second. `resize` is the wrong tool
+   * for that: it also re-sizes every tile sprite, which is pointless when the frame has
+   * not changed width, and the scene's own resize path goes on to rebuild the sky
+   * texture and hand every streamed chunk back — a frame's worth of work, sixty times
+   * over, to move the street down by a hundred pixels.
+   *
+   * Nothing is repositioned here. `update` reads `baseY` every frame anyway, so the next
+   * one puts every container and tile on the new row for free.
+   */
+  reseat(baseYFor: (layer: ParallaxLayer) => number): void {
+    for (const layer of this.order) {
+      if (!this.views.has(layer.id)) continue;
+      this.baseY.set(layer.id, baseYFor(layer));
+    }
+  }
+
+  /**
+   * Re-fit every tile to a frame that changed size, and re-seat the rows they sit on.
+   *
+   * A `TileSprite` is a fixed-size window onto a repeating texture, so a frame that grew
+   * wider leaves a strip of background down the edge of every layer until each tile is
+   * widened to match. The height is deliberately *not* touched: a tile is sized to its
+   * source image's height on purpose (see `makeTile`), and stretching it to the frame
+   * would stack a skyline three deep up the screen.
+   *
+   * `baseYFor` is re-read rather than remembered because the rows it returns are derived
+   * from the ground row, and the ground row is measured down from the HUD — which sits
+   * at the bottom of a frame that just moved.
+   */
+  resize(
+    viewportWidthPx: number,
+    viewportHeightPx: number,
+    baseYFor?: (layer: ParallaxLayer) => number,
+  ): void {
+    this.viewportWidthPx = viewportWidthPx;
+    this.viewportHeightPx = viewportHeightPx;
+    for (const layer of this.order) {
+      const view = this.views.get(layer.id);
+      if (view === undefined) continue;
+      if (baseYFor !== undefined) this.baseY.set(layer.id, baseYFor(layer));
+      for (const tile of [view.tile, view.emissive]) {
+        if (tile === null) continue;
+        tile.setSize(viewportWidthPx, tile.height);
+      }
+    }
   }
 
   destroy(): void {

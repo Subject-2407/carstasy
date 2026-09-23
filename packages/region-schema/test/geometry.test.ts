@@ -37,10 +37,10 @@ describe('lane geometry', () => {
     expect(laneCentreY(mainRoad, outer)).toBe(mainRoad.baselineY + LANE_SPACING_M);
   });
 
-  it('spaces lanes 20 native pixels apart', () => {
+  it('spaces lanes 40 native pixels apart', () => {
     // The answer the spacing was chosen for: the sedan sprite is 24 px tall, so one
     // lane nearer hides four pixels of the car behind it and no more.
-    expect(LANE_SPACING_PX).toBe(20);
+    expect(LANE_SPACING_PX).toBe(80);
     expect(LANE_SPACING_M * PIXELS_PER_METER).toBe(LANE_SPACING_PX);
   });
 

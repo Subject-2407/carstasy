@@ -27,7 +27,7 @@ import type { InventoryEntry, ItemDefinition, ItemId } from '@carstasy/shared-ty
  * gearbox as well. The limit is what makes "what do I take with me" a question at all;
  * progression raising it is the reward for a scrapyard run going well.
  */
-export const DEFAULT_CARRY_CAPACITY_KG = 120;
+export const DEFAULT_CARRY_CAPACITY_KG = 500;
 
 export type InventoryListener = () => void;
 

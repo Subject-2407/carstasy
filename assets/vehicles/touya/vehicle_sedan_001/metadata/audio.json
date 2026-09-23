@@ -1,6 +1,6 @@
 {
   "vehicleId": "vehicle_sedan_001",
-  "brandId": "meridian",
+  "brandId": "touya",
   "generatedBy": "tools/audio-forge — regenerate with pnpm assets:forge",
   "sampleRateHz": 48000,
   "cylinders": 4,

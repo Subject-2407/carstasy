@@ -2,23 +2,32 @@ import { describe, expect, it } from 'vitest';
 import {
   PALETTE_HEX_SET,
   PART_CATALOGUE,
+  SEDAN_001_STOCK_PARTS,
+  PIXELS_PER_METER,
   VEHICLE_SEDAN_001,
+  getPart,
+  getPartSlotInfo,
   getPaletteColour,
+  PartSlotGroup,
   getVehicleSpriteContract,
   rgbToHex,
 } from '@carstasy/game-data';
+import type { PartSlot } from '@carstasy/shared-types';
 import { decodePng } from '@carstasy/asset-validator';
 import { PixelCanvas } from '../src/canvas.js';
 import { encodePng } from '../src/png.js';
 import { buildVehicleMetadata, serializeMetadata } from '../src/metadata.js';
 import {
   SEDAN_GEOMETRY,
-  WHEEL_FRAME_COUNT,
-  forgeSedanBodyLeft,
-  forgeSedanBodyRight,
+  SEDAN_PANEL_SLOTS,
+  SHADOW_CANVAS,
+  assembleSedanBody,
+  forgeSedanBackdrop,
+  forgeSedanBodyDrawing,
+  forgeSedanPanels,
+  forgeSedanShadow,
   forgeSedanSprites,
   forgeSedanWheel,
-  wheelFrameTurns,
 } from '../src/vehicles/sedan-001.js';
 
 const contract = getVehicleSpriteContract('sedan');
@@ -147,7 +156,7 @@ describe('encodePng', () => {
     canvas.fillRect(2, 2, 5, 4, 'stucco_02');
     canvas.line(0, 0, 15, 7, 'ink_02');
 
-    const decoded = decodePng(encodePng(canvas.width, canvas.height, canvas.toRgba()));
+    const decoded = decodePng(encodePng(canvas.pixelWidth, canvas.pixelHeight, canvas.toRgba()));
     expect(decoded.width).toBe(16);
     expect(decoded.height).toBe(8);
     expect(decoded.pixels).toEqual(canvas.toRgba());
@@ -162,7 +171,7 @@ describe('encodePng', () => {
       const canvas = new PixelCanvas(32, 16);
       canvas.fillRect(1, 1, 30, 14, 'concrete_02');
       canvas.fillCircle(16, 8, 5, 'foliage_03');
-      return encodePng(canvas.width, canvas.height, canvas.toRgba());
+      return encodePng(canvas.pixelWidth, canvas.pixelHeight, canvas.toRgba());
     };
     expect(build()).toEqual(build());
   });
@@ -174,216 +183,279 @@ describe('encodePng', () => {
 
 describe('sedan_001 sprite set', () => {
   const sprites = forgeSedanSprites();
+  const panels = forgeSedanPanels();
 
-  it('produces the base pair and one sprite per fitted-able part', () => {
+  it('cuts one panel per slot the car has, and nothing it does not', () => {
     /*
-     * Not an exact list any more, and that is the point. The set is derived from the
-     * catalogue: every part that declares artwork and has a mount on this car gets a
-     * file, so authoring a part is a data edit and the art arrives on the next forge run.
-     * Pinning the exact filenames here would have turned "add a bumper" into "add a
-     * bumper and update a test", which is the coupling the whole arrangement removes.
-     *
-     * What is asserted instead is the shape: the base pair is always there, wheels come
-     * as a six-frame rotation set, and every other entry lives under `components/` where
-     * the validator and the client's asset resolver both expect to find it.
+     * Derived from the bake rather than listed here. The set of panels *is* the cut, so
+     * a list in the test would be a second copy of the answer that could disagree with
+     * the first.
      */
-    const keys = [...sprites.keys()].sort();
-    expect(keys).toContain('sprites/base/body_right.png');
-    expect(keys).toContain('sprites/base/body_left.png');
-
-    const parts = keys.filter((key) => !key.startsWith('sprites/base/'));
-    expect(parts.length).toBeGreaterThan(20);
-    for (const key of parts) {
-      expect(key, key).toMatch(/^sprites\/components\/[a-z0-9_]+\/[a-z0-9_]+\.png$/);
+    const paths = [...sprites.keys()].sort();
+    /*
+     * Named by the *loadout's* variant, not by the word "stock". Every panel's factory
+     * part is the `stock` variant and the factory wheel is `steel`, because a rim is
+     * named after what it is made of. Hardcoding `stock.png` here is what let the forge
+     * write a wheel the renderer would never ask for.
+     */
+    const stockFile = (slot: string): string => {
+      const id = SEDAN_001_STOCK_PARTS[slot as keyof typeof SEDAN_001_STOCK_PARTS];
+      return (getPart(id as string).sprite as { variant: string }).variant;
+    };
+    for (const slot of SEDAN_PANEL_SLOTS) {
+      expect(paths).toContain(`sprites/components/${slot}/${stockFile(slot)}.png`);
     }
-
-    // Six frames of the factory steel wheel, numbered from the resting one.
-    for (let frame = 1; frame <= WHEEL_FRAME_COUNT; frame++) {
-      expect(keys).toContain(`sprites/components/wheel/steel_0${frame}.png`);
-    }
+    expect(paths).toContain(`sprites/components/wheel/${stockFile('wheel')}.png`);
+    expect(paths).toContain('sprites/base/shadow.png');
+    expect(paths).toContain('sprites/base/backdrop.png');
   });
 
-  it('gives every catalogue part with a mount on this car a sprite', () => {
+  it('ships no base body sprite, because the panels are the car', () => {
+    expect([...sprites.keys()]).not.toContain('sprites/base/body_right.png');
+  });
+
+  it('ships no aftermarket bodywork, because none has been drawn for this cut', () => {
     /*
-     * The other half of the contract, checked from the catalogue's side: a part whose
-     * artwork never got forged is a car that silently draws nothing where a bumper
-     * should be, and nothing else in the build would notice.
+     * The model declares `modifiableGroups: ['performance']` for exactly this reason. A
+     * panel replacing a cut panel has to fill the same region of the same silhouette; a
+     * bumper drawn for the old procedural body would leave a hole. Art and data have to
+     * say the same thing, so the test checks both ends.
+     *
+     * The performance fittings are the exception and the reason the rule is written as
+     * "nothing outside the modifiable group" rather than "nothing but stock": an
+     * exhaust tip, a rotor and a blower are *additions* over the bodywork, not
+     * replacements of a piece of it, and they are the one group this car accepts.
      */
+    for (const path of sprites.keys()) {
+      const slot = /components\/([^/]+)\//.exec(path)?.[1];
+      if (slot === undefined) continue;
+      const stock = SEDAN_001_STOCK_PARTS[slot as keyof typeof SEDAN_001_STOCK_PARTS];
+      // A slot can have a factory part with no artwork at all — the stock brakes are
+      // invisible behind the rim — so the sprite is optional here.
+      const stockSprite = stock === undefined ? null : getPart(stock).sprite;
+      const isStock = stockSprite !== null && path.endsWith(`/${stockSprite.variant}.png`);
+      if (isStock) continue;
+      expect(getPartSlotInfo(slot as PartSlot).group).toBe(PartSlotGroup.Performance);
+    }
+    expect(model.modifiableGroups).toEqual(['performance']);
+  });
+
+  it('draws every part the car will actually accept', () => {
+    /*
+     * The one that would have caught the green squares. A slot in a modifiable group
+     * whose catalogue part declares a sprite has to have that sprite drawn, or fitting
+     * it puts Phaser's missing texture on the car.
+     */
+    const paths = new Set(sprites.keys());
     for (const part of PART_CATALOGUE) {
       if (part.sprite === null) continue;
-      const classes = part.compatibility.sizeClasses;
-      if (classes !== undefined && !classes.includes('sedan')) continue;
-      if (VEHICLE_SEDAN_001.sprite.attachmentPoints[part.slot] === undefined) continue;
-
-      const expected =
-        part.slot === 'wheel'
-          ? `sprites/components/wheel/${part.sprite.variant}_01.png`
-          : `sprites/components/${part.slot}/${part.sprite.variant}.png`;
-      expect(sprites.has(expected), `${part.id} -> ${expected}`).toBe(true);
+      if (model.sprite.attachmentPoints[part.slot] === undefined) continue;
+      if (!(model.modifiableGroups ?? []).includes(getPartSlotInfo(part.slot).group)) continue;
+      expect(paths).toContain(`sprites/components/${part.slot}/${part.sprite.variant}.png`);
     }
   });
 
-  it('spans a quarter turn with the wheel frames, because the rim is four-fold', () => {
+  it('reassembles the whole car from its panels, pixel for pixel', () => {
     /*
-     * The saving that makes pre-rendered rotation cheap enough to obey invariant 8: the
-     * rim repeats every 90°, so a quarter turn is the whole visual cycle and a full turn
-     * of frames would be three quarters duplicates.
+     * The guarantee the panel model rests on, and the reason panels are *cut* rather
+     * than drawn. Eleven independently-drawn panels have to agree about a light source,
+     * a beltline, a character line and a paint ramp, and they will not; slicing one
+     * coherent drawing makes disagreement structurally impossible. Checked, not asserted.
      */
-    expect(wheelFrameTurns(0)).toBe(0);
-    expect(wheelFrameTurns(WHEEL_FRAME_COUNT)).toBe(0);
-    expect(wheelFrameTurns(WHEEL_FRAME_COUNT - 1)).toBeCloseTo(0.25 - 0.25 / WHEEL_FRAME_COUNT, 10);
+    const master = forgeSedanBodyDrawing();
+    const stamped = assembleSedanBody(panels);
+    let differences = 0;
+    for (let y = 0; y < master.height; y++) {
+      for (let x = 0; x < master.width; x++) {
+        const a = master.get(x, y);
+        const b = stamped.get(x, y);
+        if (a === null && b === null) continue;
+        if (a === null || b === null || a.r !== b.r || a.g !== b.g || a.b !== b.b) differences++;
+      }
+    }
+    expect(differences).toBe(0);
   });
 
-  it('leaves the resting frame identical to the wheels baked into the body', () => {
-    // The rotating overlay is drawn over the body's own wheels, so frame 0 has to match
-    // them exactly or the car twitches the instant it starts moving.
-    const resting = forgeSedanWheel(0);
-    const body = sprites.get('sprites/base/body_right.png');
-    expect(body).toBeDefined();
-
-    const wheel = VEHICLE_SEDAN_001.sprite.wheelCentres[0] as { x: number; y: number };
-    expect(resting.get(wheel.x, wheel.y)).toEqual(body?.get(wheel.x, wheel.y));
+  it('gives every pixel of the car exactly one owner', () => {
+    const seen = new Set<string>();
+    for (const panel of panels.values()) {
+      for (let y = 0; y < panel.height; y++) {
+        for (let x = 0; x < panel.width; x++) {
+          if (!panel.isOpaque(x, y)) continue;
+          const key = `${x},${y}`;
+          expect(seen.has(key)).toBe(false);
+          seen.add(key);
+        }
+      }
+    }
+    expect(seen.size).toBe(forgeSedanBodyDrawing().opaqueCount());
   });
 
-  it('puts every sprite on the shared sedan canvas', () => {
-    // Every part of a vehicle shares one canvas and origin, so parts compose without
-    // seams and without offsets (CLAUDE.md §3).
-    for (const [name, canvas] of sprites) {
-      expect(canvas.width, name).toBe(contract.canvasWidth);
-      expect(canvas.height, name).toBe(contract.canvasHeight);
+  it('gives every panel a meaningful share of the car', () => {
+    for (const [slot, panel] of panels) {
+      expect(panel.opaqueCount()).toBeGreaterThan(80);
+    }
+  });
+
+  it('puts every sprite on the shared sedan canvas, except the wheel and the shadow', () => {
+    for (const [path, canvas] of sprites) {
+      if (path.includes('/wheel/')) {
+        expect(canvas.width).toBe(contract.wheelCanvas);
+        expect(canvas.height).toBe(contract.wheelCanvas);
+        continue;
+      }
+      if (path.endsWith('shadow.png')) {
+        expect(canvas.width).toBe(SHADOW_CANVAS.width);
+        expect(canvas.height).toBe(SHADOW_CANVAS.height);
+        continue;
+      }
+      expect(canvas.width).toBe(contract.canvasWidth);
+      expect(canvas.height).toBe(contract.canvasHeight);
     }
   });
 
   it('draws only palette colours', () => {
-    for (const [name, canvas] of sprites) {
+    for (const [path, canvas] of sprites) {
       for (let y = 0; y < canvas.height; y++) {
         for (let x = 0; x < canvas.width; x++) {
           const pixel = canvas.get(x, y);
           if (pixel === null) continue;
-          expect(PALETTE_HEX_SET.has(rgbToHex(pixel)), `${name} ${x},${y}`).toBe(true);
+          expect(PALETTE_HEX_SET.has(rgbToHex(pixel))).toBe(true);
         }
       }
     }
   });
 
-  it('sits the tyres exactly on the ground-contact origin', () => {
-    const bounds = forgeSedanBodyRight().contentBounds();
+  it('centres the wheel on its own canvas, because the runtime rotates it', () => {
+    /*
+     * A sprite rotates about its own origin. A wheel drawn at its axle position on the
+     * shared canvas would orbit the car rather than spin, which is the whole reason it
+     * is the one part with a canvas of its own.
+     */
+    const wheel = forgeSedanWheel();
+    const bounds = wheel.contentBounds();
     expect(bounds).not.toBeNull();
-    const { y, height } = bounds as { y: number; height: number };
-    /*
-     * The lowest drawn row is the bottom of the tyres, and it lands on `originY`
-     * precisely — the origin *is* the contact line, and the renderer puts it on the
-     * road. Wheels are drawn after the outline pass, so nothing is outlined below them
-     * and the car does not gain a dark row where it meets the surface.
-     */
-    expect(y + height - 1).toBe(contract.originY);
-    // And the roof is inside the canvas with headroom for a spoiler or roof rack.
-    expect(y).toBeGreaterThan(4);
+    const { x, y, width, height } = bounds as { x: number; y: number; width: number; height: number };
+    expect(Math.abs(x + width / 2 - wheel.width / 2)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(y + height / 2 - wheel.height / 2)).toBeLessThanOrEqual(0.5);
+    expect(width).toBe(SEDAN_GEOMETRY.tyreRadius * 2);
   });
 
-  it('matches the reference aspect ratio', () => {
-    /*
-     * The body's pixel size comes from the model's own metres, not from this ratio —
-     * so this is a cross-check that the physical spec and the photograph describe the
-     * same car, and it would catch a `bodyHeightM` typo that nothing else would.
-     * 78 / 23 is 3.391 against the reference's 1655 / 486; whole pixels cannot do
-     * better than that at this size.
-     */
-    const drawn = SEDAN_GEOMETRY.bodyPx / SEDAN_GEOMETRY.bodyHeightPx;
-    expect(Math.abs(drawn - SEDAN_GEOMETRY.referenceAspect)).toBeLessThan(0.05);
-  });
-
-  it('keeps the greenhouse a third of the body, not half', () => {
-    /*
-     * The proportion that decides whether this is a sedan or a minivan, and the one
-     * the first version got wrong: it drew the beltline at 0.42 of body height and the
-     * car read as a people carrier. The reference measures 0.296 at the rear quarter
-     * and 0.360 at the cowl.
-     */
-    const depth = (SEDAN_GEOMETRY.beltlineY - SEDAN_GEOMETRY.roof) / SEDAN_GEOMETRY.bodyHeightPx;
-    expect(depth).toBeGreaterThan(0.27);
-    expect(depth).toBeLessThan(0.38);
-  });
-
-  it('gives both bumpers a face rather than a one-pixel spike', () => {
-    /*
-     * Photographed side-on a wrapped bumper presents a single pixel of edge at this
-     * scale. Drawn literally it is a spike, and it reads as a spoiler at one end and a
-     * beak at the other, so both ends are squared off into short vertical faces.
-     */
-    const body = forgeSedanBodyRight();
-    const height = (x: number): number => {
-      let count = 0;
-      for (let y = 0; y < body.height; y++) if (body.isOpaque(x, y)) count++;
-      return count;
-    };
-    expect(height(SEDAN_GEOMETRY.left)).toBeGreaterThanOrEqual(4);
-    expect(height(SEDAN_GEOMETRY.right)).toBeGreaterThanOrEqual(3);
-  });
-
-  it('leaves no transparent ring between a tyre and its arch', () => {
-    /*
-     * The arch is cut to the tyre's own radius so the tyre fills it. Cutting a pixel
-     * proud leaves a gap the road shows through, and every wheel looks like it is
-     * falling out of the car — which is exactly what the first tightening attempt did.
-     */
-    const body = forgeSedanBodyRight();
-    for (const wheel of model.sprite.wheelCentres) {
-      // Walk up from the wheel centre: tyre, then arch, with nothing empty between.
-      let seenBody = false;
-      for (let dy = 0; dy <= SEDAN_GEOMETRY.wheelRadius + 3; dy++) {
-        const opaque = body.isOpaque(wheel.x, wheel.y - dy);
-        if (opaque) seenBody = true;
-        expect(opaque, `gap at ${wheel.x}, ${wheel.y - dy}`).toBe(true);
-        if (seenBody && dy === SEDAN_GEOMETRY.wheelRadius + 3) break;
-      }
+  it('survives being rotated, which is the whole reason it is its own sprite', () => {
+    const wheel = forgeSedanWheel();
+    const before = wheel.opaqueCount();
+    for (const degrees of [6, 12, 18, 24, 30]) {
+      const turned = wheel.rotated(degrees);
+      expect(turned.width).toBe(wheel.width);
+      // A nearest-neighbour rotation of a disc keeps its area to within a few percent.
+      expect(Math.abs(turned.opaqueCount() - before) / before).toBeLessThan(0.08);
     }
   });
 
-  it('centres the body on the sprite origin', () => {
-    const centre = (SEDAN_GEOMETRY.left + SEDAN_GEOMETRY.right) / 2;
-    expect(Math.abs(centre - contract.originX)).toBeLessThanOrEqual(0.5);
-  });
-
-  it('draws a wheel at every declared wheel centre', () => {
+  it('sits the tyres exactly on the ground-contact origin', () => {
     /*
-     * The check that stops art and metadata drifting apart — the exact failure the
-     * validator's `wheel_unbacked` rule reports from the other direction.
+     * The origin is the contact *line*, not the last row of rubber: a line sits between
+     * two rows of pixels, and the road surface occupies the row below it. So the tyre's
+     * lowest pixel is `originY - 1` and the asphalt starts at `originY`, which is what
+     * makes the car stand on the road rather than one pixel into it.
      */
-    const body = forgeSedanBodyRight();
-    for (const wheel of model.sprite.wheelCentres) {
-      expect(body.isOpaque(wheel.x, wheel.y), `wheel at ${wheel.x},${wheel.y}`).toBe(true);
-      // And the arch above it is bodywork, not a hole.
-      expect(body.isOpaque(wheel.x, wheel.y - SEDAN_GEOMETRY.wheelRadius - 2)).toBe(true);
+    const wheel = forgeSedanWheel();
+    const bounds = wheel.contentBounds() as { y: number; height: number };
+    const half = Math.floor(wheel.height / 2);
+    for (const centre of model.sprite.wheelCentres) {
+      const lowest = centre.y - half + bounds.y + bounds.height - 1;
+      expect(lowest).toBe(contract.originY - 1);
     }
   });
 
   it('spaces the wheels by the declared wheelbase', () => {
-    const front = model.sprite.wheelCentres[0]!;
-    const rear = model.sprite.wheelCentres[1]!;
-    expect(Math.abs(front.x - rear.x)).toBe(Math.round(model.chassis.wheelbaseM * 16));
+    const [front, rear] = model.sprite.wheelCentres as readonly { x: number }[] as [{ x: number }, { x: number }];
+    const wheelbaseM = Math.abs(front.x - rear.x) / PIXELS_PER_METER;
+    expect(wheelbaseM).toBeCloseTo(model.chassis.wheelbaseM, 1);
   });
 
-  it('mirrors the left-facing sprite from the right, with no separate artwork', () => {
-    expect(forgeSedanBodyLeft().toRgba()).toEqual(forgeSedanBodyRight().mirrored().toRgba());
+  it('casts a shadow that spans the car and sits on the ground line', () => {
+    const shadow = forgeSedanShadow();
+    const bounds = shadow.contentBounds() as { x: number; width: number; y: number; height: number };
+    const bodyPx = SEDAN_GEOMETRY.bodyRight - SEDAN_GEOMETRY.bodyLeft + 1;
+    expect(bounds.width).toBeGreaterThan(bodyPx * 0.75);
+    expect(bounds.width).toBeLessThanOrEqual(shadow.width);
+    // Anchored at the bottom so the ellipse sits *under* the car rather than below it.
+    expect(bounds.y + bounds.height - 1).toBeLessThanOrEqual(SHADOW_CANVAS.originY);
+  });
+
+  it('matches the reference, which is 312 px of car at 64 px/m', () => {
+    const bodyPx = SEDAN_GEOMETRY.bodyRight - SEDAN_GEOMETRY.bodyLeft + 1;
+    expect(bodyPx).toBe(Math.round(model.chassis.bodyLengthM * PIXELS_PER_METER));
+    const heightPx = SEDAN_GEOMETRY.bodyBottom - SEDAN_GEOMETRY.bodyTop + 1;
+    expect(heightPx / bodyPx).toBeCloseTo(0.27, 1);
+  });
+
+  it('leaves the wheel openings open, and fills them from the backdrop', () => {
+    /*
+     * The arches are *holes*. Nothing dark is drawn into a panel — six versions tried
+     * and every one left a few pixels where a straight edge met a round one and the
+     * street showed through the car — so what fills them is one sprite under the whole
+     * stack. It has to cover every pixel of the opening and none outside the car.
+     */
+    const master = forgeSedanBodyDrawing();
+    const backdrop = forgeSedanBackdrop();
+    let holes = 0;
+    for (const centre of model.sprite.wheelCentres) {
+      for (let dy = -SEDAN_GEOMETRY.tyreRadius; dy <= SEDAN_GEOMETRY.tyreRadius; dy++) {
+        for (let dx = -SEDAN_GEOMETRY.tyreRadius; dx <= SEDAN_GEOMETRY.tyreRadius; dx++) {
+          if (dx * dx + dy * dy > SEDAN_GEOMETRY.tyreRadius ** 2) continue;
+          const x = centre.x + dx;
+          const y = centre.y + dy;
+          if (!master.isOpaque(x, y) && !backdrop.isOpaque(x, y)) holes++;
+        }
+      }
+    }
+    expect(holes).toBe(0);
+    for (let y = 0; y < backdrop.height; y++) {
+      for (let x = 0; x < backdrop.width; x++) {
+        if (!backdrop.isOpaque(x, y)) continue;
+        expect(x).toBeGreaterThanOrEqual(SEDAN_GEOMETRY.bodyLeft - 2);
+        expect(x).toBeLessThanOrEqual(SEDAN_GEOMETRY.bodyRight + 2);
+        expect(y).toBeGreaterThanOrEqual(SEDAN_GEOMETRY.bodyTop - 2);
+        expect(y).toBeLessThanOrEqual(contract.originY);
+      }
+    }
   });
 
   it('draws the headlight ahead of the taillight on the right-facing sprite', () => {
-    // Facing is never assumed anywhere else, so the base sprite's own orientation is
-    // worth pinning down.
-    const { headlight, taillight } = model.sprite.attachmentPoints;
-    expect(headlight!.x).toBeGreaterThan(taillight!.x);
+    const head = (panels.get('headlight') as PixelCanvas).contentBounds() as { x: number };
+    const tail = (panels.get('taillight') as PixelCanvas).contentBounds() as { x: number };
+    expect(head.x).toBeGreaterThan(tail.x);
+  });
+
+  it('gives every catalogue part with a mount on this car a sprite, or no sprite at all', () => {
+    /*
+     * Bodywork is shut on this car, so most catalogue parts have no artwork here and
+     * must not be fittable. The check is that the two agree: a part with a sprite is a
+     * part the car will accept.
+     */
+    for (const part of PART_CATALOGUE) {
+      if (part.sprite === null) continue;
+      const path = `sprites/components/${part.slot}/${part.sprite.variant}.png`;
+      if (!sprites.has(path)) continue;
+      expect(model.sprite.attachmentPoints[part.slot]).toBeDefined();
+    }
   });
 
   it('is deterministic', () => {
-    expect(forgeSedanBodyRight().toRgba()).toEqual(forgeSedanBodyRight().toRgba());
+    const again = forgeSedanSprites();
+    for (const [path, canvas] of sprites) {
+      expect(Array.from((again.get(path) as PixelCanvas).toRgba())).toEqual(
+        Array.from(canvas.toRgba()),
+      );
+    }
   });
 
   it('draws a substantial car rather than a few stray pixels', () => {
-    const filled = forgeSedanBodyRight().opaqueCount();
-    const area = contract.canvasWidth * contract.canvasHeight;
-    expect(filled).toBeGreaterThan(area * 0.15);
-    expect(filled).toBeLessThan(area * 0.5);
+    const filled = forgeSedanBodyDrawing().opaqueCount();
+    expect(filled).toBeGreaterThan(15000);
+    expect(filled).toBeLessThan(25000);
   });
 });
 

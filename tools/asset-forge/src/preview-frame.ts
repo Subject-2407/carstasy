@@ -24,6 +24,8 @@ import { TimeState } from '@carstasy/shared-types';
 import type { LightingProfileEntry } from '@carstasy/shared-types';
 import { decodePng } from '@carstasy/asset-validator';
 import {
+  AUTHORED_ART_SCALE,
+  BUILDING_FLOOR_PX,
   NATIVE_HEIGHT,
   NATIVE_WIDTH,
   PIXELS_PER_METER,
@@ -50,17 +52,21 @@ import { forgeBuildingKit } from './buildings/building-kit.js';
  * Mirrors `FACADE_SCREEN_Y` in the area source. Duplicated here rather than imported
  * because `tools/region-builder` is not a dependency of the forge and must not become
  * one — a preview script is not worth a new edge in the dependency graph.
+ *
+ * 496 since the render scale doubled: `round(NATIVE_HEIGHT * 0.6)` plus the facade's own
+ * world y in pixels. A mirrored number is a number that can go stale, and this one did —
+ * the preview drew the whole street in the top tenth of the frame for one afternoon.
  */
 const here = dirname(fileURLToPath(import.meta.url));
 
-const FACADE_SCREEN_Y = 178;
+const FACADE_SCREEN_Y = 496;
 
 /**
  * The row the sky gradient's brightest step lands on — the area's visual horizon, which
  * is the hills' crest line and not the ground. Mirrors the `gradientHorizonPx` the area
  * declares on its sky layer.
  */
-const SKY_HORIZON_Y = 60;
+const SKY_HORIZON_Y = 250;
 
 interface PreviewLayer {
   panel: string;
@@ -77,7 +83,7 @@ const LAYERS: readonly PreviewLayer[] = [
   {
     panel: 'hollywood/skyline_far_01.png',
     factor: 0.1,
-    yOffsetPx: FACADE_SCREEN_Y - 128,
+    yOffsetPx: FACADE_SCREEN_Y - 128 * AUTHORED_ART_SCALE,
     // The sign's steady core only — the halo now breathes on its own layer, which this
     // single-glow preview schema has no slot for.
     glow: 'hollywood/skyline_far_core_01.png',
@@ -85,13 +91,13 @@ const LAYERS: readonly PreviewLayer[] = [
   {
     panel: 'hollywood/skyline_canyon_01.png',
     factor: 0.18,
-    yOffsetPx: FACADE_SCREEN_Y - 96,
+    yOffsetPx: FACADE_SCREEN_Y - 96 * AUTHORED_ART_SCALE,
     glow: 'hollywood/skyline_canyon_glow_01.png',
   },
   {
     panel: 'hollywood/skyline_mid_01.png',
     factor: 0.3,
-    yOffsetPx: FACADE_SCREEN_Y - 88,
+    yOffsetPx: FACADE_SCREEN_Y - 88 * AUTHORED_ART_SCALE,
     glow: 'hollywood/skyline_mid_glow_01.png',
   },
 ];
@@ -204,13 +210,13 @@ async function loadRegionLighting(state: TimeState): Promise<LightingProfileEntr
 }
 
 const BEFORE_LAYERS: readonly PreviewLayer[] = [
-  { panel: 'skyline_far_01.png', factor: 0.1, yOffsetPx: FACADE_SCREEN_Y - 160 },
+  { panel: 'skyline_far_01.png', factor: 0.1, yOffsetPx: FACADE_SCREEN_Y - 160 * AUTHORED_ART_SCALE },
   { panel: 'skyline_mid_01.png', factor: 0.3, yOffsetPx: FACADE_SCREEN_Y - 96 },
 ];
 
 async function main(): Promise<number> {
   const out = resolve(process.argv[2] ?? 'preview.png');
-  const cameraM = Number(process.argv[3] ?? 40);
+  const cameraM = Number(process.argv[3] ?? 30);
   /*
    * A region time state rather than a ramp name: the sky is a profile per state now,
    * because night is not a ramp — it is `ink` overhead, purple through the middle and
@@ -288,7 +294,7 @@ async function main(): Promise<number> {
    * same per-storey lit decision, so a night frame shows what the game shows.
    */
   const kit = forgeBuildingKit();
-  const FLOOR_PX = 48;
+  const FLOOR_PX = BUILDING_FLOOR_PX;
   const facadeRow = FACADE_SCREEN_Y;
   const terrace: readonly [string, number, number, number][] = [
     ['stucco', 0, 128, 3],
@@ -342,13 +348,20 @@ async function main(): Promise<number> {
     }
   }
 
-  const groundRow = FACADE_SCREEN_Y + 4;
-  frame.fillRect(0, FACADE_SCREEN_Y, NATIVE_WIDTH, 6, 'sand_02');
-  frame.hLine(0, FACADE_SCREEN_Y, NATIVE_WIDTH, 'sand_03');
-  frame.fillRect(0, groundRow + 2, NATIVE_WIDTH, 4, 'concrete_02');
-  frame.fillRect(0, groundRow + 6, NATIVE_WIDTH, NATIVE_HEIGHT - groundRow - 6, 'asphalt_02');
-  for (let x = 0; x < NATIVE_WIDTH; x += 32) {
-    frame.fillRect(x, groundRow + 40, 16, 2, 'white_01');
+  /*
+   * A stand-in street: pavement, kerb, asphalt and a centre line. The real one comes from
+   * the area's own surfaces, which this script does not load — it is here so the *height*
+   * of everything above it can be judged, and it is scaled with the rest of the art so
+   * the judgement is made against a street of the right depth.
+   */
+  const k = AUTHORED_ART_SCALE;
+  const groundRow = FACADE_SCREEN_Y + 4 * k;
+  frame.fillRect(0, FACADE_SCREEN_Y, NATIVE_WIDTH, 6 * k, 'sand_02');
+  frame.fillRect(0, FACADE_SCREEN_Y, NATIVE_WIDTH, k, 'sand_03');
+  frame.fillRect(0, groundRow + 2 * k, NATIVE_WIDTH, 4 * k, 'concrete_02');
+  frame.fillRect(0, groundRow + 6 * k, NATIVE_WIDTH, NATIVE_HEIGHT - groundRow - 6 * k, 'asphalt_02');
+  for (let x = 0; x < NATIVE_WIDTH; x += 32 * k) {
+    frame.fillRect(x, groundRow + 40 * k, 16 * k, 2 * k, 'white_01');
   }
 
   /*
@@ -417,7 +430,7 @@ async function main(): Promise<number> {
   void getPaletteColour;
 
   await mkdir(dirname(out), { recursive: true });
-  await writeFile(out, encodePng(frame.width, frame.height, frame.toRgba()));
+  await writeFile(out, encodePng(frame.pixelWidth, frame.pixelHeight, frame.toRgba()));
   process.stdout.write(`preview: wrote ${out} (camera ${cameraM} m, ${state})\n`);
   return 0;
 }

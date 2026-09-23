@@ -15,7 +15,7 @@
 
 import { getVehicleBrand } from '@carstasy/game-data';
 import type { PlayerState, VehicleId, VehicleModel } from '@carstasy/shared-types';
-import type { VehicleSimState } from '@carstasy/physics';
+import { perfectShiftWindow, type VehicleSimState } from '@carstasy/physics';
 import { metresPerSecondToKph } from '@carstasy/utilities';
 import { labelled, registerDebugSection } from './debug-hud.js';
 import { gauge, gearLabel, signed } from './vehicle-debug-section.js';
@@ -64,12 +64,35 @@ function buildLines(sources: VehicleHudSources): string[] {
   if (state !== null && sources.getRiddenVehicleId() === sources.getVehicleId()) {
     const model = sources.getModel();
     const brand = getVehicleBrand(model.manufacturer);
+    const shiftWindow = perfectShiftWindow(model);
 
     /*
      * Speed and gear share one line rather than two: the pedal bars need the room, and
      * the bottom bar's height is fixed by the world's near pavement, not by how much the
      * centre column has to say.
      */
+
+    /*
+     * Coaching line: shows when to shift and celebrates a landed perfect shift.
+     *
+     * Uses `perfectShiftRewardSeconds` as a natural flash timer — no frame-time
+     * tracking needed, and it is already authoritative sim state rather than a
+     * client-side estimate.
+     */
+    const canUpshift =
+      state.gear >= 1 && state.gear < model.transmission.forwardRatios.length;
+    const inWindow =
+      canUpshift &&
+      state.engineRpm >= shiftWindow.lowRpm &&
+      state.engineRpm <= shiftWindow.highRpm;
+
+    let coachingText = '';
+    if (state.perfectShiftRewardSeconds > 0) {
+      coachingText = '* CARSTASY! *';
+    } else if (inWindow) {
+      coachingText = '>> SHIFT <<';
+    }
+
     return [
       `${brand.displayName.toUpperCase()} ${model.displayName.toUpperCase()}`,
       `${labelled('SPEED', `${metresPerSecondToKph(Math.abs(state.velocityMs)).toFixed(1)} KPH`, 8)}  ${labelled(
@@ -77,8 +100,12 @@ function buildLines(sources: VehicleHudSources): string[] {
         `${gearLabel(state.gear)} ${state.engineRunning ? state.drivelineState.toUpperCase() : 'STALLED'}`,
         6,
       )}`,
-      `${labelled('RPM', state.engineRpm.toFixed(0), 8)} ${gauge(state.engineRpm, model.engine.maxRpm)}`,
+      `${labelled('RPM', state.engineRpm.toFixed(0), 8)} ${gauge(state.engineRpm, model.engine.maxRpm, {
+        bandFrom: shiftWindow.lowRpm,
+        bandTo: shiftWindow.highRpm,
+      })}`,
       ...pedalBarLines(sources.getThrottleAxis(), sources.getClutchAxis()),
+      coachingText,
     ];
   }
 

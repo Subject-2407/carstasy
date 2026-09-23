@@ -35,6 +35,7 @@ import {
   VehicleAudioFamily,
 } from '@carstasy/shared-types';
 import type {
+  TintChannel,
   ChassisSpec,
   DifferentialSpec,
   DriveType,
@@ -75,8 +76,21 @@ export interface ResolvedSpriteLayer {
   layer: number;
   /** Whether the vehicle's paint tint applies to it. */
   tintable: boolean;
-  /** Drawn additively and exempt from the ambient darkening. */
+  /**
+   * The layer *is* light: drawn additively, exempt from the ambient darkening, and
+   * absent entirely when it is off. Underglow, and nothing else so far.
+   *
+   * A lamp is **not** this. A headlight is a panel with a lens in it, so it is drawn
+   * like any other panel and the renderer puts an additive copy of it on top while it
+   * is lit — which is what keeps the car's silhouette whole at noon.
+   */
   emissive: boolean;
+  /** The tint channel that colours it when the paint does not. `null` for most layers. */
+  tintChannel: TintChannel | null;
+  /** The palette entry that channel multiplies by, when there is one. */
+  tintPaletteId: string | null;
+  /** How opaque it is drawn, `0..1`. One for everything that is not glass. */
+  opacity: number;
 }
 
 /** One mixed audio family, after every contributing part has had its say. */
@@ -119,6 +133,15 @@ export interface ResolvedVehicle {
   setup: VehicleSetup;
   setupLimits: VehicleSetupLimits;
   spriteLayers: readonly ResolvedSpriteLayer[];
+  /**
+   * The palette id every `tintable` layer is multiplied by — what colour the car is.
+   *
+   * Resolved from the fitted `paint_colour` part rather than stored on the vehicle, so
+   * there is exactly one answer to the question. It used to be a field on `Vehicle`
+   * beside `fitted`, which meant a car could be carrying a colour part and wearing a
+   * different colour, with nothing able to say which was right (CLAUDE.md §7).
+   */
+  paintPaletteId: string;
   audio: readonly ResolvedAudioFamily[];
   /** What the fitted parts are worth, excluding the vehicle itself. */
   partsValueCredits: number;
@@ -555,6 +578,7 @@ function resolveInduction(model: VehicleModel, acc: Accumulated): InductionSpec 
     peakTorqueScale: 1 + (base.peakTorqueScale - 1) * boostRatio,
     peakHeatKw: base.peakHeatKw * boostRatio,
     blowOff: base.blowOff,
+    aspiration: base.aspiration,
   };
 }
 
@@ -599,9 +623,30 @@ export function resolveVehicleBuild(
   const setupLimits = resolveSetupLimits(model, fitted);
   const setup = clampSetup(requestedSetup, setupLimits);
 
-  const powertrain = acc.replacements.powertrain ?? model.powertrain;
   const driveType = acc.replacements.driveType ?? model.driveType;
   const induction = resolveInduction(model, acc);
+
+  /*
+   * Aspiration comes off the *induction*, not off the powertrain block.
+   *
+   * A forced-induction part replaces `induction` and deliberately nothing else — a turbo
+   * kit that restated `PowertrainSpec` would be asserting a displacement and a cylinder
+   * count it was never told, and would turn a V8 into a 2.5 litre four the moment somebody
+   * fitted one. But two things read `powertrain.aspiration`: `composeEngineIdentity`, which
+   * names the car, and `checkPartFit`, which decides whether an intercooler is allowed on.
+   *
+   * With nothing reconciling the two, a Seiran with a twin-turbo bolted to it went on
+   * calling itself a plain 2.5L I4 and went on refusing every intercooler in the
+   * catalogue — the shop declining to sell a part on the grounds that the car lacked
+   * something it was visibly wearing. Deriving it here, once, in the same place the
+   * identity string is already composed, is the fix the induction module's own header
+   * asked for.
+   */
+  const basePowertrain = acc.replacements.powertrain ?? model.powertrain;
+  const powertrain: PowertrainSpec =
+    basePowertrain.aspiration === induction.aspiration
+      ? basePowertrain
+      : { ...basePowertrain, aspiration: induction.aspiration };
   const differential = resolveDifferential(model, acc, setup);
 
   const engine = applyEngine(acc.replacements.engine ?? model.engine, acc);
@@ -683,6 +728,7 @@ export function resolveVehicleBuild(
     setup,
     setupLimits,
     spriteLayers: resolveSpriteLayers(model, parts),
+    paintPaletteId: resolvePaintPaletteId(parts),
     audio: resolveAudio(powertrain, parts),
     partsValueCredits: parts.reduce((total, part) => total + part.priceCredits, 0),
   };
@@ -712,23 +758,20 @@ export function partSpriteAssetId(
 /**
  * The images to draw, back to front.
  *
- * The base body is inserted at `BODY_SPRITE_LAYER` like any other entry, so a part
- * that belongs behind it — a diffuser, a splitter, underglow — needs no special case
- * anywhere in the renderer; it simply has a lower layer number.
+ * **There is no base body.** A vehicle is its panels: the bumpers, wings, doors, roof,
+ * boot and rocker tile the whole silhouette between them, and fitting a part replaces a
+ * panel rather than laying a shape over a finished car. That is the difference between a
+ * car you can rebuild and a car with stickers on it, and it is why this list starts empty.
+ *
+ * Everything else — a diffuser, a splitter, underglow, a spoiler — sorts into the same
+ * list by its own layer number, so nothing in the renderer needs a special case for what
+ * sits in front of or behind the bodywork.
  */
 function resolveSpriteLayers(
   model: VehicleModel,
   parts: readonly PartDefinition[],
 ): readonly ResolvedSpriteLayer[] {
-  const layers: ResolvedSpriteLayer[] = [
-    {
-      slot: null,
-      assetId: `${model.id}_body_right`,
-      layer: BODY_SPRITE_LAYER,
-      tintable: true,
-      emissive: false,
-    },
-  ];
+  const layers: ResolvedSpriteLayer[] = [];
 
   for (const part of parts) {
     if (part.sprite === null) continue;
@@ -738,11 +781,56 @@ function resolveSpriteLayers(
       layer: getPartSlotInfo(part.slot).spriteLayer ?? BODY_SPRITE_LAYER,
       tintable: part.sprite.tintable,
       emissive: part.sprite.emissive,
+      tintChannel: part.sprite.tintChannel ?? null,
+      tintPaletteId: part.sprite.tintPaletteId ?? null,
+      opacity: part.sprite.opacity ?? 1,
     });
+  }
+
+  /*
+   * Then the parts that draw nothing and recolour something that is already there.
+   *
+   * A window film is applied *over* the glass rather than instead of it, so it edits the
+   * layer the glass part contributed rather than adding one of its own. That is the
+   * whole reason it is a separate slot: one film suits laminated glass, polycarbonate
+   * and whatever material turns up next, instead of the catalogue carrying a part for
+   * every combination.
+   *
+   * The body channel is not applied here. It reaches every `tintable` layer at once and
+   * is the same number for all of them, so it is resolved once onto the build
+   * (`paintPaletteId`) instead of being copied onto fifteen panels that would then have
+   * to be kept in agreement.
+   */
+  for (const part of parts) {
+    if (part.tint === undefined || part.tint.channel !== 'glass') continue;
+    for (const layer of layers) {
+      if (layer.tintChannel !== 'glass') continue;
+      layer.tintPaletteId = part.tint.paletteId;
+      if (part.tint.opacity !== undefined) layer.opacity = part.tint.opacity;
+    }
   }
 
   return Object.freeze(layers.sort((a, b) => a.layer - b.layer));
 }
+
+/**
+ * The colour the fitted parts say the car is.
+ *
+ * The `paint_colour` slot is required, so in a valid build the search always finds one.
+ * The fallback is for the moment before a build is resolved and for fixtures that do not
+ * care — never a normal path, and deliberately a *neutral* colour rather than a striking
+ * one so that a car wearing it reads as "something did not resolve" rather than as a
+ * deliberate choice.
+ */
+function resolvePaintPaletteId(parts: readonly PartDefinition[]): string {
+  for (const part of parts) {
+    if (part.tint?.channel === 'body') return part.tint.paletteId;
+  }
+  return DEFAULT_PAINT_PALETTE_ID;
+}
+
+/** Silver. What a car is when nothing has said otherwise. */
+export const DEFAULT_PAINT_PALETTE_ID = 'paint_mono_02';
 
 /** Base gain, pitch and brightness for a family before any part has spoken. */
 const AUDIO_FAMILY_DEFAULTS: Readonly<Record<VehicleAudioFamily, { gain: number; brightnessHz: number }>> =
@@ -834,6 +922,42 @@ export function checkPartFit(
   const issues: PartFitIssue[] = [];
   const { compatibility: rules } = part;
   const build = resolveVehicleBuild(model, fitted);
+
+  /*
+   * Groups the car does not accept a change in. Checked before anything else, because
+   * it is the most specific answer available: a player looking at an aftermarket bumper
+   * for a car whose body is locked wants to be told that, not told about drive types.
+   *
+   * The factory part itself is exempt. It is what is already on the car, and "restore
+   * stock" has to keep working while the group is shut.
+   *
+   * **Only slots that actually draw a per-vehicle sprite are gated.** The lock exists
+   * because a bumper cut for one car's silhouette does not meet another's — it is an
+   * *artwork* problem, and a slot with `spriteLayer: null` has no artwork to be missing.
+   * Paint colour, window tint, the paint finish, the chassis, the seats and the interior
+   * all recolour or resolve into numbers without drawing anything, so none of them can
+   * be the thing this rule is protecting against. Gating them anyway shut every one of
+   * those off as a side effect of sharing a garage menu with the panels — a colour a
+   * player had fully bought and fitted refusing to appear because a bumper it has
+   * nothing to do with had not been drawn yet.
+   */
+  const groups = model.modifiableGroups;
+  const info = getPartSlotInfo(part.slot);
+  if (
+    groups !== undefined &&
+    info.spriteLayer !== null &&
+    !groups.includes(info.group) &&
+    model.stockParts[part.slot] !== part.id
+  ) {
+    issues.push({
+      problem: PartFitProblem.GroupNotModifiable,
+      message:
+        info.group === 'body'
+          ? `${model.displayName}'s bodywork is not modifiable yet — each panel has to be drawn for this car first.`
+          : `${model.displayName} does not accept changes to its ${info.group} yet.`,
+      relatedSlot: part.slot,
+    });
+  }
 
   if (getPartSlotInfo(part.slot).spriteLayer !== null && model.sprite.attachmentPoints[part.slot] === undefined && part.sprite !== null) {
     issues.push({

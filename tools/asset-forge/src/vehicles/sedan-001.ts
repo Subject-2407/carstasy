@@ -1,549 +1,487 @@
 /**
- * `vehicle_sedan_001` sprite set (P1-T11).
+ * The Touya Seiran's artwork.
  *
- * Every curve here is *measured* off `docs/references/ref_vehicle_sedan_2019camry_side.png`,
- * not eyeballed. The reference was decoded and its silhouette, beltline and rocker
- * sampled one column per output pixel — 78 samples for a 78 px body — so the tables
- * below are the photograph at 1/21 scale with no interpolation error in between.
+ * ## A car is its panels, and the panels are cut, not drawn
  *
- * The measured figures, for the record: body bounding box 1655 x 486 px, aspect 3.405;
- * the front axle sits at 0.815 of body length from the tail and the rear at 0.215,
- * which at 16 px/m puts the wheel centres 46 px apart — within a pixel of the 45 px
- * the 2.82 m wheelbase demands, so the art and the physics agree because they were
- * derived from the same car.
+ * This file used to *draw* a saloon: a silhouette from a handful of proportions, a
+ * beltline, a crease, some shading, and then eleven panels sliced out of it. It drew a
+ * car that looked like a generated car.
  *
- * Two proportions do the heavy lifting and both were wrong in the first pass. The
- * greenhouse is **seven rows deep on a 23-row body** — the beltline sits at 0.30 of
- * body height under the rear quarter window and 0.36 at the cowl. Drawing it at 0.42,
- * as the first version did, is the single change that turns a sedan into a minivan.
- * And the nose *falls*: the front tip is at 0.85 of body height where the tail is at
- * 0.57, so the car reads as pointing somewhere rather than as a box with lights on it.
+ * What it does now is read a **cut**. `seiran-bake.ts` holds, for every pixel of the
+ * shared canvas, which palette entry it is and which part owns it — the result of
+ * reducing `docs/references/touya_seiran.jpg` onto this grid and slicing it along the
+ * red lines on `touya_seiran_splitted.jpg` and the blue ones on
+ * `touya_seiran_window_splits.png`. None of those three files is in the repository, and
+ * none of them needs to be: what landed is the answer, not the question.
  *
- * Bodywork is drawn in the neutral `bodybase` ramp and recoloured at runtime, so one
- * drawing serves every paint colour and paint never duplicates an asset (SRS §43.1).
- * The base sprite faces **right**; the left-facing sprite is its mirror, because
- * nothing may require front or rear artwork (CLAUDE.md invariant 4).
+ * The guarantee the panel model rests on survives the trip. Stamping every part back
+ * onto a blank canvas reproduces the master pixel for pixel — it is asserted in the
+ * prototype every run, and `assembleSedanBody` here is the same stamp, so a seam or a
+ * gap cannot appear between the bake and the PNGs.
+ *
+ * ## Three sprites that are not parts
+ *
+ * - **The shadow** lives on the ground's canvas, not the car's, so a car that leaves
+ *   the road does not take its shadow up with it.
+ * - **The backdrop** is an almost-black block under the whole stack. The wheel openings
+ *   are *holes* in the bodywork rather than dark drawn into a panel, and this is what
+ *   shows through them. Six earlier versions drew the dark into a panel and every one
+ *   left a few pixels where a straight edge met a round one and the street showed
+ *   through the car.
+ * - **The cabin** rides on the backdrop, under the glass. The window is a translucent
+ *   sheet, so something has to be behind it; compositing the two returns the drawing
+ *   exactly.
  */
 
-import { VEHICLE_SEDAN_001, getVehicleSpriteContract } from '@carstasy/game-data';
 import { PixelCanvas } from '../canvas.js';
-import { forgeSedanParts } from './sedan-001-parts.js';
+import {
+  BODY_COLOURS,
+  BODY_ALPHAS,
+  BODY_PARTS,
+  BODY_RUNS,
+  BACKDROP_COLOURS,
+  BACKDROP_RUNS,
+  WHEEL_COLOURS,
+  WHEEL_ALPHAS,
+  WHEEL_RUNS,
+  SHADOW_COLOURS,
+  SHADOW_ALPHAS,
+  SHADOW_RUNS,
+} from './seiran-bake.js';
+import {
+  PART_CATALOGUE,
+  SEDAN_001_STOCK_PARTS,
+  VEHICLE_SEDAN_001,
+  VEHICLE_SHADOW_CONTRACT,
+  getPart,
+  getVehicleSpriteContract,
+} from '@carstasy/game-data';
+import type { PartSlot } from '@carstasy/shared-types';
 
-const contract = getVehicleSpriteContract('sedan');
-const model = VEHICLE_SEDAN_001;
-
-/** Body length in pixels: 4.88 m at 16 px/m. */
-const BODY_PX = Math.round(model.chassis.bodyLengthM * 16);
-
-/**
- * Body height in pixels, from the model's own 1.45 m.
- *
- * Derived from the physical spec rather than from an aspect ratio, so there is one
- * source of truth and the reference becomes a *check* on it rather than its input.
- * 78 / 23 is 3.39 against the reference's measured 3.405, which is as close as whole
- * pixels get.
- */
-const BODY_HEIGHT_PX = Math.round(model.chassis.bodyHeightM * 16);
-
-/** Left and right edges of the body on the canvas, centred on the origin. */
-const LEFT = contract.originX - Math.floor(BODY_PX / 2);
-const RIGHT = LEFT + BODY_PX - 1;
-/** Ground contact row: the sprite contract's origin y. */
-const GROUND = contract.originY;
-/** Top of the roof. */
-const ROOF = GROUND - BODY_HEIGHT_PX;
-
-/**
- * Silhouette top edge: one measured sample per body pixel column.
- *
- * Index 0 is the **rear** and index 77 the **front**, because the base sprite faces
- * right and the reference faces left — the table is the measurement already reversed,
- * so the drawing code never has to flip in its head. Values are a fraction of body
- * height, 0 at the roof.
- *
- * Read left to right the story is: rear bumper face, boot lid, C-pillar, the short
- * arched roof (the four zeroes), a long raked windscreen, the cowl, a nearly flat
- * bonnet, and a nose that drops away over its last three columns.
- *
- * The four end columns are the one place the measurement is *not* used verbatim. Both
- * bumpers wrap around the car, so photographed side-on their outermost column is a
- * single pixel of edge — 0.566 to 0.576 at the tail, 0.848 to 0.848 at the nose. Drawn
- * faithfully that is a one-pixel spike, which reads as a spoiler at the back and a
- * beak at the front. They are squared off into short vertical faces instead, which is
- * what the car actually presents to anything it hits.
- */
-const TOP: readonly number[] = [
-  0.3, 0.27, 0.247, 0.247, 0.243, 0.241, 0.235, 0.23, 0.222, 0.206,
-  0.187, 0.175, 0.152, 0.136, 0.117, 0.103, 0.088, 0.072, 0.058, 0.049,
-  0.041, 0.035, 0.029, 0.025, 0.019, 0.014, 0.01, 0.008, 0.004, 0.002,
-  0.002, 0.0, 0.0, 0.0, 0.0, 0.002, 0.004, 0.006, 0.01, 0.014,
-  0.019, 0.025, 0.029, 0.039, 0.051, 0.072, 0.091, 0.111, 0.134, 0.156,
-  0.179, 0.204, 0.228, 0.253, 0.278, 0.305, 0.317, 0.317, 0.317, 0.321,
-  0.327, 0.331, 0.337, 0.342, 0.348, 0.354, 0.36, 0.366, 0.374, 0.385,
-  0.395, 0.407, 0.424, 0.442, 0.465, 0.494, 0.62, 0.78,
-];
+const CONTRACT = getVehicleSpriteContract('sedan');
 
 /**
- * Bottom edge of the bodywork, sampled the same way.
+ * The shadow's canvas, re-exported for the tests that measure against it.
  *
- * Across the two wheel arches the measurement returns the arch lip rather than the
- * sill, so those columns are bridged linearly between the sill either side of them:
- * the arches are cut from the finished body by the wheel circles, not described here.
- *
- * The rear bumper's underside is the other correction. It is in deep shadow on the
- * reference and the sampler, which looks for paint, reads its bottom four pixels too
- * high — a tuck of 0.14 of body height where the photograph shows about 0.05. Taken
- * literally the tail hooks upward like a wing. The first ten columns are the shallower
- * undercut the picture actually has.
+ * It lives in `game-data` with the rest of the sprite contract because the validator has
+ * to check the same rectangle the forge draws, and a number two programs must agree
+ * about is a contract, not a local constant.
  */
-const BOTTOM: readonly number[] = [
-  0.83, 0.835, 0.84, 0.843, 0.846, 0.848, 0.85, 0.852, 0.854, 0.855,
-  0.856, 0.858, 0.86, 0.862, 0.864, 0.867, 0.869, 0.871, 0.873, 0.875,
-  0.877, 0.879, 0.881, 0.883, 0.883, 0.885, 0.885, 0.885, 0.885, 0.887,
-  0.887, 0.887, 0.889, 0.889, 0.889, 0.891, 0.891, 0.891, 0.891, 0.893,
-  0.893, 0.893, 0.893, 0.893, 0.895, 0.895, 0.895, 0.897, 0.897, 0.897,
-  0.897, 0.899, 0.899, 0.899, 0.901, 0.901, 0.903, 0.903, 0.904, 0.904,
-  0.905, 0.905, 0.906, 0.906, 0.906, 0.907, 0.907, 0.908, 0.908, 0.909,
-  0.909, 0.907, 0.903, 0.901, 0.895, 0.889, 0.881, 0.88,
-];
+export { VEHICLE_SHADOW_CONTRACT as SHADOW_CANVAS } from '@carstasy/game-data';
 
 /**
- * The beltline — where glass ends and painted flank begins.
+ * What the bake calls a part, and what the game calls the slot it fills.
  *
- * Measured at 0.296 of body height under the rear quarter window and 0.360 at the
- * cowl: it *falls* towards the front, which is the same thing as saying it rises
- * towards the tail. On a 23 px body that is a one-row difference, and it is the row
- * that stops the greenhouse reading as a bus window.
+ * Only three disagree, and all three for the same reason: the prototype named things
+ * after what they are on the car and the slot vocabulary names them after what you buy.
  */
-const BELT_AT_REAR = 0.296;
-const BELT_AT_FRONT = 0.36;
+const SLOT_FOR_BAKED_PART: Readonly<Record<string, PartSlot>> = Object.freeze({
+  front_bumper: 'front_bumper',
+  grille: 'grille',
+  headlight: 'headlight',
+  hood: 'hood',
+  widebody: 'widebody',
+  roof: 'roof',
+  pillar: 'pillar',
+  window: 'window',
+  mirror: 'mirror',
+  door: 'door',
+  side_skirt: 'side_skirt',
+  /** The wedge above the tail lamp is the boot lid's lip: a factory spoiler. */
+  wing: 'spoiler',
+  taillight: 'taillight',
+  rear_bumper: 'rear_bumper',
+  /** The black moulding under the rear bumper. */
+  diffuser: 'rear_diffuser',
+});
 
-/**
- * Greenhouse boundaries, as body-column indices at the roof and at the beltline.
- *
- * Measured by scanning the reference row by row rather than column by column, which
- * is the only way to see a pillar's rake: over the seven rows of glass the A-pillar
- * leans back 13 columns and the C-pillar forward by 6.
- */
-const A_PILLAR_AT_ROOF = 40;
-const A_PILLAR_AT_BELT = 53;
-const C_PILLAR_AT_ROOF = 26;
-const C_PILLAR_AT_BELT = 20;
+/** Every slot this car's body is cut into, in no particular order. */
+export const SEDAN_PANEL_SLOTS: readonly PartSlot[] = Object.freeze(
+  BODY_PARTS.map((name) => {
+    const slot = SLOT_FOR_BAKED_PART[name];
+    if (slot === undefined) throw new Error(`seiran-bake: no slot for baked part "${name}"`);
+    return slot;
+  }),
+);
 
-/** Body column of the blacked-out B-pillar, and of the three door shut lines. */
-const B_PILLAR_COLUMN = 36;
-const SHUT_LINE_COLUMNS: readonly number[] = [21, 36, 52];
-/** Body columns of the two door handles. */
-const HANDLE_COLUMNS: readonly number[] = [30, 46];
-
-/** Sample a per-column table, linearly, and convert to a canvas row. */
-function sampleColumn(table: readonly number[], x: number): number {
-  const position = ((x - LEFT) / (BODY_PX - 1)) * (table.length - 1);
-  const clamped = position < 0 ? 0 : position > table.length - 1 ? table.length - 1 : position;
-  const low = Math.floor(clamped);
-  const high = Math.min(low + 1, table.length - 1);
-  const fraction = clamped - low;
-  const start = table[low] as number;
-  return ROOF + (start + ((table[high] as number) - start) * fraction) * BODY_HEIGHT_PX;
-}
-
-const profileTop = (x: number): number => sampleColumn(TOP, x);
-const profileBottom = (x: number): number => sampleColumn(BOTTOM, x);
-
-/** The beltline row at a given column, interpolated across the length of the car. */
-function beltlineAt(x: number): number {
-  const t = (x - LEFT) / (BODY_PX - 1);
-  const clamped = t < 0 ? 0 : t > 1 ? 1 : t;
-  return ROOF + (BELT_AT_REAR + (BELT_AT_FRONT - BELT_AT_REAR) * clamped) * BODY_HEIGHT_PX;
-}
-
-/** The row the greenhouse floor sits on. */
-const BELT_ROW = Math.round(beltlineAt(contract.originX));
-
-/**
- * Horizontal span of glass on a given row, or `null` above or below the greenhouse.
- *
- * Both pillars are straight lines between their measured roof and beltline columns,
- * which at seven rows of glass is all the reference has to say about them.
- */
-function glassSpanOnRow(y: number): { from: number; to: number } | null {
-  const roofRow = ROOF + 1;
-  if (y < roofRow || y > BELT_ROW) return null;
-  const depth = (y - roofRow) / Math.max(1, BELT_ROW - roofRow);
-  const rear = C_PILLAR_AT_ROOF + (C_PILLAR_AT_BELT - C_PILLAR_AT_ROOF) * depth;
-  const front = A_PILLAR_AT_ROOF + (A_PILLAR_AT_BELT - A_PILLAR_AT_ROOF) * depth;
-  return { from: LEFT + Math.round(rear), to: LEFT + Math.round(front) };
-}
-
-const WHEEL_RADIUS = Math.max(4, Math.round(model.tyres.radiusM * 16));
-
-/** Wheel centres from the model's sprite spec, so art and metadata cannot disagree. */
-const WHEELS = model.sprite.wheelCentres;
-
-/**
- * Draw a wheel: tyre carcass, sidewall shadow, rim face and a four-fold hub.
- *
- * The rim is `radius - 2`, which is the reference's 17 inch wheel inside a 215/55
- * tyre to within a fraction of a pixel. The spoke marks sit at the four cardinal
- * offsets rather than anywhere prettier, so the wheel is unchanged under a 90 degree
- * rotation — a rim that is only nearly symmetric shimmers as it turns.
- */
-function drawWheel(canvas: PixelCanvas, cx: number, cy: number, turns = 0): void {
-  canvas.fillCircle(cx, cy, WHEEL_RADIUS, 'rubber_01');
-  canvas.strokeCircle(cx, cy, WHEEL_RADIUS, 'rubber_00');
-  canvas.fillCircle(cx, cy, WHEEL_RADIUS - 2, 'chrome_02');
-  canvas.strokeCircle(cx, cy, WHEEL_RADIUS - 2, 'chrome_01');
-
-  const radians = turns * Math.PI * 2;
-
-  /*
-   * The spokes, in polar form so a frame can be turned.
-   *
-   * At `turns === 0` this reproduces the original four corner plots exactly — the
-   * radius is the diagonal of the old `(±spoke, ±spoke)` offsets and the angles are
-   * their diagonals — so the body sprite, which composes this at rest, is unchanged.
-   */
-  const spokeRadius = (WHEEL_RADIUS - 3) * Math.SQRT2;
-  for (let quarter = 0; quarter < 4; quarter++) {
-    const angle = radians + Math.PI / 4 + (quarter * Math.PI) / 2;
-    canvas.plot(
-      cx + Math.round(Math.cos(angle) * spokeRadius),
-      cy + Math.round(Math.sin(angle) * spokeRadius),
-      'chrome_00',
-    );
-  }
-
-  /*
-   * Tread ticks on the carcass, offset 45° from the spokes.
-   *
-   * Four dots on a rim this small barely read as turning on their own — most of them
-   * land on the same pixels two frames running. The tread sits at the tyre's outer edge
-   * where the travel per degree is greatest, and it is what actually sells the rotation.
-   */
-  for (let quarter = 0; quarter < 4; quarter++) {
-    const angle = radians + (quarter * Math.PI) / 2;
-    canvas.plot(
-      cx + Math.round(Math.cos(angle) * WHEEL_RADIUS),
-      cy + Math.round(Math.sin(angle) * WHEEL_RADIUS),
-      'rubber_02',
-    );
-  }
-
-  canvas.plot(cx, cy, 'chrome_00');
-}
-
-/** The base, right-facing body. */
-export function forgeSedanBodyRight(): PixelCanvas {
-  const canvas = new PixelCanvas(contract.canvasWidth, contract.canvasHeight);
-
-  // ---------------------------------------------------------------------------
-  // Bodywork, and the horizontal bands that make a flat side read as a curved panel
-  // ---------------------------------------------------------------------------
-
-  canvas.fillProfile(LEFT, RIGHT, profileTop, profileBottom, 'bodybase_03');
-
-  for (let x = LEFT; x <= RIGHT; x++) {
-    const top = Math.round(profileTop(x));
-    const bottom = Math.round(profileBottom(x));
-    // The flank starts at the beltline, except at the ends where the body is already
-    // below it — there the panel simply starts at the silhouette.
-    const flank = Math.max(Math.min(Math.round(beltlineAt(x)), bottom - 2), top);
-    const flankHeight = Math.max(1, bottom - flank);
-
-    /*
-     * The character line. On the reference it runs from the top of the front arch
-     * back into the tail light, a third of the way down the flank; a light row with a
-     * dark row directly beneath it is what a crease looks like when a crease is two
-     * pixels tall.
-     */
-    const crease = flank + Math.round(flankHeight * 0.34);
-    // The lower sweep along the sills, where the panel turns under towards the road.
-    const sill = flank + Math.round(flankHeight * 0.82);
-
-    for (let y = top; y <= bottom; y++) {
-      if (!canvas.isOpaque(x, y)) continue;
-      if (y === flank) {
-        // The shoulder, where the flank turns over into the glass or the boot lid.
-        canvas.plot(x, y, 'bodybase_05');
-      } else if (y < crease) {
-        canvas.plot(x, y, 'bodybase_04');
-      } else if (y === crease) {
-        canvas.plot(x, y, 'bodybase_02');
-      } else if (y < sill) {
-        canvas.plot(x, y, 'bodybase_03');
-      } else if (y < bottom) {
-        canvas.plot(x, y, 'bodybase_02');
-      } else {
-        canvas.plot(x, y, 'bodybase_01');
-      }
-    }
-
-    /*
-     * Top surfaces catch the sky along their leading row — but only where they are
-     * near horizontal. The windscreen and the nose fall away at better than 45
-     * degrees, and a sky highlight down a near-vertical face is a stripe rather than
-     * a surface.
-     */
-    const slope = Math.abs(profileTop(x + 1) - profileTop(x - 1)) / 2;
-    if (slope < 0.6 && canvas.isOpaque(x, top)) canvas.plot(x, top, 'bodybase_05');
-  }
-
-  // ---------------------------------------------------------------------------
-  // Greenhouse
-  // ---------------------------------------------------------------------------
-
-  for (let y = ROOF + 1; y <= BELT_ROW; y++) {
-    const span = glassSpanOnRow(y);
-    if (span === null) continue;
-    for (let x = span.from; x <= span.to; x++) {
-      if (!canvas.isOpaque(x, y)) continue;
-      if (y > Math.round(profileTop(x))) canvas.plot(x, y, 'glass_00');
-    }
-  }
-
-  /*
-   * A reflection down the windscreen and across the front glass. The windscreen faces
-   * the sky and is always the brightest pane on a car; the rear quarter, tucked under
-   * the roof and facing the kerb, is always the darkest. Splitting the greenhouse on
-   * a diagonal between the two is the cheapest way to say so, and without it the
-   * glass is a hole rather than a window.
-   */
-  for (let y = ROOF + 1; y < BELT_ROW; y++) {
-    const span = glassSpanOnRow(y);
-    if (span === null) continue;
-    const reach = span.to - Math.round((span.to - span.from) * (0.34 + (y - ROOF - 1) * 0.06));
-    for (let x = reach; x <= span.to; x++) {
-      if (canvas.isOpaque(x, y) && y > Math.round(profileTop(x))) canvas.plot(x, y, 'glass_02');
-    }
-  }
-
-  /*
-   * The chrome window surround. The Camry wears a bright strip the full length of the
-   * glass, and it is one of the strongest identity cues the car has at this size — a
-   * single row, but the row that says "this is that sedan" rather than "this is a
-   * sedan".
-   */
-  const surround = glassSpanOnRow(BELT_ROW);
-  if (surround !== null) {
-    for (let x = surround.from; x <= surround.to; x++) {
-      if (canvas.isOpaque(x, BELT_ROW)) canvas.plot(x, BELT_ROW, 'chrome_02');
-    }
-  }
-
-  // Pillars. The B-pillar is blacked out on the reference; the A and C pillars are
-  // body-coloured, so they are simply where the glass is not.
-  const bPillar = LEFT + B_PILLAR_COLUMN;
-  for (let y = ROOF + 1; y < BELT_ROW; y++) {
-    const span = glassSpanOnRow(y);
-    if (span === null || bPillar < span.from || bPillar > span.to) continue;
-    if (y > Math.round(profileTop(bPillar))) canvas.plot(bPillar, y, 'ink_02');
-  }
-
-  // ---------------------------------------------------------------------------
-  // Doors
-  // ---------------------------------------------------------------------------
-
-  /*
-   * Shut lines run from the beltline to the sill and stop there — they are gaps in
-   * the bodywork, so drawing one through the glass or across the rocker would be
-   * drawing a gap where there is no panel edge.
-   */
-  for (const column of SHUT_LINE_COLUMNS) {
-    const x = LEFT + column;
-    const belt = Math.round(beltlineAt(x));
-    const bottom = Math.round(profileBottom(x)) - 1;
-    for (let y = belt + 1; y <= bottom; y++) {
-      if (canvas.isOpaque(x, y)) canvas.plot(x, y, 'bodybase_01');
-    }
-  }
-
-  /*
-   * Bumper seams. A bumper is a separate moulding bolted to the car and the gap shows;
-   * without it both ends of the sprite are one continuous slab of paint, which is the
-   * thing that makes a side view read as a toy rather than as a car.
-   */
-  for (const column of [11, 68]) {
-    const x = LEFT + column;
-    const top = Math.round(profileTop(x)) + 1;
-    const bottom = Math.round(profileBottom(x)) - 1;
-    for (let y = Math.max(top, Math.round(beltlineAt(x)) + 2); y <= bottom; y++) {
-      if (canvas.isOpaque(x, y)) canvas.plot(x, y, 'bodybase_02');
-    }
-  }
-
-  // Door handles, at the trailing edge of each door just under the beltline. Two
-  // pixels each, and worth every one of them: nothing else at this scale says "door".
-  for (const column of HANDLE_COLUMNS) {
-    const x = LEFT + column;
-    const row = Math.round(beltlineAt(x)) + 2;
-    for (let dx = 0; dx < 2; dx++) {
-      if (canvas.isOpaque(x + dx, row)) canvas.plot(x + dx, row, 'bodybase_06');
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // Lights, mirror and exhaust — all on their declared attachment points, so a
-  // replacement part lands exactly where the generated one was.
-  // ---------------------------------------------------------------------------
-
-  const { headlight, taillight, mirror, exhaust } = model.sprite.attachmentPoints;
-
-  if (headlight !== undefined) {
-    /*
-     * A swept cluster raking back and up along the top of the fender, the way the
-     * reference's does. Three short runs rather than one rectangle: a rectangular
-     * headlight is the single most toy-like thing a side view can have.
-     */
-    canvas.fillRect(headlight.x, headlight.y, 5, 1, 'light_head_02');
-    canvas.fillRect(headlight.x + 2, headlight.y + 1, 3, 1, 'light_head_01');
-    canvas.fillRect(headlight.x + 3, headlight.y, 2, 1, 'light_head_03');
-  }
-
-  if (taillight !== undefined) {
-    // The tail light wings inboard from the rear corner, under the boot shoulder.
-    canvas.fillRect(taillight.x, taillight.y, 6, 1, 'light_tail_02');
-    canvas.fillRect(taillight.x, taillight.y + 1, 3, 1, 'light_tail_01');
-  }
-
-  if (mirror !== undefined) {
-    canvas.fillRect(mirror.x, mirror.y, 2, 2, 'bodybase_02');
-    canvas.plot(mirror.x + 1, mirror.y, 'bodybase_04');
-  }
-
-  if (exhaust !== undefined) {
-    canvas.fillRect(exhaust.x, exhaust.y, 2, 1, 'chrome_01');
-  }
-
-  /*
-   * Outline the silhouette *before* the arches are cut, so the ink pass traces the
-   * outside of the car and nothing else.
-   *
-   * Order matters here and it is not obvious. Cutting first and outlining after gives
-   * every arch a full-strength black ring, and with the tyre a pixel inside it each
-   * wheel ends up sitting in a two-pixel dark hole — the car reads as skirted. The
-   * arch is a panel edge, not a silhouette, so it gets its own lighter line below.
-   */
-  canvas.outline('ink');
-
-  // ---------------------------------------------------------------------------
-  // Wheel arches
-  // ---------------------------------------------------------------------------
-
-  for (const wheel of WHEELS) {
-    /*
-     * The opening is the tyre's own radius, so the tyre fills it exactly.
-     *
-     * Cutting a pixel proud leaves a transparent ring the width of the suspension gap
-     * — which at this scale is not a gap, it is a hole with the road visible through
-     * it, and it makes every wheel look like it is falling out of the car.
-     */
-    const opening = WHEEL_RADIUS;
-    for (let y = wheel.y - opening; y <= GROUND; y++) {
-      for (let x = wheel.x - opening; x <= wheel.x + opening; x++) {
-        const dx = x - wheel.x;
-        const dy = y - wheel.y;
-        if (dx * dx + dy * dy <= opening * opening + opening) canvas.clear(x, y);
-      }
-    }
-
-    /*
-     * The arch lip, in the ink ramp's third step rather than its first: a panel edge
-     * seen from the side is a shadow, not an outline, and at full strength it fights
-     * the silhouette for attention.
-     */
-    const lip = opening + 1;
-    const outer = lip * lip + lip;
-    const inner = opening * opening + opening;
-    for (let y = wheel.y - lip; y <= wheel.y; y++) {
-      for (let x = wheel.x - lip; x <= wheel.x + lip; x++) {
-        const dx = x - wheel.x;
-        const dy = y - wheel.y;
-        const distance = dx * dx + dy * dy;
-        if (distance > outer || distance <= inner) continue;
-        if (canvas.isOpaque(x, y)) canvas.plot(x, y, 'ink_02');
-      }
-    }
-  }
-
-  // Wheels last, so nothing has outlined or lipped over them.
-  for (const wheel of WHEELS) drawWheel(canvas, wheel.x, wheel.y);
-
-  return canvas;
-}
-
-/** Mirror of the base body. No separate artwork (CLAUDE.md invariant 4). */
-export function forgeSedanBodyLeft(): PixelCanvas {
-  return forgeSedanBodyRight().mirrored();
+/** One decoded pixel of the bake. */
+interface Run {
+  count: number;
+  colour: number;
+  part: number;
+  alpha: number;
 }
 
 /**
- * How many wheel frames span a full visual cycle.
+ * Walk a run-length stream, calling back once per pixel that is not transparent.
  *
- * Six, covering a *quarter* turn at fifteen degrees apiece — not a whole one. The rim
- * is deliberately four-fold symmetric (see `drawWheel`), so a quarter turn is the whole
- * cycle and three quarters of the frames would be duplicates.
- *
- * Pre-rendered rather than rotated live: `setRotation` resamples the texture and softens
- * the pixels at every angle that is not a multiple of 90°, which CLAUDE.md invariant 8
- * forbids. Frames stay nearest-neighbour crisp at every angle.
+ * Row-major, so `index` divides by the width into (y, x). Runs are four numbers each;
+ * anything else is a corrupt table and worth throwing over, because the failure mode
+ * otherwise is artwork that is subtly wrong rather than absent.
  */
-export const WHEEL_FRAME_COUNT = 6;
-
-/** The turn, in revolutions, that frame `index` represents. */
-export function wheelFrameTurns(index: number): number {
-  return (index % WHEEL_FRAME_COUNT) / (WHEEL_FRAME_COUNT * 4);
+function eachPixel(
+  runs: readonly number[],
+  width: number,
+  height: number,
+  visit: (x: number, y: number, run: Run) => void,
+): void {
+  if (runs.length % 4 !== 0) throw new Error('seiran-bake: run stream is not a multiple of four');
+  let index = 0;
+  for (let i = 0; i < runs.length; i += 4) {
+    const run: Run = {
+      count: runs[i] as number,
+      colour: runs[i + 1] as number,
+      part: runs[i + 2] as number,
+      alpha: runs[i + 3] as number,
+    };
+    for (let n = 0; n < run.count; n++, index++) {
+      if (run.colour === 0) continue;
+      visit(index % width, Math.floor(index / width), run);
+    }
+  }
+  if (index !== width * height) {
+    throw new Error(`seiran-bake: stream covers ${index} px, expected ${width * height}`);
+  }
 }
 
 /**
- * A wheel on its own, for the runtime to animate.
+ * The whole car on one canvas: the master the parts were cut from.
  *
- * On the shared canvas at the front wheel's own position, so composition needs no
- * offsets: every part of a vehicle uses one canvas and one origin (CLAUDE.md §3). The
- * rear wheel is the same sprite shifted by the wheelbase, which is why only one is
- * forged rather than a set per corner.
+ * Kept as an export because it is the thing worth *looking* at — the previews draw it,
+ * and a regression in the bake shows up here before it shows up in fifteen separate
+ * PNGs.
  */
-export function forgeSedanWheel(frame = 0): PixelCanvas {
-  const canvas = new PixelCanvas(contract.canvasWidth, contract.canvasHeight);
-  const wheel = WHEELS[0] as { x: number; y: number };
-  drawWheel(canvas, wheel.x, wheel.y, wheelFrameTurns(frame));
+export function forgeSedanBodyDrawing(): PixelCanvas {
+  const canvas = new PixelCanvas(CONTRACT.canvasWidth, CONTRACT.canvasHeight);
+  eachPixel(BODY_RUNS, CONTRACT.canvasWidth, CONTRACT.canvasHeight, (x, y, run) => {
+    canvas.plot(x, y, BODY_COLOURS[run.colour] as string);
+  });
   return canvas;
 }
 
 /**
- * Everything this generator produces, keyed by path under the vehicle directory.
+ * One canvas per panel, cut from the master.
  *
- * The body, and then every modular part the catalogue declares for this car
- * (`sedan-001-parts.ts`). The two used to be separate outputs with their own folders —
- * `sprites/wheels/` and `sprites/lights/` — and both are gone: a wheel is a part in the
- * `wheel` slot and a lamp is a part in the `headlight` slot, so they live under
- * `sprites/components/` with everything else and are resolved by the same one rule.
+ * Every panel is on the full shared canvas at the shared origin, so composing them needs
+ * no offsets and a replacement panel cannot land half a pixel out.
+ */
+export function forgeSedanPanels(): Map<PartSlot, PixelCanvas> {
+  const panels = new Map<PartSlot, PixelCanvas>();
+  for (const slot of SEDAN_PANEL_SLOTS) {
+    panels.set(slot, new PixelCanvas(CONTRACT.canvasWidth, CONTRACT.canvasHeight));
+  }
+  eachPixel(BODY_RUNS, CONTRACT.canvasWidth, CONTRACT.canvasHeight, (x, y, run) => {
+    if (run.part === 0) return;
+    const name = BODY_PARTS[run.part - 1] as string;
+    const slot = SLOT_FOR_BAKED_PART[name] as PartSlot;
+    (panels.get(slot) as PixelCanvas).plot(x, y, BODY_COLOURS[run.colour] as string);
+  });
+  return panels;
+}
+
+/**
+ * Stamp every panel back onto a blank canvas.
  *
- * That is not tidying. The client's asset resolver had a branch per folder, and each
- * branch was a place the forge and the runtime could disagree about where a file was.
- * One layout, one rule, and the slot vocabulary is what both of them spell it from.
+ * This is the panel model's one invariant, and it is checked rather than asserted: if
+ * the parts do not reproduce the master exactly then a seam or a gap has appeared, and
+ * no amount of care in the renderer will hide it. Called by the forge's own tests.
+ */
+export function assembleSedanBody(panels: Map<PartSlot, PixelCanvas>): PixelCanvas {
+  const canvas = new PixelCanvas(CONTRACT.canvasWidth, CONTRACT.canvasHeight);
+  for (const panel of panels.values()) {
+    for (let y = 0; y < canvas.height; y++) {
+      for (let x = 0; x < canvas.width; x++) {
+        if (panel.isOpaque(x, y)) canvas.copyFrom(x, y, panel, x, y);
+      }
+    }
+  }
+  return canvas;
+}
+
+/**
+ * The almost-black block under the whole stack, with the cabin on it.
+ *
+ * Baked rather than re-derived. Its silhouette is a morphological closing of what the
+ * panels actually cover, and a closing written twice is a closing that differs by a
+ * pixel somewhere — which here would be a pixel of street showing through the car. It is
+ * asserted at bake time to fill nothing outside the silhouette.
+ */
+export function forgeSedanBackdrop(): PixelCanvas {
+  const canvas = new PixelCanvas(CONTRACT.canvasWidth, CONTRACT.canvasHeight);
+  eachPixel(BACKDROP_RUNS, CONTRACT.canvasWidth, CONTRACT.canvasHeight, (x, y, run) => {
+    canvas.plot(x, y, BACKDROP_COLOURS[run.colour] as string);
+  });
+  return canvas;
+}
+
+/**
+ * The wheel, on its own square canvas with the axle at the centre.
+ *
+ * The one part the runtime transforms on its own — it turns — and a sprite rotates about
+ * its own origin, so a wheel drawn at its axle position on the shared canvas would orbit
+ * the car instead of spinning.
+ */
+export function forgeSedanWheel(): PixelCanvas {
+  const n = CONTRACT.wheelCanvas;
+  const canvas = new PixelCanvas(n, n);
+  eachPixel(WHEEL_RUNS, n, n, (x, y, run) => {
+    canvas.plot(x, y, WHEEL_COLOURS[run.colour] as string);
+  });
+  return canvas;
+}
+
+/** One ellipse on the ground, anchored so its bottom edge is the contact line. */
+export function forgeSedanShadow(): PixelCanvas {
+  const canvas = new PixelCanvas(VEHICLE_SHADOW_CONTRACT.width, VEHICLE_SHADOW_CONTRACT.height);
+  eachPixel(SHADOW_RUNS, VEHICLE_SHADOW_CONTRACT.width, VEHICLE_SHADOW_CONTRACT.height, (x, y, run) => {
+    canvas.plot(x, y, SHADOW_COLOURS[run.colour] as string);
+  });
+  return canvas;
+}
+
+// ---------------------------------------------------------------------------
+// Fittings: the performance parts that are visible
+// ---------------------------------------------------------------------------
+
+/**
+ * Not every part is a panel.
+ *
+ * An exhaust tip, a brake rotor and a blower snout are *additions* — they sit over the
+ * bodywork rather than replacing a piece of it, so they are drawn here rather than cut
+ * out of the master. They are also the only sprites in the one group this car will
+ * accept a change to: `modifiableGroups: ['performance']` shuts the bodywork and leaves
+ * the mechanicals open, and a fittable part with no artwork is a green square where the
+ * exhaust should be.
+ *
+ * Each is drawn on the full shared canvas at the shared origin, like every panel, and
+ * positioned from the vehicle's own attachment point — so the numbers here are offsets
+ * from the part's anchor and nothing else.
+ */
+const ANCHORS = VEHICLE_SEDAN_001.sprite.attachmentPoints;
+
+/** A blank sprite on the shared canvas. */
+function bodyCanvas(): PixelCanvas {
+  return new PixelCanvas(CONTRACT.canvasWidth, CONTRACT.canvasHeight);
+}
+
+/**
+ * Where the car's own edge is, across a span of columns.
+ *
+ * A fitting has to touch the bodywork or it reads as floating, and the attachment point
+ * alone cannot say where the bodywork *is*: it is the centroid of a part, several pixels
+ * clear of the skin. So the edge is read out of the master drawing — the same cut the
+ * panels come from — which means a fitting re-seats itself if the car is ever recut, and
+ * the two cannot drift apart.
+ */
+function edgeRow(from: number, to: number, side: 'top' | 'bottom'): number {
+  const master = forgeSedanBodyDrawing();
+  let best: number | null = null;
+  for (let x = Math.max(0, from); x <= Math.min(master.width - 1, to); x++) {
+    for (let y = 0; y < master.height; y++) {
+      const row = side === 'top' ? y : master.height - 1 - y;
+      if (!master.isOpaque(x, row)) continue;
+      if (best === null || (side === 'top' ? row < best : row > best)) best = row;
+      break;
+    }
+  }
+  return best ?? (side === 'top' ? 0 : master.height - 1);
+}
+
+/**
+ * An exhaust tip under the rear valance.
+ *
+ * Drawn as a bore rather than a block: a bright upper lip, a dark mouth and a shaded
+ * lower edge is what reads as a *pipe* at this size, where a filled rectangle reads as a
+ * sticker. It is seated against the valance's own lower edge and overlaps it, so the
+ * pipe comes *out* of the car rather than hovering a few pixels beneath it.
+ */
+function forgeExhaust(variant: string): PixelCanvas {
+  const canvas = bodyCanvas();
+  const at = ANCHORS.exhaust;
+  if (at === undefined) return canvas;
+  const twin = variant === 'straight_through' || variant === 'titanium';
+  const bore = variant === 'cat_back' ? 6 : twin ? 7 : 8;
+  const body = variant === 'titanium' ? 'metal_04' : 'chrome_01';
+  const lip = variant === 'titanium' ? 'metal_05' : 'chrome_03';
+  const left = at.x + 2;
+  const span = twin ? bore * 2 + 2 : bore;
+  // Two thirds buried in the valance, a third of it proud: a tip, not a drainpipe.
+  const top = edgeRow(left, left + span - 1, 'bottom') - 4;
+
+  const tip = (x: number): void => {
+    canvas.fillRect(x, top, bore, 5, body);
+    canvas.hLine(x, top, bore, lip);
+    // The mouth. Never the full width, so the pipe keeps a wall on both sides.
+    canvas.fillRect(x + 1, top + 1, bore - 2, 3, 'ink_01');
+    canvas.hLine(x, top + 5, bore, 'ink_02');
+  };
+
+  tip(left);
+  // Twin pipes sit side by side under one corner, not one at each end of the car.
+  if (twin) tip(left + bore + 2);
+  return canvas;
+}
+
+/**
+ * A rotor inside the rim.
+ *
+ * Only an *oversized* disc is visible past a wheel, which is why the factory brakes have
+ * no artwork at all and only the upgrades are drawn. It draws over the wheel
+ * (`spriteLayer` 43 against the wheel's 42), so it is an **annulus** — the edge of a disc
+ * that is nearly as wide as the rim — rather than a filled circle: a solid face would
+ * paint out the spokes it is supposed to be seen through.
+ *
+ * Filled by distance rather than by stacked `strokeCircle` calls. Three circles of
+ * consecutive radii do not tile: they leave gaps at the diagonals, and the bright rim
+ * showing through them turned the disc into a ring of dots.
+ */
+function forgeBrakes(variant: string): PixelCanvas {
+  const canvas = bodyCanvas();
+  const at = ANCHORS.brakes;
+  if (at === undefined) return canvas;
+  /*
+   * Inside the spoke faces, not over the rim's edge.
+   *
+   * A ring at the rim's own radius simply ate the outer band of the wheel and made it
+   * look like a smaller wheel. A disc seen *through* the spokes sits well inside them,
+   * and two pixels of it is enough: the wheel turns and the rotor does not, so whatever
+   * is drawn here has to be radially symmetric or it will visibly stand still.
+   */
+  const radius = variant === 'big_brake' ? 15 : 13;
+  const band = 2;
+  const face = variant === 'carbon_ceramic' ? 'metal_02' : 'ink_04';
+
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d > radius + 0.5 || d < radius - band) continue;
+      /*
+       * No drilling, no slots, no cross-hatch. Four of them were drawn here first and
+       * the disc came out looking like a cog: two pixels of band is not enough to hold
+       * a mark *and* still read as a circle. What separates the three discs is what
+       * survives at this size — how big they are and what they are made of.
+       */
+      canvas.plot(at.x + dx, at.y + dy, d > radius - 0.5 ? 'ink_02' : face);
+    }
+  }
+  return canvas;
+}
+
+/**
+ * A blower scoop through the bonnet: a stack and a mouth, nothing more.
+ *
+ * It is the one part on the car that breaks the silhouette on purpose, so it is seated
+ * on the bonnet's own top edge and drawn upwards from there — a scoop that floated above
+ * the panel it is supposed to be bolted through would read as a box in the sky.
+ */
+function forgeForcedInduction(): PixelCanvas {
+  const canvas = bodyCanvas();
+  const at = ANCHORS.forced_induction;
+  if (at === undefined) return canvas;
+  const left = at.x - 9;
+  const width = 19;
+  // One pixel into the bonnet, so the stack and the panel share an edge.
+  const base = edgeRow(left, left + width - 1, 'top') + 2;
+  canvas.fillRect(left, base - 7, width, 7, 'metal_03');
+  canvas.hLine(left, base - 8, width, 'metal_05');
+  canvas.vLine(left, base - 7, 7, 'metal_01');
+  // The mouth, facing the windscreen.
+  canvas.fillRect(left + 4, base - 12, 11, 4, 'ink_02');
+  canvas.hLine(left + 4, base - 12, 11, 'metal_04');
+  return canvas;
+}
+
+/**
+ * Every fitting, keyed by its file path.
+ *
+ * Driven by the catalogue rather than by a list here: a part whose sprite this file
+ * cannot draw is simply absent, and a part that gains a drawer appears the next time the
+ * forge runs.
+ */
+function forgeSedanFittings(): Map<string, PixelCanvas> {
+  const files = new Map<string, PixelCanvas>();
+  for (const part of PART_CATALOGUE) {
+    if (part.sprite === null) continue;
+    if (SEDAN_001_STOCK_PARTS[part.slot] === part.id) continue;
+    const variant = part.sprite.variant;
+    const canvas =
+      part.slot === 'exhaust'
+        ? forgeExhaust(variant)
+        : part.slot === 'brakes'
+          ? forgeBrakes(variant)
+          : part.slot === 'forced_induction'
+            ? forgeForcedInduction()
+            : null;
+    if (canvas === null) continue;
+    files.set(`sprites/components/${part.slot}/${variant}.png`, canvas);
+  }
+  return files;
+}
+
+/**
+ * Every file this vehicle owns, keyed by its path under the model's asset root.
+ *
+ * Aftermarket bodywork is absent, and that is deliberate rather than unfinished: the
+ * Seiran's panels are cut from one drawing, so a replacement panel has to fill the same
+ * region of the same silhouette, and none has been drawn for this cut. The model
+ * declares `modifiableGroups: ['performance']` to match, so nothing can be fitted that
+ * has no artwork.
  */
 export function forgeSedanSprites(): Map<string, PixelCanvas> {
-  const sprites = new Map<string, PixelCanvas>([
-    ['sprites/base/body_right.png', forgeSedanBodyRight()],
-    ['sprites/base/body_left.png', forgeSedanBodyLeft()],
-  ]);
-
-  for (const [path, canvas] of forgeSedanParts()) sprites.set(path, canvas);
-
-  return sprites;
+  const files = new Map<string, PixelCanvas>();
+  files.set('sprites/base/shadow.png', forgeSedanShadow());
+  files.set('sprites/base/backdrop.png', forgeSedanBackdrop());
+  for (const [slot, canvas] of forgeSedanPanels()) {
+    files.set(`sprites/components/${slot}/${stockVariant(slot)}.png`, canvas);
+  }
+  files.set(`sprites/components/wheel/${stockVariant('wheel')}.png`, forgeSedanWheel());
+  for (const [path, canvas] of forgeSedanFittings()) files.set(path, canvas);
+  return files;
 }
 
-/** Geometry the generator derived, exported so tests can assert against it. */
+/**
+ * The file name the factory part for a slot expects, from the loadout itself.
+ *
+ * Every panel's stock part is the `stock` variant and it is tempting to write that
+ * name here — but the factory *wheel* is `steel`, because a rim is named after what it
+ * is made of and there was never a rim called "stock". Hardcoding `stock.png` is how
+ * the client came to ask for `wheel/steel.png`, find nothing and draw Phaser's missing
+ * texture: a green square where each wheel should be.
+ *
+ * Reading the variant out of the loadout means the artwork is named by the same data
+ * the renderer resolves its texture key from, so the two cannot disagree again.
+ */
+function stockVariant(slot: PartSlot): string {
+  const id = SEDAN_001_STOCK_PARTS[slot];
+  const sprite = id === undefined ? null : getPart(id).sprite;
+  if (sprite === null) {
+    throw new Error(`forgeSedanSprites: no stock sprite part for slot "${slot}"`);
+  }
+  return sprite.variant;
+}
+
+/**
+ * Where the car sits on its canvas, in native pixels.
+ *
+ * Measured off the cut rather than chosen, and duplicated nowhere: the vehicle model's
+ * `sprite` block carries the same axle positions, and the validator checks the artwork
+ * against it.
+ */
 export const SEDAN_GEOMETRY = Object.freeze({
-  bodyPx: BODY_PX,
-  bodyHeightPx: BODY_HEIGHT_PX,
-  left: LEFT,
-  right: RIGHT,
-  ground: GROUND,
-  roof: ROOF,
-  wheelRadius: WHEEL_RADIUS,
-  /** Beltline row at the centre of the car — the greenhouse floor. */
-  beltlineY: BELT_ROW,
-  /** Aspect ratio measured off the reference, for the cross-check in the tests. */
-  referenceAspect: 1655 / 486,
+  canvasWidth: CONTRACT.canvasWidth,
+  canvasHeight: CONTRACT.canvasHeight,
+  originX: CONTRACT.originX,
+  originY: CONTRACT.originY,
+  /** Columns the car spans, inclusive. 312 px of car: 4.88 m at 64 px/m. */
+  bodyLeft: 100,
+  bodyRight: 411,
+  /** The roofline, and the body's own lower edge — not the contact line. */
+  bodyTop: 130,
+  bodyBottom: 213,
+  /** 180 px apart: the 2.82 m wheelbase. */
+  wheelCentres: Object.freeze([
+    Object.freeze({ x: 348, y: 203 }),
+    Object.freeze({ x: 168, y: 203 }),
+  ]),
+  tyreRadius: 21,
 });

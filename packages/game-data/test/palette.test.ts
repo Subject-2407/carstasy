@@ -55,8 +55,19 @@ describe('palette integrity', () => {
     for (const name of RAMP_NAMES) {
       expect(['shade', 'semantic'], name).toContain(getRamp(name).kind);
     }
-    // Nearly everything should be a shade ramp; semantic ones are the exception.
-    expect(SHADE_RAMP_NAMES.length).toBeGreaterThan(RAMP_NAMES.length - 5);
+    /*
+     * Shade ramps still dominate, because art is drawn by *stepping* a ramp and a ramp
+     * nothing can step is the exception.
+     *
+     * The bar used to be "at most four semantic ramps", which was true of a palette that
+     * was entirely colours things are drawn in. The paint families broke it, and they
+     * broke it correctly: four related colours a player picks exactly *one* of are not
+     * four steps of one colour, nothing ever shades with them, and the highlight on a
+     * painted panel comes from the neutral `bodybase` ramp underneath. A proportion is
+     * the honest form of the rule — it still fails the day somebody starts declaring
+     * drawable ramps semantic to dodge the ordering test above.
+     */
+    expect(SHADE_RAMP_NAMES.length).toBeGreaterThan(RAMP_NAMES.length * 0.7);
   });
 
   it('exposes a hex set matching the flattened colours', () => {

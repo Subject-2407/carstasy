@@ -18,7 +18,13 @@
  *   without anybody re-typing a hundred and sixty canvases.
  */
 
-import { PART_CATALOGUE, PART_TIER_NAMES, getPartSlotInfo } from '@carstasy/game-data';
+import {
+  PART_CATALOGUE,
+  PART_TIER_NAMES,
+  PIXELS_PER_METER,
+  getPartSlotInfo,
+  getVehicleSpriteContract,
+} from '@carstasy/game-data';
 import type { PartDefinition, PartSlot, VehicleModel } from '@carstasy/shared-types';
 
 /** One generated brief: what to make, and where it goes when it is made. */
@@ -60,14 +66,64 @@ function canvasBlock(model: VehicleModel): string {
   ].join('\n');
 }
 
-/** The brief for the base body. */
-export function bodyPrompt(model: VehicleModel, referenceImage: string): AssetPrompt {
+/**
+ * Which stretch of the car each panel owns, as a fraction of body length from the tail.
+ *
+ * Measured off the reference's own shut lines rather than invented — a photograph of a
+ * car draws its panel boundaries for you, in black.
+ */
+/** The panels a body is built from. Every one of them is required. */
+export const BODY_PANEL_SLOTS: readonly PartSlot[] = Object.freeze([
+  'rear_bumper',
+  'boot',
+  'rear_quarter',
+  'door',
+  'fender',
+  'hood',
+  'front_bumper',
+  'roof',
+  'rocker',
+]);
+
+const PANEL_REGION: Readonly<Record<string, string>> = Object.freeze({
+  rear_bumper: 'the rearmost 15% of the car, below the beltline',
+  boot: 'the rear deck above the beltline, from the tail to 26% along',
+  rear_quarter: 'the wing over the back wheel, 15% to 31% along, below the beltline',
+  door: 'both doors, 31% to 72% along, below the beltline',
+  fender: 'the front wing over the front wheel, 72% to 80% along',
+  hood: 'the bonnet, from 80% along to the nose, above the beltline',
+  front_bumper: 'the nose, from 80% along to the front, below the beltline',
+  roof: 'the whole greenhouse: roof panel, pillars and glazing, 26% to 72% along',
+  rocker: 'the sill between the two wheel arches, the lowest few rows of the body',
+});
+
+/**
+ * The brief for one body panel.
+ *
+ * **There is no whole-car brief any more.** A vehicle used to be one `body_right`
+ * sprite with parts laid over the top, and it looked exactly like what it was — a
+ * bumper-shaped sticker on a car that already had a bumper. The panels *are* the car
+ * now: they tile the silhouette between them, and fitting a part replaces a panel
+ * instead of covering one.
+ *
+ * Which means the single most important line in this brief is the last one. A panel
+ * drawn on its own tight bounding box, or drawn to look good in isolation, will not
+ * meet its neighbours — and nine panels that each look right separately still make a
+ * car that looks wrong. They have to be cut from one drawing of the whole car, which is
+ * exactly what the forge does and exactly what a generator has to be told to do.
+ */
+export function panelPrompt(
+  model: VehicleModel,
+  slot: PartSlot,
+  referenceImage: string,
+): AssetPrompt {
+  const region = PANEL_REGION[slot] ?? 'its own region of the body';
   return {
-    path: `vehicles/${model.manufacturer}/${model.id}/sprites/base/body_right.png`,
-    assetId: `${model.id}_body_right`,
+    path: `vehicles/${model.manufacturer}/${model.id}/sprites/components/${slot}/stock.png`,
+    assetId: `${model.id}_${slot}_stock`,
     kind: 'sprite',
     prompt: [
-      `Draw the body of a ${model.category} for the game Carstasy.`,
+      `Draw the ${getPartSlotInfo(slot).displayName.toLowerCase()} of a ${model.category} for the game Carstasy.`,
       '',
       `Vehicle: ${model.displayName} — ${model.powertrain.displacementLitres}L ${model.powertrain.layout} ${model.powertrain.cylinderCount}, ${model.driveType.toUpperCase()}.`,
       `Reference photograph: ${referenceImage}`,
@@ -75,12 +131,82 @@ export function bodyPrompt(model: VehicleModel, referenceImage: string): AssetPr
       '',
       canvasBlock(model),
       '',
+      `THIS PANEL COVERS: ${region}.`,
+      'Everything else on the canvas is transparent.',
+      '',
       'Requirements:',
       PIXEL_RULES,
-      '- draw the wheels in place, at the wheel centres above (a separate rotating wheel',
-      '  sprite is drawn over them, and the two must line up exactly)',
-      '- clean, readable silhouette: the roofline and the nose are what identify the car',
-      '- the body must fit inside the canvas with at least one transparent pixel of margin',
+      '- draw the WHOLE car first, lit by one light source, then keep only this panel and',
+      '  erase the rest. The panels have to butt together with no seam and no gap, and',
+      '  nine panels drawn separately will not: they will disagree about the beltline, the',
+      '  character line and where the light is coming from',
+      '- leave a one-pixel dark shut line along the edges this panel shares with its',
+        "  neighbours — that is what makes a car read as panels rather than as a slab",
+      '- leave the wheel arches EMPTY: cut them out to transparency. Wheels are a separate',
+      '  sprite drawn over the openings, because they rotate',
+      '- draw in NEUTRAL GREY: the paint colour is applied at runtime as a tint',
+    ].join('\n'),
+  };
+}
+/**
+ * The brief for the wheel, which is the one part not on the shared canvas.
+ *
+ * Separate from `partPrompt` because almost none of that brief applies: a different
+ * canvas, a different origin, no attachment point, and one extra rule that matters more
+ * than all of them — nothing on a rotated sprite may be one pixel wide.
+ */
+export function wheelPrompt(model: VehicleModel, variant: string): AssetPrompt {
+  const size = getVehicleSpriteContract(model.sprite.sizeClass).wheelCanvas;
+  const diameter = Math.round(model.tyres.radiusM * 2 * PIXELS_PER_METER);
+  return {
+    path: `vehicles/${model.manufacturer}/${model.id}/sprites/components/wheel/${variant}.png`,
+    assetId: `${model.id}_wheel_${variant}`,
+    kind: 'sprite',
+    prompt: [
+      `Draw the ${variant} wheel for the ${model.displayName} in the game Carstasy.`,
+      '',
+      `Canvas: ${size} x ${size} pixels, exactly. Square.`,
+      `The axle is the exact centre of the canvas, (${size / 2}, ${size / 2}).`,
+      `Tyre diameter: ${diameter} pixels. Draw ONE wheel, centred, and nothing else.`,
+      '',
+      'Requirements:',
+      PIXEL_RULES,
+      '- the game ROTATES this sprite. Nothing on it may be one pixel wide: nearest-',
+      '  neighbour resampling drops about a third of any feature thinner than the sample',
+      '  grid, so a one-pixel rim ring comes out dashed and a one-pixel spoke comes out',
+      '  as dots. Draw spokes as solid wedges and rings as bands two or more pixels thick',
+      '- keep the tyre circular and centred: its silhouette is what the eye tracks as it',
+      '  turns, and an off-centre wheel wobbles around the axle',
+      '- a rim, a tyre with visible tread blocks at the shoulder, and a hub. The tread is',
+      '  what actually reads as rotation — it travels furthest per degree',
+    ].join('\n'),
+  };
+}
+
+/**
+ * The brief for the ground shadow.
+ *
+ * A separate sprite rather than pixels under the car, because a shadow is a lighting
+ * result and the renderer fades it as the sun moves (CLAUDE.md invariant 7).
+ */
+export function shadowPrompt(model: VehicleModel): AssetPrompt {
+  return {
+    path: `vehicles/${model.manufacturer}/${model.id}/sprites/base/shadow.png`,
+    assetId: `${model.id}_shadow`,
+    kind: 'sprite',
+    prompt: [
+      `Draw the shadow the ${model.displayName} casts on flat ground at midday.`,
+      '',
+      canvasBlock(model),
+      '',
+      'Requirements:',
+      PIXEL_RULES,
+      '- an ellipse under the body, sitting ON the origin row, about as long as the car',
+      '- darkest directly under the two wheel contact patches',
+      '- SOLID, not soft and not dithered: alpha is binary here as everywhere else. The',
+      '  game fades and tints the whole sprite as the light changes, so softness is the',
+      '  renderer\'s job and baking it in would freeze the shadow at one time of day',
+      '- nothing but the shadow: no car, no wheels',
     ].join('\n'),
   };
 }
@@ -153,11 +279,28 @@ export function audioPrompt(model: VehicleModel, layer: string, rpm: number): As
 
 /** Every brief for one vehicle: the body, all of its parts, and its engine layers. */
 export function vehiclePromptPack(model: VehicleModel, referenceImage: string): AssetPrompt[] {
-  const prompts: AssetPrompt[] = [bodyPrompt(model, referenceImage)];
+  const prompts: AssetPrompt[] = [shadowPrompt(model)];
+
+  /*
+   * One brief per body panel, and none for a whole car. See `panelPrompt`.
+   */
+  for (const slot of BODY_PANEL_SLOTS) prompts.push(panelPrompt(model, slot, referenceImage));
 
   for (const part of PART_CATALOGUE) {
     const classes = part.compatibility.sizeClasses;
     if (classes !== undefined && !classes.includes(model.sprite.sizeClass)) continue;
+    /*
+     * Wheels get their own brief: a different canvas, a different origin, and the one
+     * rule no other part has to obey, which is that a rotated sprite cannot carry a
+     * one-pixel feature.
+     */
+    // Panels have their own brief above; a sticker brief would undo the whole model.
+    if (BODY_PANEL_SLOTS.includes(part.slot)) continue;
+
+    if (part.slot === 'wheel') {
+      if (part.sprite !== null) prompts.push(wheelPrompt(model, part.sprite.variant));
+      continue;
+    }
     const prompt = partPrompt(model, part);
     if (prompt !== null) prompts.push(prompt);
   }

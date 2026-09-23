@@ -5,7 +5,7 @@
   "assetId": "building_brick_ground_01",
   "buildingId": "building_hollywood_garage_001",
   "depthM": 5,
-  "displayName": "Meridian Garage",
+  "displayName": "Touya Garage",
   "doors": [
     {
       "exitsToSpawnPointId": "spawn_hollywood_garage_exit",

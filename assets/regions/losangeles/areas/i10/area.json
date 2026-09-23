@@ -91,7 +91,7 @@
         "factor": 0.15,
         "id": "skyline_far",
         "tile": true,
-        "yOffsetPx": 18
+        "yOffsetPx": 336
       },
       {
         "depth": 2,

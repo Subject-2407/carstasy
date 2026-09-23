@@ -33,12 +33,12 @@
  * shaped so that overwriting is a single assignment rather than a merge.
  */
 
+import { PartSlot } from '@carstasy/shared-types';
 import type {
   FittedParts,
   PartDefinition,
   PartFitIssue,
   PartId,
-  PartSlot,
   Vehicle,
   VehicleId,
   VehicleModel,
@@ -67,13 +67,32 @@ import {
 export interface OwnedVehicleOptions {
   id: VehicleId;
   model: VehicleModel;
-  /** Palette id the body is tinted with. */
-  paint: string;
+  /**
+   * The colour to leave the showroom in, as a `paint_colour` part id.
+   *
+   * Sugar over `fitted`, and only sugar: it fits the named part on top of whatever
+   * loadout is in force. Here because "spawn me a red one" is a thing three callers
+   * want and none of them should have to spread the stock loadout by hand to say it.
+   */
+  paint?: PartId;
   /** Overrides for the initial simulation state — where it is parked, facing, running. */
   state?: Partial<VehicleSimState>;
   /** Starts on the factory loadout when omitted. */
   fitted?: FittedParts;
   setup?: VehicleSetup;
+}
+
+/**
+ * A loadout with a colour fitted over it, or the loadout unchanged.
+ *
+ * The colour goes in `fitted` rather than anywhere else because that is where every
+ * other fact about how a car looks already lives. Doing it here keeps the three callers
+ * that want a differently-coloured car from each spreading the stock loadout themselves
+ * and, sooner or later, one of them spreading it wrong.
+ */
+function paintedLoadout(fitted: FittedParts, paint: PartId | undefined): FittedParts {
+  if (paint === undefined) return fitted;
+  return { ...fitted, [PartSlot.PaintColour]: paint };
 }
 
 /** The outcome of trying to bolt something on, so the caller can say why not. */
@@ -106,8 +125,10 @@ export class OwnedVehicle {
       id: options.id,
       ownerId: 'local_player',
       modelId: options.model.id,
-      paint: options.paint,
-      fitted: options.fitted ?? options.model.stockParts,
+      fitted: paintedLoadout(
+        options.fitted ?? options.model.stockParts,
+        options.paint,
+      ),
       setup: options.setup ?? options.model.defaultSetup,
       damage: { ...UNDAMAGED, brokenLights: [] },
       wear: 0,
@@ -147,8 +168,14 @@ export class OwnedVehicle {
     return this.simulationModel;
   }
 
+  /**
+   * The palette id the body is tinted with.
+   *
+   * Read off the resolved build rather than stored, so fitting a colour and *being* that
+   * colour cannot disagree. See the note where `Vehicle` no longer has a `paint` field.
+   */
   get paint(): string {
-    return this.data.paint;
+    return this.resolved.paintPaletteId;
   }
 
   // -------------------------------------------------------------------------
@@ -194,10 +221,6 @@ export class OwnedVehicle {
     this.data = { ...this.data, setup: clampSetup(wanted, limits) };
     this.rederive();
     return this.data.setup;
-  }
-
-  setPaint(paletteId: string): void {
-    this.data = { ...this.data, paint: paletteId };
   }
 
   // -------------------------------------------------------------------------

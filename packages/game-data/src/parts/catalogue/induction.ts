@@ -116,6 +116,9 @@ export const INDUCTION_PARTS: readonly PartDefinition[] = Object.freeze([
           peakTorqueScale: 1.45,
           peakHeatKw: 14,
           blowOff: true,
+          // What this kit turns the engine into, which is what names the car and what
+          // lets an intercooler on. See `InductionSpec.aspiration`.
+          aspiration: 'turbocharger',
         },
       },
       scale: {
@@ -194,6 +197,9 @@ export const INDUCTION_PARTS: readonly PartDefinition[] = Object.freeze([
           // Nearly twice the charge mass, compressed harder, arriving hotter.
           peakHeatKw: 26,
           blowOff: true,
+          // What this kit turns the engine into, which is what names the car and what
+          // lets an intercooler on. See `InductionSpec.aspiration`.
+          aspiration: 'turbocharger',
         },
       },
       scale: {
@@ -275,6 +281,9 @@ export const INDUCTION_PARTS: readonly PartDefinition[] = Object.freeze([
            */
           peakHeatKw: 34,
           blowOff: true,
+          // What this kit turns the engine into, which is what names the car and what
+          // lets an intercooler on. See `InductionSpec.aspiration`.
+          aspiration: 'twin_turbo',
         },
       },
       scale: {
@@ -355,6 +364,9 @@ export const INDUCTION_PARTS: readonly PartDefinition[] = Object.freeze([
           peakHeatKw: 30,
           // No turbine, no wastegate, nothing to vent. A belt drive does not flutter.
           blowOff: false,
+          // What this kit turns the engine into, which is what names the car and what
+          // lets an intercooler on. See `InductionSpec.aspiration`.
+          aspiration: 'supercharger',
         },
       },
       scale: {

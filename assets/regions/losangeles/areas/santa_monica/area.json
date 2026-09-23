@@ -160,7 +160,7 @@
         "factor": 0.05,
         "id": "skyline_far",
         "tile": true,
-        "yOffsetPx": 18
+        "yOffsetPx": 336
       },
       {
         "assetId": "env_losangeles_pier_01",
@@ -168,7 +168,7 @@
         "factor": 0.3,
         "id": "buildings_mid",
         "tile": true,
-        "yOffsetPx": 82
+        "yOffsetPx": 400
       },
       {
         "depth": 3,

@@ -34,7 +34,6 @@ import {
   NATIVE_HEIGHT,
   FIXED_TIMESTEP_SECONDS,
   LANE_SPACING_M,
-  NATIVE_WIDTH,
   VEHICLE_SEDAN_001,
   COOLANT_BOTTLE_DROP_C,
   PART_CATALOGUE,
@@ -45,6 +44,7 @@ import {
   depthShadeFor,
   getItem,
   getPart,
+  getPartSlotInfo,
   getVehicleModel,
   hasPart,
   resolveVehicleBuild,
@@ -99,6 +99,7 @@ import type {
   ChunkFill,
   InteriorDefinition,
   Lane,
+  ParallaxLayer,
   PedestrianPath,
   Road,
 } from '@carstasy/region-schema';
@@ -132,7 +133,15 @@ import {
   exitPrompt,
 } from '../ui/interaction-prompt.js';
 import { labelled, registerDebugSection } from '../ui/debug-hud.js';
-import { HUD_TOP_PX } from '../ui/hud-layout.js';
+import {
+  advanceHudSlide,
+  hudSlidePx,
+  hudSlideSettled,
+  hudTopPx,
+  isHudHidden,
+  toggleHud,
+} from '../ui/hud-layout.js';
+import { onSurfaceChange, renderSurface, surfaceWidth } from '../game/viewport.js';
 import {
   registerVehicleHudSection,
   registerVehicleTelemetrySection,
@@ -146,7 +155,7 @@ import type { SignalViolation } from '../world/signal-watch.js';
 import type { ChunkContent } from '../world/street-view.js';
 import { loadBakedArea, loadInterior, spritePathFor } from '../world/region-source.js';
 import { VehicleView, vehicleTextureKeys } from '../world/vehicle-view.js';
-import { wheelTextureKeys } from '../world/wheel-motion.js';
+import { wheelTextureKey } from '../world/wheel-motion.js';
 import { WorldItemView, PICKUP_TEXTURE_KEYS } from '../world/world-item-view.js';
 import { OwnedVehicle } from '../game/owned-vehicle.js';
 import { PlayerInventory } from '../game/player-inventory.js';
@@ -197,7 +206,23 @@ const START_KEY = 'G';
  * Runtime tint rather than a second sprite: the body is drawn once, in the neutral
  * `bodybase` ramp, and recoloured per instance (CLAUDE.md invariant 10, SRS §43.1).
  */
-const PARKED_CAR_PAINTS = ['ui_accent_01', 'accent_blue_02'] as const;
+/**
+ * What the cars standing around an area are wearing, as `paint_colour` part ids.
+ *
+ * Part ids rather than palette ids since colour became something you fit: a street of
+ * parked cars is dressed out of the same catalogue the player buys from, so anything
+ * they can paint their own car is a colour they will already have seen on the road.
+ */
+const PARKED_CAR_PAINTS = [
+  'part_paint_colour_silver',
+  'part_paint_colour_navy',
+  'part_paint_colour_crimson',
+  'part_paint_colour_graphite',
+  'part_paint_colour_racing',
+  'part_paint_colour_pearl',
+  'part_paint_colour_sand',
+  'part_paint_colour_obsidian',
+] as const;
 
 /**
  * What a car with nobody driving it feels, every tick.
@@ -242,8 +267,26 @@ function allVehicleTextureKeys(): readonly string[] {
     for (const part of PART_CATALOGUE) {
       if (part.sprite === null) continue;
       if (model.sprite.attachmentPoints[part.slot] === undefined) continue;
+      /*
+       * Only what this vehicle will actually accept.
+       *
+       * `modifiableGroups` shuts a group off until artwork exists for it, and the
+       * Seiran's bodywork is shut — there is no aftermarket bumper cut from its
+       * drawing. Queueing those keys anyway asks the browser for eighty PNGs that were
+       * deleted along with the old procedural body, which is a console full of 404s on
+       * every boot for textures nothing can ever fit.
+       */
+      const groups = model.modifiableGroups;
+      if (
+        groups !== undefined &&
+        !groups.includes(getPartSlotInfo(part.slot).group) &&
+        model.stockParts[part.slot] !== part.id
+      ) {
+        continue;
+      }
       if (part.slot === 'wheel') {
-        for (const key of wheelTextureKeys(model, part.sprite.variant)) keys.add(key);
+        // One texture per rim now, not one per rotation frame.
+        keys.add(wheelTextureKey(model, part.sprite.variant));
         continue;
       }
       keys.add(`${model.id}_${part.slot}_${part.sprite.variant}`);
@@ -379,7 +422,7 @@ export class WorldScene extends Phaser.Scene {
   private arrival: AreaArrival | null = null;
   private region: Region | null = null;
   /** The area's own visual horizon: the row the sky's brightest step lands on. */
-  private skyHorizonPx = Math.round(NATIVE_HEIGHT * 0.25);
+  private skyHorizonBakedPx = Math.round(NATIVE_HEIGHT * 0.25);
   /**
    * The region clock, plus the developer override the digit keys set.
    *
@@ -414,6 +457,7 @@ export class WorldScene extends Phaser.Scene {
    */
   private artificialLight = 0;
   private detachTimeKeys: (() => void) | null = null;
+  private detachHudKey: (() => void) | null = null;
   /**
    * Screen row this area's ground plane sits on, fitted to the area's own depth so its
    * nearest surface meets the top of the fixed HUD (`groundScreenYFor`).
@@ -618,8 +662,8 @@ export class WorldScene extends Phaser.Scene {
      * local time, and the horizon from the area's own sky layer.
      */
     const sky = this.definition.parallaxLayers.find((layer) => layer.factor === 0);
-    this.skyHorizonPx = sky?.gradientHorizonPx ?? Math.round(NATIVE_HEIGHT * 0.25);
-    buildSkyTexture(this, { phase: this.timeOfDay.phase(Date.now()), horizonPx: this.skyHorizonPx });
+    this.skyHorizonBakedPx = sky?.gradientHorizonPx ?? Math.round(NATIVE_HEIGHT * 0.25);
+    buildSkyTexture(this, { phase: this.timeOfDay.phase(Date.now()), horizonPx: this.skyHorizonPx() });
     // Behind the gradient, for the rows the tile does not cover on an odd viewport.
     this.cameras.main.setBackgroundColor(getPaletteColour('ink_01').hex);
 
@@ -631,8 +675,6 @@ export class WorldScene extends Phaser.Scene {
      * difference is what keeps a skyline bottomed out on the street it stands behind
      * instead of floating over it or sinking into it.
      */
-    const bakedOffsetShift = this.groundY - GROUND_SCREEN_Y;
-
     this.parallax = new ParallaxRenderer(this, this.definition.parallaxLayers, {
       /*
        * The sky layer's artwork is the runtime gradient, which has no asset id and no
@@ -649,13 +691,7 @@ export class WorldScene extends Phaser.Scene {
        * this a building stands beside its own pavement rather than on it: the two are
        * positioned in world metres and drawn in different containers.
        */
-      baseYFor: (layer) => {
-        if (WORLD_SPACE_LAYERS.has(layer.id)) return this.groundY;
-        // A layer declaring no offset of its own is pinned to the top of the viewport
-        // and has no ground row baked into it to shift — the sky, which starts there
-        // whatever the street below is doing.
-        return layer.yOffsetPx === undefined ? 0 : layer.yOffsetPx + bakedOffsetShift;
-      },
+      baseYFor: (layer) => this.layerBaseY(layer),
     });
 
     const gameplay = this.parallax.view('gameplay');
@@ -816,17 +852,31 @@ export class WorldScene extends Phaser.Scene {
 
     this.camera.snapTo(this.cameraTarget());
     this.detachTimeKeys = this.attachTimeKeys();
+    this.detachHudKey = this.attachHudKey();
     // Paint the world at whatever hour it is before the first frame, or the opening
     // frame of a night session is a lit sky over a daylit street. Zero delta, so the
     // cursor snaps to the hour rather than easing into it from the ring's zero.
     this.applyTimeState(0, true);
     this.disposeDebug = this.registerDebug();
 
+    /*
+     * The frame follows the window, so a resize moves the HUD, and with it the ground
+     * row every other row on screen is measured from. Subscribed to the surface itself
+     * rather than to Phaser's resize event because the surface is what the layouts read,
+     * and it is published before Phaser is told (`attachViewportScaling`).
+     */
+    const detachResize = onSurfaceChange(() => {
+      this.handleSurfaceResize();
+    });
+
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      detachResize();
       this.detachInput?.();
       this.detachInput = null;
       this.detachTimeKeys?.();
       this.detachTimeKeys = null;
+      this.detachHudKey?.();
+      this.detachHudKey = null;
       this.disposeDebug?.();
       this.disposeDebug = null;
       this.streamer.clear();
@@ -962,13 +1012,6 @@ export class WorldScene extends Phaser.Scene {
         this.overlay?.vehicleChanged();
       },
 
-      setPaint: (paletteId: string): void => {
-        const instance = active();
-        if (instance === null) return;
-        instance.owned.setPaint(paletteId);
-        instance.view.setPaint(paletteId);
-      },
-
       toast: (message: string): void => this.overlay?.say(message),
     };
   }
@@ -1010,7 +1053,7 @@ export class WorldScene extends Phaser.Scene {
         lateralM: owned.state.lateralM,
         altitudeM: owned.state.altitudeM,
       },
-      view: new VehicleView(this, container, owned.build, { paintPaletteId: paint }),
+      view: new VehicleView(this, container, owned.build),
     });
     return id;
   }
@@ -1090,13 +1133,161 @@ export class WorldScene extends Phaser.Scene {
       ground: () => ({
         groundY: this.groundY,
         nearestSurfaceYM: nearestSurfaceY(this.definition),
-        hudTopPx: HUD_TOP_PX,
+        hudTopPx: hudTopPx(),
       }),
+      /*
+       * The HUD bar's own state. Worth exposing beside `ground` because the two are the
+       * same fact: the bar is the world's floor, so "is the bar hidden" and "where is the
+       * ground" are one question, and a hide that silently did not take is invisible in a
+       * screenshot taken after the slide has finished.
+       */
+      hud: () => ({ topPx: hudTopPx(), slidePx: hudSlidePx(), hidden: isHudHidden() }),
       band: () => this.walkableBand(this.avatar.positionM, this.avatar.lateralM),
       walkableAt: (lateralM: number) => this.isWalkable(this.avatar.positionM, lateralM),
       residentChunks: () => [...this.streamer.residentChunks],
       boarding: () => this.boardingOffer,
     };
+  }
+
+  /**
+   * The screen row one parallax layer's contents sit on.
+   *
+   * Recomputed from `this.groundY` on every call rather than closed over, because the
+   * ground row is measured down from the HUD and the HUD is pinned to the bottom of a
+   * frame that follows the window (`game/viewport.ts`). A value captured when the scene
+   * was created would leave the skyline at the old window's height after a resize.
+   *
+   * `bakedOffsetShift` is how far this area's ground row sits from the one its baked
+   * screen offsets were computed against (`GROUND_SCREEN_Y`). A background layer's
+   * `yOffsetPx` is authored as "the facade line, minus this panel's height" — an
+   * absolute screen row derived from the reference ground row at bake time — so shifting
+   * all of them by the same difference is what keeps a skyline bottomed out on the street
+   * it stands behind instead of floating over it or sinking into it.
+   */
+  /**
+   * Where the sky gradient's brightest band lands, in this frame's rows.
+   *
+   * `gradientHorizonPx` is baked as an absolute screen row — the hills' crest, derived
+   * from the reference ground row at bake time (`crossSectionFor`) — so it carries the
+   * same offset every other baked row does and needs the same shift. Without it the
+   * gradient stays where the bake put it while the ridge in front of it moves, and the
+   * brightest band slides out from behind the crest and shows as a flat slab of sky
+   * above the hills. That was already true area to area, since every area fits its own
+   * ground row; a frame that follows the window makes it move as you resize.
+   */
+  private skyHorizonPx(): number {
+    return this.skyHorizonBakedPx + (this.groundY - GROUND_SCREEN_Y);
+  }
+
+  private layerBaseY(layer: ParallaxLayer): number {
+    if (WORLD_SPACE_LAYERS.has(layer.id)) return this.groundY;
+    // A layer declaring no offset of its own is pinned to the top of the viewport and
+    // has no ground row baked into it to shift — the sky, which starts there whatever
+    // the street below is doing.
+    if (layer.yOffsetPx === undefined) return 0;
+    return layer.yOffsetPx + (this.groundY - GROUND_SCREEN_Y);
+  }
+
+  /**
+   * Re-fit the whole scene to a frame that changed size.
+   *
+   * Everything here is a consequence of one thing moving: the HUD sits at the bottom of
+   * the frame, the world's nearest surface sits on top of the HUD, and every other row
+   * on screen is measured from there. So a window resize moves the ground, and the sky,
+   * the skyline, the street and the camera all have to be told.
+   *
+   * Cheaper than restarting the scene and, more to the point, non-destructive: a restart
+   * would put the car back at the area's spawn, and resizing a window is not a reason to
+   * lose where you had driven to.
+   */
+  private handleSurfaceResize(): void {
+    if (this.parallax === undefined) return;
+
+    this.groundY = groundScreenYFor(nearestSurfaceY(this.definition));
+
+    /*
+     * The sky is a canvas texture sized to the frame, so a wider window needs a wider
+     * one. `buildSkyTexture` recreates it when the size changes and the tile has to be
+     * pointed at the new frame afterwards — the same dance `applyTimeState` does, and
+     * for the same reason (see `ParallaxRenderer.refreshLayerTexture`).
+     */
+    this.drawnSkyKey = null;
+    this.drawnLightKey = null;
+    buildSkyTexture(this, {
+      phase: this.timeOfDay.phase(Date.now()),
+      horizonPx: this.skyHorizonPx(),
+    });
+    this.parallax.refreshLayerTexture('sky');
+
+    const surface = renderSurface();
+    this.parallax.resize(surface.width, surface.height, (layer) => this.layerBaseY(layer));
+
+    /*
+     * The street renderer culls a building's storeys against the ground row, so it needs
+     * the new one — and the chunks it already built were culled against the old one.
+     * Handing them all back is the honest fix: the streamer rebuilds them on the next
+     * update from the same seed, so nothing about the street changes except how much of
+     * it is drawn.
+     */
+    this.street.setGroundScreenY(this.groundY);
+    this.streamer.clear();
+  }
+
+  /**
+   * Re-fit the world to a HUD bar that is part-way through sliding.
+   *
+   * The same idea as `handleSurfaceResize` and deliberately a fraction of the work,
+   * because this runs every frame of the animation rather than once at the end of a
+   * drag. What actually has to move is the ground row and the rows every parallax layer
+   * hangs off it — both a number, both re-read on the next `update`.
+   *
+   * What is *not* done per frame: the sky texture is not repainted (it is a full-frame
+   * canvas, and its gradient shifting under a ridge that is sliding is imperceptible
+   * over a fifth of a second), and the streamed chunks are not handed back. Both wait
+   * for the slide to settle, which is what `hudSlideSettled` is for.
+   */
+  private handleHudSlide(): void {
+    if (this.parallax === undefined) return;
+
+    this.groundY = groundScreenYFor(nearestSurfaceY(this.definition));
+    this.parallax.reseat((layer) => this.layerBaseY(layer));
+    this.street.setGroundScreenY(this.groundY);
+
+    if (!hudSlideSettled()) return;
+
+    /*
+     * Settled: now pay for the two expensive parts. The sky's brightest band is baked
+     * against the ground row (`skyHorizonPx`), and the street culls a building's storeys
+     * against it — so both are wrong by the height of the bar until this runs.
+     */
+    this.drawnSkyKey = null;
+    this.drawnLightKey = null;
+    buildSkyTexture(this, {
+      phase: this.timeOfDay.phase(Date.now()),
+      horizonPx: this.skyHorizonPx(),
+    });
+    this.parallax.refreshLayerTexture('sky');
+    this.streamer.clear();
+  }
+
+  /**
+   * The HUD's own hide key.
+   *
+   * Attached the same way, and for the same reasons, as the time-of-day digits above:
+   * this is not a player action, it is not rebindable, and offering it in the binding
+   * table would put "hide the speedometer" next to "clutch".
+   */
+  private attachHudKey(): () => void {
+    const keyboard = this.input.keyboard;
+    if (keyboard === null || keyboard === undefined) return () => undefined;
+
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'h' && event.key !== 'H') return;
+      toggleHud();
+    };
+
+    keyboard.on('keydown', onKeyDown);
+    return () => keyboard.off('keydown', onKeyDown);
   }
 
   // -------------------------------------------------------------------------
@@ -1124,9 +1315,7 @@ export class WorldScene extends Phaser.Scene {
     carried: NonNullable<AreaArrival['vehicle']>,
   ): VehicleInstance {
     // The car itself came across the boundary intact; only its pictures are new.
-    const view = new VehicleView(this, container, carried.owned.build, {
-      paintPaletteId: carried.owned.paint,
-    });
+    const view = new VehicleView(this, container, carried.owned.build);
 
     return {
       id: carried.id,
@@ -1174,7 +1363,7 @@ export class WorldScene extends Phaser.Scene {
         lateralM: owned.state.lateralM,
         altitudeM: owned.state.altitudeM,
       },
-      view: new VehicleView(this, container, owned.build, { paintPaletteId: paintId }),
+      view: new VehicleView(this, container, owned.build),
     };
   }
 
@@ -1710,6 +1899,13 @@ export class WorldScene extends Phaser.Scene {
 
   override update(_time: number, deltaMs: number): void {
     const deltaSeconds = deltaMs / 1000;
+    /*
+     * Before the tick, because the HUD's slide moves the world's floor and everything
+     * below reads `this.groundY`. Half a frame of the street on the old row and half on
+     * the new is exactly the kind of tear that is invisible in a screenshot and obvious
+     * in motion.
+     */
+    if (advanceHudSlide(deltaMs)) this.handleHudSlide();
     this.controls.update(deltaSeconds);
 
     const steps = this.clock.advance(deltaSeconds);
@@ -1838,6 +2034,7 @@ export class WorldScene extends Phaser.Scene {
      */
     if (result.telemetry.enteredVehicle && ridden !== null && !ridden.owned.state.engineRunning) {
       ridden.owned.state.engineRunning = true;
+      ridden.owned.state.electricalOn = true;
       ridden.owned.state.engineRpm = ridden.owned.simModel.engine.idleRpm;
     }
 
@@ -2294,7 +2491,7 @@ export class WorldScene extends Phaser.Scene {
     const skyKey = `${phase.from}:${phase.to}:${skyBlendStep(phase.blend)}`;
     if (force || skyKey !== this.drawnSkyKey) {
       this.drawnSkyKey = skyKey;
-      buildSkyTexture(this, { phase, horizonPx: this.skyHorizonPx });
+      buildSkyTexture(this, { phase, horizonPx: this.skyHorizonPx() });
       // The canvas was repainted under the tile sprite, which caches its own pattern —
       // without this the sky keeps drawing whatever hour the scene started at.
       this.parallax.refreshLayerTexture('sky');
@@ -2403,7 +2600,7 @@ export class WorldScene extends Phaser.Scene {
     this.measureFrame();
     const inside = this.activeInterior !== null;
     const view = this.camera.update(this.cameraTarget(), deltaSeconds);
-    const scrollX = inside ? this.interiorView.cameraScrollX(NATIVE_WIDTH) : view.scrollX;
+    const scrollX = inside ? this.interiorView.cameraScrollX(surfaceWidth()) : view.scrollX;
 
     /*
      * The main camera stays at the origin and every layer is positioned by hand. Phaser
@@ -2553,10 +2750,21 @@ export class WorldScene extends Phaser.Scene {
     const tint = this.ambientVehicleTint;
     for (const vehicle of this.vehicles) {
       vehicle.view.setLighting(tint, vehicle.owned.vehicle.damage.cosmetic);
+      /*
+       * Every lamp on a car runs off that car's own electrics, so all three ask the same
+       * question first. They did not before, and it showed twice: switching the engine
+       * off left the headlights burning, and every parked, empty car in the area lit up
+       * at dusk along with the street lights — because `lightsOn` is a fact about the
+       * *hour*, and nothing was asking whether the car it was being applied to had any
+       * power. The hour decides whether you would want your headlights on; the car
+       * decides whether it can oblige.
+       */
+      const powered = vehicle.owned.state.electricalOn;
       vehicle.view.setLights({
-        headlights: this.lightsOn,
-        brakeLights: vehicle.owned.state.motionState === VehicleMotionState.Braking,
-        underglow: true,
+        headlights: powered && this.lightsOn,
+        brakeLights:
+          powered && vehicle.owned.state.motionState === VehicleMotionState.Braking,
+        underglow: powered,
       });
     }
   }
@@ -2657,6 +2865,16 @@ export class WorldScene extends Phaser.Scene {
       const pose = interpolatePose(vehicle.previousPose, vehicle.owned.state, this.clock.alpha);
       const at = localPositionOnCamera({ xM: pose.positionM, lateralM: pose.lateralM, altitudeM: pose.altitudeM }, camera);
       /*
+       * The same point again with the altitude taken out: where the road is under the
+       * car. The shadow is drawn there rather than under the car, which is the one thing
+       * that makes it a mark on the tarmac instead of a decal on the sills — a car on a
+       * ramp rises and the shadow stays down.
+       */
+      const ground = localPositionOnCamera(
+        { xM: pose.positionM, lateralM: pose.lateralM, altitudeM: 0 },
+        camera,
+      );
+      /*
        * One call, one depth. Every layer of the car lives in the car's own container, so
        * the ten-deep budget between an entity and the effects above it is spent once
        * however many parts are bolted on — and the layers order themselves by insertion
@@ -2667,6 +2885,7 @@ export class WorldScene extends Phaser.Scene {
         at.y,
         depthFor(vehicle.owned.state.lateralM, DEPTH_BIAS.entity),
         vehicle.owned.state.facing,
+        { y: ground.y, depth: depthFor(vehicle.owned.state.lateralM, DEPTH_BIAS.shadow) },
       );
     }
   }

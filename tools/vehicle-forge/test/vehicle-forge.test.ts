@@ -10,11 +10,15 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { PART_CATALOGUE, VEHICLE_SEDAN_001 } from '@carstasy/game-data';
+import {
+  PART_CATALOGUE,
+  VEHICLE_SEDAN_001,
+  getVehicleSpriteContract,
+} from '@carstasy/game-data';
 import { defaultingInterview } from '../src/interview.js';
 import { interviewVehicle, renderVehicleModule } from '../src/vehicle.js';
 import { interviewPart, renderPartEntry } from '../src/part.js';
-import { renderPromptPack, vehiclePromptPack } from '../src/prompts.js';
+import { BODY_PANEL_SLOTS, renderPromptPack, vehiclePromptPack } from '../src/prompts.js';
 
 describe('the vehicle interview', () => {
   it('produces byte-identical output for the same answers', async () => {
@@ -66,10 +70,31 @@ describe('the vehicle interview', () => {
 describe('the prompt pack', () => {
   const prompts = vehiclePromptPack(VEHICLE_SEDAN_001, 'docs/references/ref.png');
 
-  it('covers the body, every fitted-able part and five engine layers', () => {
-    expect(prompts.filter((p) => p.assetId.endsWith('_body_right'))).toHaveLength(1);
+  it('covers every body panel, every fitted-able part and five engine layers', () => {
+    /*
+     * One brief per panel and none for a whole car. A single `body_right` brief is what
+     * the pack used to open with, and asking a generator for a finished car is what made
+     * every fitted part a sticker laid over one.
+     */
+    for (const slot of BODY_PANEL_SLOTS) {
+      const brief = prompts.filter((p) => p.assetId.endsWith(`_${slot}_stock`));
+      expect(brief, slot).toHaveLength(1);
+    }
+    expect(prompts.filter((p) => p.assetId.includes('_body_right'))).toHaveLength(0);
     expect(prompts.filter((p) => p.kind === 'audio')).toHaveLength(5);
     expect(prompts.filter((p) => p.kind === 'sprite').length).toBeGreaterThan(20);
+  });
+
+  it('tells a panel brief to draw the whole car and keep one piece', () => {
+    /*
+     * The instruction the entire panel model depends on, and the one a generator has no
+     * way to infer. Nine panels drawn separately each look fine and do not meet: they
+     * disagree about the beltline, the character line and where the light is coming from.
+     */
+    const door = prompts.find((p) => p.assetId.endsWith('_door_stock'));
+    expect(door).toBeDefined();
+    expect(door?.prompt).toContain('draw the WHOLE car first');
+    expect(door?.prompt).toContain('THIS PANEL COVERS');
   });
 
   it('puts every sprite on the path the validator derives its id from', () => {
@@ -90,12 +115,55 @@ describe('the prompt pack', () => {
   });
 
   it('states the canvas and the origin in every sprite brief', () => {
+    /*
+     * The whole point of generating prompts instead of writing them: a brief that does
+     * not name the canvas produces something beautiful that fails `assets:validate`.
+     *
+     * Wheels are checked against their own square canvas rather than the shared one.
+     * They are the only part the runtime rotates, and a sprite rotates about its own
+     * origin — so a wheel on the vehicle canvas would orbit the car rather than spin.
+     * The exception is asserted here rather than skipped, because "the wheel is
+     * different" quietly becoming "some briefs have no canvas" is exactly the drift
+     * this test exists to stop.
+     */
     const { sprite } = VEHICLE_SEDAN_001;
+    const wheelCanvas = getVehicleSpriteContract(sprite.sizeClass).wheelCanvas;
     for (const prompt of prompts) {
       if (prompt.kind !== 'sprite') continue;
-      expect(prompt.prompt, prompt.assetId).toContain(`${sprite.canvasWidth} x ${sprite.canvasHeight}`);
+      if (prompt.assetId.includes('_wheel_')) {
+        expect(prompt.prompt, prompt.assetId).toContain(`${wheelCanvas} x ${wheelCanvas}`);
+        expect(prompt.prompt, prompt.assetId).toContain(
+          `(${wheelCanvas / 2}, ${wheelCanvas / 2})`,
+        );
+        continue;
+      }
+      expect(prompt.prompt, prompt.assetId).toContain(
+        `${sprite.canvasWidth} x ${sprite.canvasHeight}`,
+      );
       expect(prompt.prompt, prompt.assetId).toContain(`(${sprite.origin.x}, ${sprite.origin.y})`);
     }
+  });
+
+  it('briefs the ground shadow, which is not a part and so has no slot', () => {
+    /*
+     * Easy to lose: the shadow is not in the catalogue, so a pack built by walking
+     * parts would never ask for one and every generated car would float.
+     */
+    const shadow = prompts.find((prompt) => prompt.assetId.endsWith(`_shadow`));
+    expect(shadow).toBeDefined();
+    expect(shadow?.path).toContain(`sprites/base/shadow.png`);
+  });
+
+  it('tells a wheel brief that nothing on it may be one pixel wide', () => {
+    /*
+     * The rule that makes runtime rotation viable at all, and the one a generator has
+     * no way to infer. Without it you get a beautiful rim with hairline spokes that
+     * disintegrates the moment the car moves.
+     */
+    const wheel = prompts.find((prompt) => prompt.assetId.includes(`_wheel_`));
+    expect(wheel).toBeDefined();
+    expect(wheel?.prompt).toContain(`one pixel wide`);
+    expect(wheel?.prompt).toMatch(/rotate/i);
   });
 
   it('renders to markdown that names every file it asks for', () => {

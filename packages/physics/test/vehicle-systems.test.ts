@@ -12,13 +12,17 @@ import { describe, expect, it } from 'vitest';
 import { NEUTRAL_INPUT_FRAME } from '@carstasy/shared-types';
 import {
   FIXED_TIMESTEP_SECONDS,
+  PART_CATALOGUE,
   REFERENCE_AIR_TEMPERATURE_C,
   VEHICLE_SEDAN_001 as model,
+  fitPart,
+  resolveVehicleBuild,
 } from '@carstasy/game-data';
-import type { InputFrame } from '@carstasy/shared-types';
+import type { InductionSpec, InputFrame } from '@carstasy/shared-types';
 import { DRY_ASPHALT_ENVIRONMENT } from '../src/surface.js';
 import { createVehicleSimState, hashVehicleSimState } from '../src/state.js';
 import { stepVehicle } from '../src/step.js';
+import { engineRpmForWheelOmega, resolveTotalRatio } from '../src/driveline.js';
 import { computeEnergyDraw, efficiencyAtLoad, energyPowerScale, integrateEnergy } from '../src/energy.js';
 import {
   brakeFade,
@@ -54,6 +58,106 @@ const run = (
 };
 
 // ---------------------------------------------------------------------------
+
+describe('coasting to a stop', () => {
+  /**
+   * The lightest, stiffest car the catalogue can build.
+   *
+   * Built rather than hand-written because the bug this guards only appeared on a
+   * heavily modified car: light wheels and a race clutch shrink the wheel-side inertia
+   * until the wheel-speed step is the marginal one, and a stock car sails through the
+   * same code. A fixture that pinned particular numbers would stop tracking the
+   * catalogue the moment somebody made a wheel lighter.
+   */
+  const loaded = (): typeof model => {
+    let fitted = model.stockParts;
+    for (const part of PART_CATALOGUE) {
+      if (part.category === 'cosmetic' || part.tier <= 1) continue;
+      try {
+        fitted = fitPart(fitted, part);
+      } catch {
+        /* not fittable on this car */
+      }
+    }
+    return resolveVehicleBuild(model, fitted).model;
+  };
+
+  for (const [name, spec] of [
+    ['stock', model],
+    ['fully built', loaded()],
+  ] as const) {
+    it(`${name}: comes to rest in neutral and stays there`, () => {
+      /*
+       * Reported from play: a car with a lot of performance parts fitted would not stop
+       * in neutral. It crept forward in small lurches, indefinitely.
+       *
+       * Two faults, both only reachable at very low speed. Slip is measured against a
+       * floored reference speed, so a nearly-stopped car is *always* past peak slip —
+       * and past the peak the tyre model used to switch its stabilising damping off
+       * entirely. With a light enough wheel the step then went unstable, swinging
+       * between +56 and −23 rad/s with the clutch out and nothing touched, which shoved
+       * the car along. Second, nothing could ever bring a free wheel to rest: the only
+       * torque on it is the tyre, so it settled at a low non-zero speed whose contact
+       * patch kept nudging the stationary car out of the body rest snap.
+       *
+       * Asserted as a behaviour rather than a tolerance: the car stops, and the wheel
+       * stops with it. A creep of a hundredth of a metre per second is still a car that
+       * never stops.
+       */
+      let state = createVehicleSimState(spec, {
+        gear: 0,
+        clutchEngagement: 0,
+        velocityMs: 10,
+        wheelAngularVelocity: 10 / spec.tyres.radiusM,
+      });
+      for (let i = 0; i < 60 * 180; i++) {
+        state = stepVehicle(state, NEUTRAL_INPUT_FRAME, spec, DRY, DT).state;
+      }
+      expect(state.velocityMs, `${name} velocity`).toBe(0);
+      expect(state.wheelAngularVelocity, `${name} wheel`).toBe(0);
+    });
+  }
+
+  for (const [name, spec] of [
+    ['stock', model],
+    ['fully built', loaded()],
+  ] as const) {
+    it(`${name}: braking to a stop in gear does not stutter`, () => {
+      /*
+       * Reported from play: braking hard to a stop *in gear*, clutch untouched, made a
+       * heavily built car lurch forward in little jerks instead of settling — a
+       * different route to the same symptom as the neutral-coasting bug above, and this
+       * one was not fixed by anything already in this file.
+       *
+       * The wheel here is *driven* (clutch engaged), so `settleFreeWheel` never touches
+       * it. Instead `resolveWheelSpeed`'s own brake guard forces it to exactly zero the
+       * instant the coupled system would flip its sign under braking, then the still-
+       * clutched (if now stalled) engine pulls it away from zero again the very next
+       * tick. Each swing fed the chassis one tick of full, unrelaxed slip force — a
+       * period-2 limit cycle on a light enough car, never decaying, the car forever
+       * alternating between standing still and a small forward creep with the brake
+       * held flat to the floor.
+       */
+      const totalRatio = resolveTotalRatio(spec.transmission, 1);
+      const startSpeedMs = 12;
+      let state = createVehicleSimState(spec, {
+        gear: 1,
+        clutchEngagement: 1,
+        velocityMs: startSpeedMs,
+        wheelAngularVelocity: startSpeedMs / spec.tyres.radiusM,
+        engineRpm: Math.max(
+          spec.engine.idleRpm,
+          engineRpmForWheelOmega(startSpeedMs / spec.tyres.radiusM, totalRatio),
+        ),
+      });
+      for (let i = 0; i < 60 * 10; i++) {
+        state = stepVehicle(state, frame({ brake: 1, clutch: 0, throttle: 0 }), spec, DRY, DT).state;
+      }
+      expect(state.velocityMs, `${name} velocity`).toBe(0);
+      expect(state.wheelAngularVelocity, `${name} wheel`).toBe(0);
+    });
+  }
+});
 
 describe('energy', () => {
   it('burns less per unit of power at high load than at low', () => {
@@ -200,7 +304,16 @@ describe('heat', () => {
 // ---------------------------------------------------------------------------
 
 describe('boost', () => {
-  const turbo = { peakBoostBar: 1.2, spoolSeconds: 1, bleedSeconds: 0.3, spoolThresholdRpm: 3000, peakTorqueScale: 1.8, peakHeatKw: 40, blowOff: true };
+  const turbo = {
+    peakBoostBar: 1.2,
+    spoolSeconds: 1,
+    bleedSeconds: 0.3,
+    spoolThresholdRpm: 3000,
+    peakTorqueScale: 1.8,
+    peakHeatKw: 40,
+    blowOff: true,
+    aspiration: 'turbocharger',
+  } satisfies InductionSpec;
 
   it('makes nothing below the compressor threshold', () => {
     expect(targetBoostBar(turbo, 1500, 1)).toBe(0);

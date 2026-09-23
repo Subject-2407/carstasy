@@ -137,11 +137,17 @@ describe('coverage and culling', () => {
 
   it('culls an object once it leaves its layer’s slice', () => {
     const mid = byId('buildings_mid');
-    // Camera at 1000 px: the 0.3 layer shows world 300..940.
-    expect(isVisibleOnLayer(mid, 1000, 320, 64)).toBe(true);
-    expect(isVisibleOnLayer(mid, 1000, 930, 64)).toBe(true);
-    expect(isVisibleOnLayer(mid, 1000, 100, 64)).toBe(false);
-    expect(isVisibleOnLayer(mid, 1000, 1200, 64)).toBe(false);
+    /*
+     * Camera at 1000 px: the 0.3 layer shows world 300 px through 300 + NATIVE_WIDTH.
+     * Written from the constant because the viewport doubled with the render scale, and
+     * a hardcoded right edge silently stopped being the right edge.
+     */
+    const left = 300;
+    const right = left + NATIVE_WIDTH;
+    expect(isVisibleOnLayer(mid, 1000, left + 20, 64)).toBe(true);
+    expect(isVisibleOnLayer(mid, 1000, right - 10, 64)).toBe(true);
+    expect(isVisibleOnLayer(mid, 1000, left - 200, 64)).toBe(false);
+    expect(isVisibleOnLayer(mid, 1000, right + 200, 64)).toBe(false);
   });
 
   it('keeps an object that straddles the left edge', () => {
@@ -151,7 +157,7 @@ describe('coverage and culling', () => {
 
   it('always keeps one tile in hand beyond the viewport', () => {
     expect(tileCountFor(NATIVE_WIDTH)).toBe(2);
-    expect(tileCountFor(128)).toBe(6);
+    expect(tileCountFor(128)).toBe(Math.ceil(NATIVE_WIDTH / 128) + 1);
     expect(tileCountFor(0)).toBe(0);
   });
 });

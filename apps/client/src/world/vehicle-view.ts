@@ -31,15 +31,57 @@
  * offset — so the `wheel` slot delegates to `WheelView`, which already does all of
  * that. It is a special case in one place rather than a general mechanism nothing else
  * would ever use.
+ *
+ * ## The shadow is not in the container, and that is the point
+ *
+ * Everything above is the *car*. The shadow belongs to the **ground**, so it is a
+ * sibling of the container rather than a child of it: its own display object, its own
+ * depth just under the car's lateral band, positioned from the ground row rather than
+ * from the car's. A car that leaves the road — a ramp, a kerb, a jump — rises and its
+ * shadow stays on the tarmac, fading as it goes, which is the whole reason CLAUDE.md
+ * lists the shadow as an exception to the shared canvas in the first place. As a child
+ * it was welded to the car and rose with it, which read as a decal.
+ *
+ * **It multiplies the road instead of covering it.** A shadow is not a dark thing lying
+ * on the ground, it is less light reaching the ground, and the difference shows at
+ * night. Drawn normally it was the one sprite in the frame nobody had ambient-lit: a
+ * blue-grey blob at noon brightness sitting on a road the hour had already darkened and
+ * turned blue, which at midnight was the most saturated thing under the car. Multiplied,
+ * it has no colour of its own at all — it darkens whatever is beneath it, so it is cool
+ * over cold asphalt, warm under a sodium lamp, and at midnight a faint dimming of an
+ * already dark street rather than a blue patch. Nothing has to tint it to keep it in
+ * step with the world, because it is made of the world.
+ *
+ * ## Lamps are bodywork, and light is drawn over them
+ *
+ * A headlight or a tail lamp is a **panel**, cut from the same master drawing as the
+ * bonnet next to it, and it is drawn like one: always there, ambient-lit, taking its
+ * place in the silhouette. What being lit adds is an additive copy of that same texture
+ * over the top — the lens pixels are already the brightest thing on the panel, so they
+ * blow out and the dark housing around them barely moves.
+ *
+ * Both halves of that were previously one image with `ADD` on it permanently, and both
+ * failure modes followed from it. Off, the panel was *hidden*, which left a hole in the
+ * bodywork with the almost-black backdrop showing through — a car with two black
+ * rectangles at noon. On, it was the topmost child of the container, so the additive
+ * blend mode was still set when Phaser composited the container's post-FX target, and
+ * the entire car was drawn additively over the street: the translucent car that appeared
+ * the instant you touched the brakes.
  */
 
 import Phaser from 'phaser';
 import type { ResolvedSpriteLayer, ResolvedVehicle } from '@carstasy/game-data';
-import { getPaletteColour, partSpriteAssetId } from '@carstasy/game-data';
+import {
+  PIXELS_PER_METER,
+  VEHICLE_SHADOW_CONTRACT,
+  getPaletteColour,
+  partSpriteAssetId,
+} from '@carstasy/game-data';
 import type { Facing, PartSlot, VehicleModel } from '@carstasy/shared-types';
 import type { VehicleSimState } from '@carstasy/physics';
 import { WheelView } from './wheel-view.js';
-import { wheelTextureKeys } from './wheel-motion.js';
+import { ambientLuma, emissiveGlowAlphaFor } from './ambient-light.js';
+import { wheelTextureKey } from './wheel-motion.js';
 
 /** White. What a tint means when nothing is tinting. */
 const NO_TINT = 0xffffff;
@@ -63,9 +105,19 @@ export interface VehicleLightState {
   underglow: boolean;
 }
 
-export interface VehicleViewOptions {
-  /** Palette id the body is tinted with. Never a second copy of the artwork. */
-  paintPaletteId: string;
+/**
+ * Where the road is under a car, and how deep to draw what is lying on it.
+ *
+ * Passed in rather than derived, because the caller already has both: it converts the
+ * car's pose to screen space once and knows the depth banding. Deriving them in here
+ * would be a second copy of `world-geometry`'s arithmetic, and a second copy is how a
+ * shadow ends up a pixel off the road it is supposed to be lying on.
+ */
+export interface VehicleGroundPose {
+  /** Screen y of the car's own lateral position at zero altitude. */
+  y: number;
+  /** Draw depth for the shadow: the car's lateral band, just under the car itself. */
+  depth: number;
 }
 
 interface Layer {
@@ -73,7 +125,50 @@ interface Layer {
   image: Phaser.GameObjects.Image;
   tintable: boolean;
   emissive: boolean;
+  /**
+   * A tint of this layer's own, independent of the paint.
+   *
+   * Only the glazing has one. Glass is a second material with two dials — a film colour
+   * and a darkness — that a player sets separately from the body colour, and `tintable`
+   * cannot say that: it is a yes/no about the *paint*.
+   */
+  tintPaletteId: string | null;
+  /**
+   * An additive copy of this layer's own texture, drawn over it while the lamp is lit.
+   * `null` for everything that is not a lamp.
+   *
+   * The same arrangement `street-view.ts` gives a traffic signal: the head is an
+   * ordinary sprite and the lens is additive over it. One texture, two draws — never a
+   * second "lit" asset, which invariant 7 forbids and which would have to be authored
+   * again for every aftermarket lamp in the catalogue.
+   */
+  glow: Phaser.GameObjects.Image | null;
 }
+
+/**
+ * The slots whose artwork contains a lens that can be lit.
+ *
+ * A list rather than a flag on the part, because *being a lamp* is a property of the
+ * slot — every headlight is a headlight — while `emissive` is a property of one
+ * particular sprite. Underglow is emissive and is not a lamp: it is light and nothing
+ * else, with no housing to draw when it is off.
+ */
+const LAMP_SLOTS: ReadonlySet<PartSlot> = new Set<PartSlot>(['headlight', 'taillight']);
+
+/**
+ * How hard a lit lens is pushed over its own housing.
+ *
+ * Additive, so these are how much of the lens's own colour is added back on top of
+ * itself. A tail lamp has two levels and that difference is information the player
+ * behind is reading: the marker level says the lights are on, the brake level says the
+ * car in front is slowing down, and they have to be told apart at a glance.
+ */
+const LAMP_GLOW = Object.freeze({
+  headlight: 0.9,
+  /** Tail lamps as running lights: lit, but not shouting. */
+  taillightMarker: 0.35,
+  taillightBrake: 1,
+});
 
 /**
  * Texture keys a build needs, so `preload` can queue them without naming slots.
@@ -88,8 +183,92 @@ export function vehicleTextureKeys(build: ResolvedVehicle): readonly string[] {
     if (layer.slot === 'wheel') continue;
     keys.push(layer.assetId);
   }
-  keys.push(...wheelTextureKeys(build.model, wheelVariantOf(build) ?? undefined));
+  const variant = wheelVariantOf(build);
+  keys.push(variant === null ? wheelTextureKey(build.model) : wheelTextureKey(build.model, variant));
+  keys.push(shadowTextureKey(build.model));
+  keys.push(backdropTextureKey(build.model));
   return keys;
+}
+
+/**
+ * Where a vehicle's backdrop lives. `sprites/base/backdrop.png`, by the usual rule.
+ *
+ * An almost-black block under the whole stack, with the cabin drawn on it. The wheel
+ * openings are *holes* in the bodywork rather than dark painted into a panel — six
+ * versions tried the latter and every one left a few pixels where a straight edge met a
+ * round one and the street showed through the car — and a window is a hole with glass in
+ * it. This is what shows through both.
+ *
+ * Not a part, for the same reason the shadow is not: nothing can be fitted to it, and a
+ * catalogue entry must not be able to replace the thing that stops the car having holes.
+ */
+function backdropTextureKey(model: ResolvedVehicle['model']): string {
+  return `${model.id}_backdrop`;
+}
+
+/** Where a vehicle's ground shadow lives. `sprites/base/shadow.png`, by the usual rule. */
+function shadowTextureKey(model: ResolvedVehicle['model']): string {
+  return `${model.id}_shadow`;
+}
+
+/**
+ * How hard the ground shadow reads, from the ambient light already resolved for the
+ * scene.
+ *
+ * Deliberately derived rather than plumbed. A shadow is the sun's doing, and the scene
+ * has exactly one answer about the sun already — the ambient tint every other sprite is
+ * multiplied by (CLAUDE.md invariant 6: one world state drives everything). Taking the
+ * shadow's strength from that tint's own brightness means midday casts a hard dark
+ * shadow, dusk a faint one and midnight almost none, with no second daylight model to
+ * disagree with the first.
+ *
+ * **Strength is the only thing the hour decides here**, because the shadow multiplies
+ * the road rather than painting over it — see the blend mode where it is built. Its
+ * colour comes out of whatever it is lying on, so there is nothing for an ambient tint
+ * to correct and nothing to keep in step with the rest of the scene by hand.
+ */
+function shadowAlphaFor(ambientTint: number): number {
+  const brightness = ambientLuma(ambientTint);
+  return SHADOW_MIN_ALPHA + (SHADOW_MAX_ALPHA - SHADOW_MIN_ALPHA) * brightness * brightness;
+}
+
+/**
+ * Shadow opacity at midnight and at noon.
+ *
+ * Never zero at the bottom end: a car with no shadow at all detaches from the road and
+ * reads as floating, even at night when the only light is a street lamp. The floor is
+ * the contact patch that says "this thing is standing on the ground".
+ *
+ * Both were roughly half these values and the shadow read as a smudge — a ton and a half
+ * of car standing on a grey suggestion. A cast shadow on a sunlit road is close to the
+ * darkest thing in the frame, and the artwork is already drawn in the ink ramp, so the
+ * honest place to spend the darkness is here rather than in a second, darker sprite.
+ */
+const SHADOW_MIN_ALPHA = 0.3;
+const SHADOW_MAX_ALPHA = 0.82;
+
+/**
+ * How far a car has to leave the ground before its shadow has faded out, native pixels.
+ *
+ * The visible proof that the shadow is not part of the car. A real one would also
+ * spread and soften; it does neither, because scaling a pixel sprite by a fraction
+ * resamples it (invariant 8) and a blurred shadow is not worth breaking the grid for.
+ * Fading alone carries the height perfectly well over the metre or so of air anything
+ * in this game actually gets.
+ */
+const SHADOW_LIFT_FADE_PX = PIXELS_PER_METER * 1.5;
+
+/**
+ * How much of the shadow survives a car being `liftPx` above the road.
+ *
+ * Reads the height off the gap between where the car is drawn and where its ground row
+ * is, rather than taking an altitude of its own — there is one answer to "how high is
+ * this car" and the renderer already has it in the two y values it was handed.
+ */
+function shadowLiftScale(liftPx: number): number {
+  if (liftPx <= 0) return 1;
+  const remaining = 1 - liftPx / SHADOW_LIFT_FADE_PX;
+  return remaining < 0 ? 0 : remaining;
 }
 
 /** The fitted wheel's variant name, or `null` when the factory wheel is on. */
@@ -102,6 +281,20 @@ export class VehicleView {
   private readonly container: Phaser.GameObjects.Container;
   private layers: Layer[] = [];
   private wheels: WheelView | null = null;
+  private shadow: Phaser.GameObjects.Image | null = null;
+  private backdrop: Phaser.GameObjects.Image | null = null;
+  /**
+   * Where a passenger would be drawn, under the glass.
+   *
+   * Empty for now, and deliberately built anyway. A window that is a translucent sheet
+   * over a cabin has exactly one place an occupant can go — between the two — and that
+   * place is a property of the layer stack, not of whatever avatar eventually stands in
+   * it. Leaving the seam out would have meant taking the stack apart later.
+   */
+  private occupant: Phaser.GameObjects.Image | null = null;
+  private occupantKey: string | null = null;
+  /** How far off the road the car is drawn, native pixels. Fades the shadow. */
+  private liftPx = 0;
   private paintTint: number;
   private ambientTint = NO_TINT;
   private lights: VehicleLightState = {
@@ -122,11 +315,16 @@ export class VehicleView {
 
   constructor(
     private readonly scene: Phaser.Scene,
-    parent: Phaser.GameObjects.Container,
+    /**
+     * The world-space container everything is drawn into.
+     *
+     * Held, not just used once, because the shadow is parented to it directly rather
+     * than to the car's own container — see the note at the top of the file.
+     */
+    private readonly parent: Phaser.GameObjects.Container,
     private build: ResolvedVehicle,
-    options: VehicleViewOptions,
   ) {
-    this.paintTint = paletteTint(options.paintPaletteId);
+    this.paintTint = paletteTint(build.paintPaletteId);
     this.container = scene.add.container(0, 0);
     parent.add(this.container);
     this.assemble();
@@ -134,15 +332,70 @@ export class VehicleView {
 
   /** Build the layer stack. Called on construction and whenever the parts change. */
   private assemble(): void {
-    for (const layer of this.layers) layer.image.destroy();
+    for (const layer of this.layers) {
+      layer.image.destroy();
+      layer.glow?.destroy();
+    }
     this.wheels?.destroy();
+    this.shadow?.destroy();
+    this.backdrop?.destroy();
+    this.occupant?.destroy();
     this.layers = [];
     this.wheels = null;
+    this.shadow = null;
+    this.backdrop = null;
+    this.occupant = null;
     this.container.removeAll(false);
 
     const { sprite } = this.build.model;
     const originX = sprite.origin.x / sprite.canvasWidth;
     const originY = sprite.origin.y / sprite.canvasHeight;
+
+    /*
+     * The shadow goes into the **parent**, not into the car.
+     *
+     * It is a sprite rather than pixels baked into the body for the same reason there
+     * are no day/night duplicates anywhere else (CLAUDE.md invariant 7): a shadow is a
+     * lighting result, and it has to be able to fade, harden and disappear as the sun
+     * moves. Not part of `spriteLayers`, because it is not a *part* — nothing can be
+     * fitted to the shadow slot and no catalogue entry should be able to replace it.
+     *
+     * And not a child of the car either. Inside the container it inherited the car's
+     * position, its facing and anything applied to the container as a whole, which made
+     * it a decal on the underside of the bodywork rather than a mark on the road. Out
+     * here it carries its own position and its own depth, and the day a light source has
+     * a direction it can be offset and stretched away from the car without the car
+     * moving with it.
+     */
+    const shadowKey = shadowTextureKey(this.build.model);
+    if (this.scene.textures.exists(shadowKey)) {
+      /*
+       * Its own origin, from its own contract. It was taking the *vehicle's* — which is
+       * a fraction of a 256-pixel-tall sheet applied to a sixteen-pixel one, and landed
+       * the contact line a pixel below where `VEHICLE_SHADOW_CONTRACT` says it is. A
+       * sprite on its own canvas has to be given that canvas's numbers.
+       */
+      this.shadow = this.scene.add
+        .image(0, 0, shadowKey)
+        .setOrigin(
+          VEHICLE_SHADOW_CONTRACT.originX / VEHICLE_SHADOW_CONTRACT.width,
+          VEHICLE_SHADOW_CONTRACT.originY / VEHICLE_SHADOW_CONTRACT.height,
+        )
+        .setBlendMode(Phaser.BlendModes.MULTIPLY);
+      this.parent.add(this.shadow);
+    }
+
+    /*
+     * Then the backdrop, over the shadow and under every panel. It is oversized on
+     * purpose — much larger than the stock wheel opening, so that a wider arch still has
+     * something behind it — and every pixel of it that is not in a hole is covered by a
+     * panel drawn on top, so oversizing costs nothing.
+     */
+    const backdropKey = backdropTextureKey(this.build.model);
+    if (this.scene.textures.exists(backdropKey)) {
+      this.backdrop = this.scene.add.image(0, 0, backdropKey).setOrigin(originX, originY);
+      this.container.add(this.backdrop);
+    }
 
     for (const spec of this.build.spriteLayers) {
       if (spec.slot === 'wheel') {
@@ -168,31 +421,93 @@ export class VehicleView {
        */
       if (!this.scene.textures.exists(spec.assetId)) continue;
 
+      /*
+       * Anything that goes *inside* the car goes in just before the glass, because the
+       * glass is the only layer you see through. One line, and it is the whole of what a
+       * passenger needs from the renderer.
+       */
+      if (spec.slot === 'window' && this.occupantKey !== null) {
+        this.occupant = this.scene.add
+          .image(0, 0, this.occupantKey)
+          .setOrigin(originX, originY);
+        this.container.add(this.occupant);
+      }
+
       const image = this.scene.add.image(0, 0, spec.assetId).setOrigin(originX, originY);
       if (spec.emissive) image.setBlendMode(Phaser.BlendModes.ADD);
+      if (spec.opacity < 1) image.setAlpha(spec.opacity);
       this.container.add(image);
+
+      /*
+       * A lamp gets a second, additive copy of itself immediately above the panel, off
+       * until something lights it. Drawn from the same texture on purpose: the lens is
+       * already the brightest region of the artwork, so adding it to itself blows the
+       * lens out while the ink housing around it hardly moves. A lamp fitted from the
+       * catalogue tomorrow lights up with no extra asset and no code.
+       *
+       * Headlights sort highest of anything on a car, so this glow is usually the
+       * container's **last** child, and Phaser leaves the blend mode it set in place
+       * when the container finishes. Every render path that follows resets it — except
+       * a post-FX pipeline, which composites the container's own render target then and
+       * there. **Do not attach one to this container** without giving the stack a
+       * normal-blended child to finish on; that is precisely what turned the whole car
+       * translucent the moment the brake lights came on.
+       */
+      const glow =
+        spec.slot !== null && LAMP_SLOTS.has(spec.slot)
+          ? this.scene.add
+              .image(0, 0, spec.assetId)
+              .setOrigin(originX, originY)
+              .setBlendMode(Phaser.BlendModes.ADD)
+              .setVisible(false)
+          : null;
+      if (glow !== null) this.container.add(glow);
+
       this.layers.push({
         slot: spec.slot,
         image,
         tintable: spec.tintable,
         emissive: spec.emissive,
+        tintPaletteId: spec.tintChannel === null ? null : spec.tintPaletteId,
+        glow,
       });
     }
 
     this.applyTints();
     this.applyLights();
     this.container.setVisible(this.visible);
+    this.shadow?.setVisible(this.visible);
   }
 
-  /** Swap in a new configuration, keeping position, paint and lighting. */
+  /**
+   * Swap in a new configuration, keeping position and lighting.
+   *
+   * The paint comes along with it. Colour is a fitted part now, so a repaint arrives
+   * here as an ordinary rebuild rather than through a setter of its own — which is what
+   * makes fitting a colour work with no case for it anywhere in the renderer.
+   */
   rebuild(build: ResolvedVehicle): void {
     this.build = build;
+    this.paintTint = paletteTint(build.paintPaletteId);
     this.assemble();
   }
 
   /** Advance the wheels. On the **sim** clock, not the render clock. */
   advance(state: VehicleSimState, handbrake: boolean, deltaSeconds: number): void {
     this.wheels?.advance(state, handbrake, deltaSeconds);
+  }
+
+  /**
+   * Put somebody in the car, or take them out.
+   *
+   * The texture is drawn on the shared canvas at the shared origin like every other
+   * layer, so a seated avatar needs no offsets — it is authored where it sits. Takes
+   * effect on the next rebuild, or immediately if the stack is already up.
+   */
+  setOccupant(textureKey: string | null): void {
+    if (textureKey === this.occupantKey) return;
+    this.occupantKey = textureKey;
+    this.assemble();
   }
 
   /**
@@ -203,23 +518,40 @@ export class VehicleView {
    * rounds independently — which is exactly the whole-pixel jitter against a static
    * background that the shared-canvas contract exists to avoid.
    */
-  render(x: number, y: number, depth: number, facing: Facing): void {
+  render(x: number, y: number, depth: number, facing: Facing, ground: VehicleGroundPose): void {
     this.container.setPosition(x, y).setDepth(depth);
     const flipped = facing === -1;
-    for (const layer of this.layers) layer.image.setFlipX(flipped);
+    for (const layer of this.layers) {
+      layer.image.setFlipX(flipped);
+      layer.glow?.setFlipX(flipped);
+    }
+    this.backdrop?.setFlipX(flipped);
+    this.occupant?.setFlipX(flipped);
     this.wheels?.render(0, 0, depth, facing);
+
+    /*
+     * The shadow is placed from the ground row, not from the car's. The two are the same
+     * number for a car on the road and they are not the same number for a car that has
+     * left it, which is the whole reason it is drawn out here.
+     *
+     * Its x is the car's, for now. When a light source gains a direction, this is the
+     * one line that has to change — nothing else in the stack assumes the two are
+     * vertically aligned.
+     */
+    if (this.shadow !== null) {
+      const lift = y < ground.y ? ground.y - y : 0;
+      if (lift !== this.liftPx) {
+        this.liftPx = lift;
+        this.applyShadowAlpha();
+      }
+      this.shadow.setPosition(x, ground.y).setDepth(ground.depth).setFlipX(flipped);
+    }
   }
 
   setVisible(visible: boolean): void {
     this.visible = visible;
     this.container.setVisible(visible);
-  }
-
-  setPaint(paletteId: string): void {
-    const tint = paletteTint(paletteId);
-    if (tint === this.paintTint) return;
-    this.paintTint = tint;
-    this.applyTints();
+    this.shadow?.setVisible(visible);
   }
 
   /**
@@ -234,9 +566,13 @@ export class VehicleView {
   setLighting(ambientTint: number, soot: number): void {
     const clampedSoot = soot < 0 ? 0 : soot > 1 ? 1 : soot;
     if (ambientTint === this.ambientTint && clampedSoot === this.soot) return;
+    const lightChanged = ambientTint !== this.ambientTint;
     this.ambientTint = ambientTint;
     this.soot = clampedSoot;
     this.applyTints();
+    // The hour decides how hard a lit lens may be pushed, so moving it re-runs the
+    // lamps as well. Guarded on the light alone: soot does not dim a headlight.
+    if (lightChanged) this.applyLights();
   }
 
   setLights(lights: VehicleLightState): void {
@@ -263,33 +599,98 @@ export class VehicleView {
       lerpTint(NO_TINT, sootFloor, this.soot * SOOT_MAX_DARKENING),
     );
 
+    this.applyShadowAlpha();
+    /*
+     * The backdrop and the cabin take the ambient light like everything else. They are
+     * the inside of the car and the dark behind the wheels; a cabin that stayed at noon
+     * brightness through midnight would glow through the glass.
+     */
+    this.backdrop?.setTint(multiplyTint(NO_TINT, this.ambientTint));
+    this.occupant?.setTint(multiplyTint(NO_TINT, this.ambientTint));
+    /*
+     * The rims take exactly what an untinted panel takes: the world's light and the soot
+     * on the car, and no paint — a wheel has its own finish and is never the body colour.
+     * They are tinted here rather than in `WheelView` so there is one expression of "what
+     * colour is this car right now" instead of two that can drift apart.
+     */
+    this.wheels?.setTint(multiplyTint(multiplyTint(NO_TINT, this.ambientTint), sootTint));
+
     for (const layer of this.layers) {
+      /*
+       * Light is never multiplied by the night it is pushing back. An emissive layer's
+       * artwork and a lamp's additive glow are both exempt, and both by declaration —
+       * never by a condition someone has to remember to update when a new glowing thing
+       * is added to the catalogue.
+       */
+      layer.glow?.clearTint();
       if (layer.emissive) {
-        /*
-         * A lamp multiplied by the night it is pushing back is dimmest at midnight,
-         * which is exactly backwards. Emissive layers are declared on the part and
-         * skipped here by that declaration — never by a condition someone has to
-         * remember to update when a new glowing thing is added.
-         */
         layer.image.clearTint();
         continue;
       }
-      const base = layer.tintable ? this.paintTint : NO_TINT;
+      /*
+       * Three sources, one channel. Paint for the bodywork, the glazing film for the
+       * glass, nothing for everything else — then the world's light and the soot on top
+       * of whichever it was. Pre-multiplied here rather than fought over, because Phaser
+       * gives an `Image` exactly one tint and two setters would each undo the other.
+       */
+      const base =
+        layer.tintPaletteId !== null
+          ? paletteTint(layer.tintPaletteId)
+          : layer.tintable
+            ? this.paintTint
+            : NO_TINT;
       layer.image.setTint(multiplyTint(multiplyTint(base, this.ambientTint), sootTint));
     }
   }
 
+  /**
+   * How dark the shadow is drawn: the sun's doing, softened by how far the car is off
+   * the road. Its own method because two independent things set it — the world clock
+   * through `setLighting`, and altitude through `render` — and they run at different
+   * rates.
+   */
+  private applyShadowAlpha(): void {
+    this.shadow?.setAlpha(shadowAlphaFor(this.ambientTint) * shadowLiftScale(this.liftPx));
+  }
+
   private applyLights(): void {
+    /*
+     * A lamp is a light source and is still subject to the hour — not because the dark
+     * dims it, but because daylight leaves it nowhere to go. The glow is additive over
+     * artwork that is *already* at noon brightness, so at full strength two channels
+     * clip and a red lens turns into a white rectangle. `emissiveGlowAlphaFor` is the
+     * same curve the building windows and the street lamps answer to, and it only ever
+     * turns a glow down, so night is untouched and a brake light still reads at noon.
+     */
+    const headroom = emissiveGlowAlphaFor(this.ambientTint);
     for (const layer of this.layers) {
-      if (!layer.emissive) continue;
-      const on =
-        layer.slot === 'headlight'
-          ? this.lights.headlights
-          : layer.slot === 'taillight'
-            ? this.lights.brakeLights || this.lights.headlights
-            : this.lights.underglow;
-      layer.image.setVisible(on);
+      if (layer.glow !== null) {
+        /*
+         * A lamp's *housing* is bodywork and is always drawn. Only the light over it
+         * comes and goes, which is why nothing here touches `layer.image`: hiding the
+         * panel is what used to leave a hole in the car through the whole daylight half
+         * of the region clock.
+         */
+        const glow = this.lampGlow(layer.slot) * headroom;
+        layer.glow.setVisible(glow > 0).setAlpha(glow);
+        continue;
+      }
+      /*
+       * What is left that is emissive is light with no housing behind it — underglow.
+       * Hiding that one *is* right: there is nothing to see when it is off.
+       */
+      if (layer.emissive) layer.image.setVisible(this.lights.underglow);
     }
+  }
+
+  /** How brightly the lens in this slot is glowing, `0` when it is not lit at all. */
+  private lampGlow(slot: PartSlot | null): number {
+    if (slot === 'headlight') return this.lights.headlights ? LAMP_GLOW.headlight : 0;
+    if (slot === 'taillight') {
+      if (this.lights.brakeLights) return LAMP_GLOW.taillightBrake;
+      return this.lights.headlights ? LAMP_GLOW.taillightMarker : 0;
+    }
+    return 0;
   }
 
   /** Whether either axle is marking the road, for the skid VFX and tyre audio. */
@@ -315,8 +716,15 @@ export class VehicleView {
   }
 
   destroy(): void {
-    for (const layer of this.layers) layer.image.destroy();
+    for (const layer of this.layers) {
+      layer.image.destroy();
+      layer.glow?.destroy();
+    }
     this.wheels?.destroy();
+    this.backdrop?.destroy();
+    this.occupant?.destroy();
+    // Not a child of the container, so `container.destroy()` does not take it with it.
+    this.shadow?.destroy();
     this.container.destroy();
   }
 }

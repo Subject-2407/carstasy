@@ -13,8 +13,8 @@
  * nearest-neighbour contract exists to prevent (SRS §30A.5).
  */
 
-import { NATIVE_HEIGHT, NATIVE_WIDTH } from '@carstasy/game-data';
 import { GAMEPLAY_PARALLAX_FACTOR, isForeground } from '@carstasy/region-schema';
+import { surfaceHeight, surfaceWidth } from './viewport.js';
 import type { ParallaxLayer } from '@carstasy/region-schema';
 import type { ParallaxLayerId } from '@carstasy/shared-types';
 import { normalizeZero, snapToPixel } from '@carstasy/utilities';
@@ -136,7 +136,7 @@ export function layoutParallax(
 export function layerCoverageRangePx(
   layer: ParallaxLayer,
   cameraXPx: number,
-  viewportWidthPx: number = NATIVE_WIDTH,
+  viewportWidthPx: number = surfaceWidth(),
 ): { fromPx: number; toPx: number } {
   const from = cameraXPx * layer.factor;
   return { fromPx: from, toPx: from + viewportWidthPx };
@@ -148,7 +148,7 @@ export function isVisibleOnLayer(
   cameraXPx: number,
   worldXPx: number,
   widthPx: number,
-  viewportWidthPx: number = NATIVE_WIDTH,
+  viewportWidthPx: number = surfaceWidth(),
 ): boolean {
   const range = layerCoverageRangePx(layer, cameraXPx, viewportWidthPx);
   return worldXPx + widthPx >= range.fromPx && worldXPx <= range.toPx;
@@ -160,13 +160,21 @@ export function isVisibleOnLayer(
  * One more than the viewport strictly needs, so there is always a tile in hand as the
  * seam scrolls in from the edge.
  */
-export function tileCountFor(tileWidthPx: number, viewportWidthPx: number = NATIVE_WIDTH): number {
+export function tileCountFor(tileWidthPx: number, viewportWidthPx: number = surfaceWidth()): number {
   if (tileWidthPx <= 0) return 0;
   return Math.ceil(viewportWidthPx / tileWidthPx) + 1;
 }
 
-/** The viewport, in native pixels. Handy for a renderer sizing its tile sprites. */
-export const VIEWPORT_PX = Object.freeze({ width: NATIVE_WIDTH, height: NATIVE_HEIGHT });
+/**
+ * The viewport, in native pixels. Handy for a renderer sizing its tile sprites.
+ *
+ * A function since the frame started following the window (`game/viewport.ts`) — a
+ * frozen object captured at module load would have pinned every tile sprite in the game
+ * to the reference frame and left a strip of sky down the side of a wide window.
+ */
+export function viewportPx(): { width: number; height: number } {
+  return { width: surfaceWidth(), height: surfaceHeight() };
+}
 
 /** The factor a layer must have to be the gameplay layer. Re-exported for readability. */
 export { GAMEPLAY_PARALLAX_FACTOR };

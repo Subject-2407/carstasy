@@ -171,25 +171,100 @@ export function computeAxleLoads(
  * converge on the true equilibrium slip — which a clamp cannot do, since clamping
  * pins slip to zero and destroys the equilibrium along with the oscillation.
  *
- * Past the peak the slope is negative, i.e. destabilising. No artificial damping is
- * invented there: the honest value is zero, and a sliding tyre is a much less stiff
- * system anyway.
+ * ## Past the peak, the tangent is the wrong linearisation
+ *
+ * Beyond peak slip the curve falls away, so its *tangent* slope is negative — and this
+ * function used to return zero there on the grounds that no damping is more honest than
+ * negative damping, "and a sliding tyre is a much less stiff system anyway".
+ *
+ * That reasoning is right about a car at speed and wrong about a car nearly stopped, and
+ * the difference is `SLIP_REFERENCE_SPEED_MS`. Slip is measured against a reference speed
+ * that is floored, so below walking pace *any* wheel rotation is far past peak slip — a
+ * coasting car spends its whole final second there. With the damping switched off, the
+ * wheel integrates explicitly against a tyre force of thousands of newton-metres, and
+ * whether that is stable depends entirely on how heavy the wheel happens to be. A stock
+ * car survived it. Fit lightweight wheels and a race clutch, and the wheel speed fell
+ * into exactly the period-2 oscillation this function exists to prevent — swinging
+ * between +56 and −23 rad/s in **neutral, with the clutch out and nothing touched** —
+ * which dragged the car forward in the visible stutter that turned up in play.
+ *
+ * The fix is to linearise with the **secant** rather than the tangent once past the peak:
+ * the chord from the origin to the current point on the curve. It is positive everywhere,
+ * it tends to the tangent as slip tends to zero, and because the tyre force always
+ * opposes slip it can never overshoot through zero — which is the property that makes the
+ * step unconditionally stable. Nothing is invented: the secant is a real average
+ * stiffness over the range the wheel can actually move through in one tick, where the
+ * tangent describes only a point the wheel is about to leave.
  */
-export function tyreDampingNmPerRadPerSecond(input: TyreForceInput, tyreRadiusM: number, velocityMs: number): number {
+/**
+ * Rate of change of tyre force with slip ratio, N per unit slip, as a positive
+ * magnitude. Shared by both damping functions below: the wheel and the chassis feel
+ * the same tyre curve, they just each reach it through a different variable.
+ */
+function tyreForcePerUnitSlip(input: TyreForceInput): number {
   if (input.normalLoadN <= 0 || input.peakSlipRatio <= 0) return 0;
 
   const normalisedSlip = Math.abs(input.slipRatio) / input.peakSlipRatio;
-  // Slope of the sub-peak curve `s * (2 - |s|)` is `2 - 2|s|`; zero and beyond past
-  // the peak, where the curve falls away and adds no restoring force.
-  const normalisedSlope = normalisedSlip >= 1 ? 0 : 2 - 2 * normalisedSlip;
+  if (normalisedSlip === 0) return 0;
+
+  /*
+   * Sub-peak, the tangent: the slope of `s * (2 - |s|)` is `2 - 2|s|`, which is steep
+   * near zero and flattens to nothing at the peak. Past it, the secant — see above.
+   */
+  const normalisedSlope =
+    normalisedSlip >= 1
+      ? Math.abs(
+          normalisedTyreForce(
+            normalisedSlip,
+            input.postPeakFalloffSharpness,
+            input.slidingGripRatio,
+          ),
+        ) / normalisedSlip
+      : 2 - 2 * normalisedSlip;
   if (normalisedSlope <= 0) return 0;
 
-  const forcePerUnitSlip =
-    (input.peakFrictionCoefficient * input.normalLoadN * normalisedSlope) / input.peakSlipRatio;
+  return (input.peakFrictionCoefficient * input.normalLoadN * normalisedSlope) / input.peakSlipRatio;
+}
+
+export function tyreDampingNmPerRadPerSecond(input: TyreForceInput, tyreRadiusM: number, velocityMs: number): number {
+  const forcePerUnitSlip = tyreForcePerUnitSlip(input);
+  if (forcePerUnitSlip <= 0) return 0;
 
   // Slip responds to wheel speed through the same reference speed the slip ratio uses.
   const reference = Math.max(Math.abs(velocityMs), SLIP_REFERENCE_SPEED_MS);
   return (tyreRadiusM * tyreRadiusM * forcePerUnitSlip) / reference;
+}
+
+/**
+ * Rate of change of tyre force with *body* speed, N per m/s, as a positive damping
+ * magnitude — the chassis's own counterpart to {@link tyreDampingNmPerRadPerSecond}.
+ *
+ * The wheel is not the only stiff degree of freedom here: the same steep tyre curve
+ * that made an explicit step on the wheel go unstable makes an explicit step on the
+ * *chassis* just as unstable, for the same reason and under the same condition — a
+ * nearly-stopped car sits past peak slip because `SLIP_REFERENCE_SPEED_MS` floors the
+ * reference speed. It went unnoticed for longer because the two failure modes look
+ * different: a free wheel with nothing driving it eventually gets caught by
+ * `settleFreeWheel`, and the chassis is normally so much heavier than the wheel's
+ * rotational inertia that its own step stays comfortably stable regardless.
+ *
+ * That stops being true the moment the wheel is *driven* and gets hard-snapped to
+ * exactly zero every tick it would reverse under braking (`resolveWheelSpeed`) while
+ * the chassis has no matching snap of its own. Reported from play: braking hard to a
+ * stop in gear made a heavily built car lurch forward in little jerks instead of
+ * settling — the wheel was doing exactly what it should, alternating between zero and
+ * the speed the dead, still-clutched engine implied, and every time it went from zero
+ * to that speed it fed the chassis one tick of full, unstabilised slip force before
+ * the wheel's own next snap took it away again. Folding the same secant-linearised
+ * stiffness into the chassis's effective mass (see {@link effectiveChassisMass})
+ * removes that kick the same way it was removed from the wheel.
+ */
+export function tyreDampingNPerMsPerSecond(input: TyreForceInput, velocityMs: number): number {
+  const forcePerUnitSlip = tyreForcePerUnitSlip(input);
+  if (forcePerUnitSlip <= 0) return 0;
+
+  const reference = Math.max(Math.abs(velocityMs), SLIP_REFERENCE_SPEED_MS);
+  return forcePerUnitSlip / reference;
 }
 
 /**
@@ -207,6 +282,19 @@ export function effectiveWheelInertia(
   deltaSeconds: number,
 ): number {
   return baseInertiaKgM2 + dampingNmPerRadPerSecond * deltaSeconds;
+}
+
+/**
+ * Chassis mass augmented for a semi-implicit step — the same derivation as
+ * {@link effectiveWheelInertia}, applied to the body instead of the wheel. See
+ * {@link tyreDampingNPerMsPerSecond} for why the chassis needs this too.
+ */
+export function effectiveChassisMass(
+  baseMassKg: number,
+  dampingNPerMsPerSecond: number,
+  deltaSeconds: number,
+): number {
+  return baseMassKg + dampingNPerMsPerSecond * deltaSeconds;
 }
 
 /**
@@ -230,6 +318,38 @@ export function resolveWheelSpeed(
     return 0;
   }
   return integratedAngularVelocity;
+}
+
+/**
+ * Let stiction stop a wheel nothing is driving.
+ *
+ * The counterpart of the body's own rest snap, and it was missing. Once a coasting car
+ * is pinned at zero by that rule, **nothing in the model can bring its wheel to rest**:
+ * the only torque on a free wheel here is the tyre's, there is no bearing drag and no
+ * rolling resistance on the rotation itself, and slip is measured against a floored
+ * reference speed. The wheel therefore settles into a quasi-equilibrium at a low but
+ * non-zero speed, where the contact patch keeps shoving the stationary car — hard enough
+ * to escape the body's rest snap, then pinned again, then shoved again. That is the
+ * visible stutter: a stopped car creeping forward a few centimetres at a time in neutral.
+ *
+ * Below a threshold the contact patch is not sliding at all, it is gripping, and a wheel
+ * gripping a road that is not moving stops. That is all this says.
+ *
+ * Gated on the wheel being **free** — no gear engaged, or the clutch fully out. A driven
+ * wheel must keep whatever slip the driveline gives it, or a standing burnout would snap
+ * itself to a halt.
+ */
+export function settleFreeWheel(
+  angularVelocity: number,
+  vehicleSpeedMs: number,
+  tyreRadiusM: number,
+  driven: boolean,
+  stictionSpeedMs: number,
+): number {
+  if (driven || tyreRadiusM <= 0) return angularVelocity;
+  const roadAngularVelocity = vehicleSpeedMs / tyreRadiusM;
+  const creepMs = Math.abs(angularVelocity - roadAngularVelocity) * tyreRadiusM;
+  return creepMs < stictionSpeedMs ? roadAngularVelocity : angularVelocity;
 }
 
 /** Combined rotational inertia of the driven wheels and the driveline behind them. */

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { FIXED_TIMESTEP_SECONDS, VEHICLE_SEDAN_001 } from '@carstasy/game-data';
+import { Facing } from '@carstasy/shared-types';
 import { createVehicleSimState } from '@carstasy/physics';
 import type { VehicleSimState } from '@carstasy/physics';
 import {
-  WHEEL_FRAME_COUNT,
   advanceWheels,
+  wheelAngleRadians,
   wheelCircumferenceM,
-  wheelFrameFor,
 } from '../src/world/wheel-motion.js';
 
 const model = VEHICLE_SEDAN_001;
@@ -18,6 +18,26 @@ function rolling(velocityMs: number, overrides: Partial<VehicleSimState> = {}): 
   return createVehicleSimState(model, {
     velocityMs,
     wheelAngularVelocity: velocityMs / model.tyres.radiusM,
+    ...overrides,
+  });
+}
+
+/**
+ * The same car, pointing left and driving forwards.
+ *
+ * Forwards for a left-facing car is *negative* along world x, which is the whole point:
+ * `velocityMs` carries the direction of travel and `wheelAngularVelocity` carries the
+ * direction relative to the car, and the two disagree by a sign the moment the car turns
+ * round.
+ */
+function rollingLeft(
+  forwardMs: number,
+  overrides: Partial<VehicleSimState> = {},
+): VehicleSimState {
+  return createVehicleSimState(model, {
+    velocityMs: -forwardMs,
+    facing: Facing.Left,
+    wheelAngularVelocity: forwardMs / model.tyres.radiusM,
     ...overrides,
   });
 }
@@ -51,6 +71,39 @@ describe('wheel rotation follows the road', () => {
     const angles = advanceWheels(rest, rolling(0), model, false, dt);
     expect(angles.frontTurns).toBe(0);
     expect(angles.rearTurns).toBe(0);
+  });
+});
+
+describe('both axles agree about which way is forwards', () => {
+  it('turns both axles the same way when the car faces left', () => {
+    /*
+     * The bug this exists for: the driven axle is published by the sim in the car's own
+     * frame, the free one was being read out of world-signed `velocityMs`, and the
+     * renderer then negated both for a mirrored car. The front pair came out right and
+     * the rear pair spun backwards — a car driving away down the street with its rear
+     * wheels rolling towards you.
+     */
+    const angles = advanceWheels(rest, rollingLeft(10), model, false, dt);
+    expect(angles.frontTurns).toBeGreaterThan(0);
+    expect(angles.rearTurns).toBeGreaterThan(0);
+    expect(angles.rearTurns).toBeCloseTo(angles.frontTurns, 9);
+  });
+
+  it('turns both axles backwards when a left-facing car reverses', () => {
+    // Reversing while facing left means travelling *right*: velocityMs is positive and
+    // both axles must still count backwards.
+    const angles = advanceWheels(rest, rollingLeft(-4), model, false, dt);
+    expect(angles.frontTurns).toBeLessThan(0);
+    expect(angles.rearTurns).toBeLessThan(0);
+  });
+
+  it('mirrors a right-facing car exactly', () => {
+    // Same road speed, opposite facing: the turn counts must be identical, because the
+    // facing is applied once by the renderer and never in here.
+    const right = advanceWheels(rest, rolling(9), model, false, dt);
+    const left = advanceWheels(rest, rollingLeft(9), model, false, dt);
+    expect(left.frontTurns).toBeCloseTo(right.frontTurns, 9);
+    expect(left.rearTurns).toBeCloseTo(right.rearTurns, 9);
   });
 });
 
@@ -112,35 +165,44 @@ describe('the handbrake locks the rear only', () => {
   });
 });
 
-describe('frames', () => {
-  it('spans the rim’s quarter-turn period', () => {
-    // The rim is four-fold symmetric, so a quarter turn is the whole visual cycle.
-    expect(wheelFrameFor(0)).toBe(0);
-    expect(wheelFrameFor(0.25)).toBe(0);
-    expect(wheelFrameFor(1)).toBe(0);
+describe('angles', () => {
+  it('turns a full revolution into a full circle', () => {
+    expect(wheelAngleRadians(0)).toBe(0);
+    expect(wheelAngleRadians(0.25)).toBeCloseTo(Math.PI / 2, 10);
+    expect(wheelAngleRadians(0.5)).toBeCloseTo(Math.PI, 10);
   });
 
-  it('advances through every frame across a quarter turn', () => {
-    // Sampled at the middle of each frame's slice rather than on its edge: an edge lands
-    // on a float boundary where `step / n * n` can fall a hair short of `step`, and which
-    // side of a frame boundary that lands on is neither interesting nor visible.
-    const seen = new Set<number>();
-    for (let step = 0; step < WHEEL_FRAME_COUNT; step++) {
-      seen.add(wheelFrameFor((0.25 * (step + 0.5)) / WHEEL_FRAME_COUNT));
-    }
-    expect(seen.size).toBe(WHEEL_FRAME_COUNT);
-  });
-
-  it('indexes forwards when reversing rather than off the end of the set', () => {
+  it('bounds the angle however far the car has driven', () => {
     /*
-     * A plain `Math.floor` of a negative remainder indexes backwards and hands Phaser
-     * `undefined` for a texture — the wheels vanish the moment the car reverses.
+     * Turn counts grow without limit — a car crossing an area racks up thousands —
+     * and handing a renderer an ever-larger float costs it precision in exactly the
+     * place a wheel angle is most visible. Wrapping is what keeps the last revolution
+     * as accurate as the first.
+     */
+    for (const turns of [0, 1, 17.25, 4821.5, 1e6 + 0.75]) {
+      const angle = wheelAngleRadians(turns);
+      expect(angle, `${turns}`).toBeGreaterThanOrEqual(0);
+      expect(angle, `${turns}`).toBeLessThan(Math.PI * 2);
+    }
+    // Same fractional turn, same angle, a million revolutions apart.
+    expect(wheelAngleRadians(1e6 + 0.75)).toBeCloseTo(wheelAngleRadians(0.75), 9);
+  });
+
+  it('turns backwards when reversing rather than jumping a revolution', () => {
+    /*
+     * A plain remainder of a negative turn count is negative, and the old frame-index
+     * version of this bug handed Phaser `undefined` for a texture — the wheels simply
+     * vanished the moment the car reversed. Rotation cannot vanish, but it can jump a
+     * whole turn at the zero crossing, which reads as the wheel snapping.
      */
     for (const turns of [-0.01, -0.2, -1.7, -12.3]) {
-      const frame = wheelFrameFor(turns);
-      expect(Number.isInteger(frame), `${turns}`).toBe(true);
-      expect(frame, `${turns}`).toBeGreaterThanOrEqual(0);
-      expect(frame, `${turns}`).toBeLessThan(WHEEL_FRAME_COUNT);
+      const angle = wheelAngleRadians(turns);
+      expect(angle, `${turns}`).toBeGreaterThanOrEqual(0);
+      expect(angle, `${turns}`).toBeLessThan(Math.PI * 2);
     }
+    // Just either side of zero stays continuous: no full-turn discontinuity.
+    const before = wheelAngleRadians(-0.001);
+    const after = wheelAngleRadians(0.001);
+    expect(Math.PI * 2 - before).toBeCloseTo(after, 9);
   });
 });

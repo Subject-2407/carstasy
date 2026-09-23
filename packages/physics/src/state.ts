@@ -41,6 +41,35 @@ export interface VehicleSimState extends VehicleDynamicState {
   revLimiterLatched: boolean;
 
   /**
+   * Whether the ignition control was down on the previous tick.
+   *
+   * The ignition is a *toggle*, so it has to act on the moment the key turns rather than
+   * on the key being turned — held down for a second at 60 Hz it would otherwise start
+   * and stop the engine sixty times and land on whichever parity the frame count gave
+   * it. The edge is found here rather than in the input layer because `InputFrame` is a
+   * description of what the player is doing right now, and "is this the first tick of
+   * that" is a fact about the two ticks, which is exactly the kind of thing this state
+   * exists to carry (see the note at the top of the file).
+   */
+  ignitionHeld: boolean;
+
+  /**
+   * Whether the key is currently being held in the crank position.
+   *
+   * The two directions of an ignition are not symmetrical and this is what keeps them
+   * apart. Switching *off* happens the instant the key turns. Starting takes as long as
+   * it takes: the clutch pedal alone needs about a third of a second to travel far
+   * enough for `canStartEngine` to allow it, so a starter that fired only on the edge
+   * would be refused on the one tick it tried and do nothing at all — which is what a
+   * player stamping the clutch and pressing the key would see.
+   *
+   * So a key-turn decides its direction once, at the edge, and a crank then persists for
+   * as long as the key is held. Without this the level would immediately try to restart
+   * the engine the shut-off had just killed, sixty times a second.
+   */
+  ignitionCranking: boolean;
+
+  /**
    * Longitudinal acceleration from the previous tick, m/s^2.
    *
    * Load transfer needs an acceleration, and acceleration needs the load. Carrying
@@ -137,6 +166,7 @@ export function createVehicleSimState(
 
     motionState: VehicleMotionState.Parked,
     engineRunning: true,
+    electricalOn: true,
     perfectShiftRewardSeconds: 0,
     perfectShiftCount: 0,
 
@@ -159,6 +189,8 @@ export function createVehicleSimState(
 
     targetLateralM: 0,
     revLimiterLatched: false,
+    ignitionHeld: false,
+    ignitionCranking: false,
     previousAccelerationMs2: 0,
     clutchOpenSeconds: 0,
     shiftClutchOpenSeconds: 0,
@@ -172,7 +204,18 @@ export function createVehicleSimState(
     tick: 0,
   };
 
-  return { ...base, ...overrides, direction: { ...base.direction, ...overrides.direction } };
+  const state = { ...base, ...overrides, direction: { ...base.direction, ...overrides.direction } };
+
+  /*
+   * A car created with its engine off is created with the key out of it.
+   *
+   * Derived rather than defaulted so that every caller which already says "this one is
+   * parked" gets a dark car without having to say it twice — and so the two can never be
+   * spawned disagreeing. A *stall* never comes through here; it mutates a state that is
+   * already running, which is exactly why it keeps its power.
+   */
+  if (overrides.electricalOn === undefined) state.electricalOn = state.engineRunning;
+  return state;
 }
 
 /** Deep copy. Used by the replay tests and by client-side reconciliation rollback. */
@@ -205,6 +248,7 @@ export function toDynamicState(state: VehicleSimState): VehicleDynamicState {
     surface: state.surface,
     motionState: state.motionState,
     engineRunning: state.engineRunning,
+    electricalOn: state.electricalOn,
     perfectShiftRewardSeconds: state.perfectShiftRewardSeconds,
     perfectShiftCount: state.perfectShiftCount,
     energyMj: state.energyMj,
@@ -249,6 +293,7 @@ export function hashVehicleSimState(state: VehicleSimState): string {
 
   hasher.text(state.motionState);
   hasher.bool(state.engineRunning);
+  hasher.bool(state.electricalOn);
   hasher.float(state.perfectShiftRewardSeconds);
   hasher.int(state.perfectShiftCount);
 
@@ -266,6 +311,8 @@ export function hashVehicleSimState(state: VehicleSimState): string {
   hasher.bool(state.nitrousActive);
 
   hasher.bool(state.revLimiterLatched);
+  hasher.bool(state.ignitionHeld);
+  hasher.bool(state.ignitionCranking);
   hasher.float(state.previousAccelerationMs2);
   hasher.float(state.clutchOpenSeconds);
   hasher.float(state.shiftClutchOpenSeconds);

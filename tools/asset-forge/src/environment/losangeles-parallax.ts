@@ -24,6 +24,7 @@
  * rarely; the real LA corridor in P7-T5 gets a longer, non-repeating panel.
  */
 
+import { AUTHORED_ART_SCALE, PIXELS_PER_METER } from '@carstasy/game-data';
 import { createRng } from '@carstasy/utilities';
 import type { Rng } from '@carstasy/utilities';
 import { PixelCanvas } from '../canvas.js';
@@ -35,6 +36,9 @@ export const PANEL_PX = 512;
 export const SKYLINE_FAR_PX = 160;
 /** Height of the mid-distance panel. */
 export const SKYLINE_MID_PX = 96;
+
+/** Metres to whole native pixels. */
+const m = (metres: number): number => Math.round(metres * PIXELS_PER_METER);
 
 const PARALLAX_SEED = 'carstasy.losangeles.parallax.v1';
 
@@ -162,7 +166,7 @@ function drawTower(canvas: PixelCanvas, tower: Tower, rng: Rng, groundY: number)
 
 /** The far skyline: downtown at 0.1, hazy and low on detail. */
 function forgeSkylineFar(): PixelCanvas {
-  const canvas = new PixelCanvas(PANEL_PX, SKYLINE_FAR_PX);
+  const canvas = new PixelCanvas(PANEL_PX, SKYLINE_FAR_PX, AUTHORED_ART_SCALE);
   const rng = streamFor('skyline_far');
   const groundY = SKYLINE_FAR_PX;
 
@@ -190,7 +194,7 @@ function forgeSkylineFar(): PixelCanvas {
  * how far the low-rise runs before anything tall happens.
  */
 export function forgeSkylineMid(seedLabel = 'skyline_mid'): PixelCanvas {
-  const canvas = new PixelCanvas(PANEL_PX, SKYLINE_MID_PX);
+  const canvas = new PixelCanvas(PANEL_PX, SKYLINE_MID_PX, AUTHORED_ART_SCALE);
   const rng = streamFor(seedLabel);
   const groundY = SKYLINE_MID_PX;
 
@@ -268,39 +272,201 @@ export function forgeSkylineMid(seedLabel = 'skyline_mid'): PixelCanvas {
  * — the extraction changed where the code lives and not one pixel of its output.
  */
 function forgePalm(variant: number): PixelCanvas {
+  /*
+   * In metres, since `palm.ts` draws at `PIXELS_PER_METER`. A street palm is shorter and
+   * plainer than Hollywood's boulevard one — seven metres, thirteen fronds, barely a lean.
+   */
   return forgePalmCanvas(streamFor(`palm_${variant}`), {
-    widthPx: 56,
-    heightPx: 200,
-    crownYPx: 30,
+    widthPx: m(4),
+    heightPx: m(7.2),
+    crownYPx: m(1),
     // Variant 1 stands straight, variant 2 leans, so a row of them is not a comb.
-    leanPx: variant === 1 ? 0 : 5,
-    frondCount: 13,
-    reachPx: 18,
+    leanPx: variant === 1 ? 0 : m(0.4),
+    frondCount: 10,
+    reachPx: m(1.75),
   });
 }
 
-/** A utility pole with crossarms — the other thing that lines every LA street. */
+/**
+ * A utility pole — the other thing that lines every Los Angeles street, and the thing
+ * the city's own photographs are full of.
+ *
+ * ## Nine metres, and why it grew
+ *
+ * It was 5.6 m: shorter than the shopfronts it stands in front of, and only a metre
+ * taller than the street light beside it. A distribution pole is 9 to 12 m — it has to
+ * carry primary conductors clear of everything, which is precisely why the skyline of
+ * an LA street is cut up by them. At five and a half it read as a signpost. At nine it
+ * reads as infrastructure, which is what it is, and it now stands a clear three metres
+ * over the lighting column next to it.
+ *
+ * ## Drawn at 64 px/m rather than through the authored-scale bridge
+ *
+ * The details that make a pole a pole are all small: a 60 mm insulator, a climbing
+ * bolt, the grain of a creosoted trunk. Every one of those was a single drawing pixel
+ * rasterised as a 2 x 2 block, so the insulators were square beads and the trunk was a
+ * flat plank with two stripes. At this resolution an insulator is a little ribbed glass
+ * shape on a pin and the trunk has bark in it.
+ */
+const POLE_HEIGHT_M = 9;
+const POLE_WIDTH_M = 2.6;
+
 function forgePole(): PixelCanvas {
-  const width = 26;
-  const height = 180;
+  const width = m(POLE_WIDTH_M);
+  const height = m(POLE_HEIGHT_M);
   const canvas = new PixelCanvas(width, height);
-  const poleX = Math.floor(width / 2);
+  const rng = createRng('carstasy.losangeles.pole.v2');
 
-  canvas.fillRect(poleX - 1, 0, 3, height, 'wood_02');
-  canvas.vLine(poleX - 1, 0, height, 'wood_03');
-  canvas.vLine(poleX + 1, 0, height, 'wood_01');
+  const centreX = Math.round(width / 2);
+  const topWidth = m(0.2);
+  const baseWidth = m(0.32);
 
-  // Two crossarms with insulators. The insulators are the detail that stops a pole
-  // reading as a plank.
-  for (const armY of [14, 34]) {
-    canvas.fillRect(2, armY, width - 4, 2, 'wood_02');
-    canvas.hLine(2, armY, width - 4, 'wood_03');
-    for (const insulatorX of [4, poleX, width - 6]) {
-      canvas.fillRect(insulatorX, armY - 2, 2, 2, 'glass_02');
+  /*
+   * The trunk, tapered and shaded across its width so it reads as round. A pole is a
+   * whole tree with the bark shaved off, so it is genuinely circular in section — four
+   * tones with the lit edge one step in from the silhouette is what carries that.
+   */
+  for (let y = 0; y < height; y++) {
+    const through = y / (height - 1);
+    /*
+     * The top four rows are pulled in, so the pole *ends* instead of being cut off by
+     * the canvas. A sawn pole top is chamfered or domed to shed rain, and without it the
+     * first thing the eye finds is a flat edge where the sky should be.
+     */
+    const crown = y < 4 ? Math.round((4 - y) * 0.9) : 0;
+    const thickness = Math.max(2, Math.round(topWidth + (baseWidth - topWidth) * through) - crown * 2);
+    const left = centreX - Math.floor(thickness / 2);
+    for (let i = 0; i < thickness; i++) {
+      const across = thickness === 1 ? 0.5 : i / (thickness - 1);
+      canvas.plot(
+        left + i,
+        y,
+        across < 0.16 ? 'wood_00' : across < 0.48 ? 'wood_03' : across < 0.8 ? 'wood_02' : 'wood_01',
+      );
     }
   }
 
-  canvas.outline('ink');
+  /*
+   * Bark: short vertical scores rather than scattered pixels. A shaved pole keeps the
+   * length of the grain, and grain that runs the wrong way is the one thing that makes
+   * wood read as plastic.
+   */
+  for (let y = 0; y < height; y += 3) {
+    const through = y / (height - 1);
+    const thickness = Math.round(topWidth + (baseWidth - topWidth) * through);
+    const left = centreX - Math.floor(thickness / 2);
+    if (!rng.chance(0.55)) continue;
+    const x = left + rng.int(1, Math.max(2, thickness - 1));
+    canvas.vLine(x, y, rng.int(2, 7), rng.chance(0.5) ? 'wood_01' : 'wood_00');
+  }
+
+  /*
+   * Creosote. The bottom two and a half metres of a pole are visibly darker than the
+   * rest of it, and the transition is a stain rather than a line — dithered, because
+   * binary alpha has no other way to fade one colour into another (invariant 8).
+   */
+  const stainTop = height - m(2.6);
+  for (let y = stainTop; y < height; y++) {
+    const into = (y - stainTop) / (height - stainTop);
+    for (let x = 0; x < width; x++) {
+      if (!canvas.isOpaque(x, y)) continue;
+      if (!rng.chance(Math.min(1, into * 1.4))) continue;
+      canvas.plot(x, y, rng.chance(0.6) ? 'wood_00' : 'wood_01');
+    }
+  }
+
+  /*
+   * Two crossarms: a 2.4 m primary arm near the top and a shorter secondary below it.
+   * Both are bolted through the pole and braced down to it, and the brace is most of
+   * what stops an arm reading as a plank resting on a post.
+   */
+  const arms: readonly { y: number; span: number; pins: number }[] = [
+    // Far enough down that the pole's own top, and the insulators standing on the arm,
+    // both have room above them. A crossarm bolted to the very top of a pole is a mast.
+    { y: m(0.85), span: m(2.4), pins: 3 },
+    { y: m(1.95), span: m(1.6), pins: 3 },
+  ];
+
+  for (const arm of arms) {
+    const armThickness = m(0.12);
+    const left = centreX - Math.floor(arm.span / 2);
+    canvas.fillRect(left, arm.y, arm.span, armThickness, 'wood_02');
+    canvas.hLine(left, arm.y, arm.span, 'wood_03');
+    canvas.hLine(left, arm.y + armThickness - 1, arm.span, 'wood_00');
+    // The end of an arm is chamfered, not square.
+    for (let i = 0; i < 2; i++) {
+      canvas.clear(left + i, arm.y + armThickness - 1 - i);
+      canvas.clear(left + arm.span - 1 - i, arm.y + armThickness - 1 - i);
+    }
+
+    // Diagonal braces from the underside of the arm back to the pole.
+    for (const side of [-1, 1] as const) {
+      canvas.line(
+        centreX + side * Math.round(arm.span * 0.34),
+        arm.y + armThickness,
+        centreX + side * Math.floor(topWidth / 2),
+        arm.y + armThickness + m(0.45),
+        'metal_01',
+      );
+    }
+
+    /*
+     * Insulators on pins. These are the detail that stops an arm reading as a plank —
+     * a little ribbed glass bell with a highlight where the sky catches it, and now
+     * with enough pixels to actually be bell-shaped.
+     */
+    for (let pin = 0; pin < arm.pins; pin++) {
+      const t = arm.pins === 1 ? 0.5 : pin / (arm.pins - 1);
+      const x = Math.round(left + m(0.12) + t * (arm.span - m(0.24)));
+      // The steel pin the insulator screws onto.
+      canvas.fillRect(x - 1, arm.y - m(0.07), 2, m(0.07), 'metal_02');
+      // Two skirts, the lower wider than the upper.
+      canvas.fillRect(x - m(0.05), arm.y - m(0.13), m(0.1), m(0.06), 'glass_02');
+      canvas.fillRect(x - m(0.07), arm.y - m(0.08), m(0.14), m(0.03), 'glass_01');
+      canvas.plot(x - m(0.04), arm.y - m(0.12), 'glass_04');
+    }
+  }
+
+  /*
+   * A pole-mounted transformer, on the pole rather than on an arm. Half the poles in
+   * Los Angeles carry one and it is the single most recognisable lump on the skyline —
+   * a grey drum with a lid, two bushings on top and a cooling fin down its side.
+   */
+  const canTop = m(2.7);
+  const canWidth = m(0.42);
+  const canHeight = m(0.62);
+  const canX = centreX + Math.ceil(baseWidth / 2);
+  for (let i = 0; i < canWidth; i++) {
+    const across = i / (canWidth - 1);
+    canvas.fillRect(
+      canX + i,
+      canTop,
+      1,
+      canHeight,
+      across < 0.2 ? 'metal_03' : across < 0.6 ? 'metal_02' : 'metal_01',
+    );
+  }
+  canvas.fillRect(canX - 1, canTop - m(0.05), canWidth + 2, m(0.05), 'metal_03');
+  canvas.hLine(canX - 1, canTop - m(0.05), canWidth + 2, 'metal_04');
+  canvas.fillRect(canX - 1, canTop + canHeight, canWidth + 2, m(0.04), 'metal_01');
+  // Bushings on the lid.
+  for (const bushing of [canX + m(0.1), canX + canWidth - m(0.14)]) {
+    canvas.fillRect(bushing, canTop - m(0.12), m(0.05), m(0.07), 'glass_02');
+  }
+  // The band that straps it to the pole.
+  canvas.fillRect(centreX, canTop + m(0.1), canX - centreX, m(0.04), 'metal_04');
+
+  // Climbing bolts, alternating sides up the trunk — the thing a lineman actually uses.
+  for (let y = m(3); y < height - m(0.8); y += m(0.75)) {
+    const side = ((y / m(0.75)) | 0) % 2 === 0 ? -1 : 1;
+    canvas.fillRect(centreX + side * m(0.16), y, m(0.1), 2, 'metal_02');
+  }
+
+  // A service drop bracket low down, where the line to a building leaves the pole.
+  canvas.fillRect(centreX - m(0.2), m(3.4), m(0.2), 2, 'metal_02');
+  canvas.plot(centreX - m(0.2), m(3.4), 'metal_04');
+
+  canvas.outline('ink', { skipContactRow: true });
   return canvas;
 }
 
@@ -314,7 +480,7 @@ function forgePole(): PixelCanvas {
 function forgeBillboard(): PixelCanvas {
   const width = 72;
   const height = 120;
-  const canvas = new PixelCanvas(width, height);
+  const canvas = new PixelCanvas(width, height, AUTHORED_ART_SCALE);
 
   const boardHeight = 40;
   canvas.fillRect(0, 0, width, boardHeight, 'ui_02');

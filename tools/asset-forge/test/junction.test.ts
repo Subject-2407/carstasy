@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_PEDESTRIAN_PATH_WIDTH_M,
   JUNCTION_ARM_PX,
+  KERB_DEPTH_PX,
   LANE_SPACING_PX,
   PALETTE_HEX_SET,
+  PIXELS_PER_METER,
   SIGNAL_HEAD_PX,
   rgbToHex,
 } from '@carstasy/game-data';
@@ -133,18 +136,28 @@ describe('the junction set', () => {
     );
   });
 
-  it('keeps both arms exactly as deep as the pavement they replace', () => {
+  it('keeps both arms exactly as deep as the kerb and pavement they replace', () => {
     /*
-     * An arm is a pathway with road on it and nothing more: somewhere a cross-street
-     * vehicle can sit and somewhere people can walk over. It does not depict the street
-     * continuing — two versions tried, one in perspective and one capped with the cross
-     * street's own kerb and pavement, and both read as a road going nowhere.
+     * The subtraction, checked against itself.
      *
-     * Twenty-eight pixels is what the near arm can be at all (the near pavement's far
-     * edge is the bottom of the world, `groundScreenYFor`), and a front-view sedan is
-     * about twenty-three pixels tall, so it is also enough.
+     * `drawRoad` and `drawPath` cut a hole for a junction mouth that is exactly the kerb
+     * plus the pavement — `KERB_DEPTH_PX + DEFAULT_PEDESTRIAN_PATH_WIDTH_M` — and the arm
+     * has to fill precisely that. It was a hand-picked 56 against a 112 px hole, so every
+     * junction in the region drew half an arm and left the rest as sky with the frontages
+     * standing behind it.
+     *
+     * Asserted as the *relationship* rather than as a number, because a number is what
+     * came apart: this passes for any pavement width, and a pavement that changes without
+     * the arm following it now fails here instead of in a screenshot.
      */
-    expect(JUNCTION_ARM_PX.depth).toBe(28);
+    expect(JUNCTION_ARM_PX.depth).toBe(
+      KERB_DEPTH_PX + DEFAULT_PEDESTRIAN_PATH_WIDTH_M * PIXELS_PER_METER,
+    );
+    // An arm is still a pathway with road on it and nothing more: somewhere a
+    // cross-street vehicle can sit and somewhere people can walk over. It does not
+    // depict the street continuing — two versions tried, one in perspective and one
+    // capped with the cross street's own kerb and pavement, and both read as a road
+    // going nowhere.
     expect(JUNCTION_ARM_PX.crossingOffset + JUNCTION_ARM_PX.crossingDepth).toBeLessThanOrEqual(
       JUNCTION_ARM_PX.depth,
     );
@@ -176,11 +189,20 @@ describe('the junction set', () => {
     }
   });
 
-  it('keeps the countdown small enough to sit in the head’s recess', () => {
-    // Both came down together when the head went back to its original size: a 3x5 face
-    // is the smallest a digit can be and still be told from its neighbours.
+  it('keeps the countdown inside the box the head hangs under it', () => {
+    /*
+     * Measured against the head rather than against a fixed number of pixels.
+     *
+     * It used to assert the display was at most eighteen pixels wide, which was the
+     * right bound while the digits were a 3 x 5 face on a 176 px head and is meaningless
+     * now that they are a seven-segment display on a 288 px one. What has to hold is the
+     * relationship: the two digits and their gap fit across the head's own housing, and
+     * the display sits on the canvas below the lenses and above its bottom edge.
+     */
     const display = SIGNAL_HEAD_PX.digitWidth * 2 + SIGNAL_HEAD_PX.digitGap;
-    expect(display).toBeLessThanOrEqual(9);
+    expect(display).toBeLessThanOrEqual(SIGNAL_HEAD_PX.lensRadius * 4);
+    const lowestLens = Math.max(...SIGNAL_HEAD_PX.lensY);
+    expect(SIGNAL_HEAD_PX.digitY).toBeGreaterThan(lowestLens + SIGNAL_HEAD_PX.lensRadius);
     expect(SIGNAL_HEAD_PX.digitY + SIGNAL_HEAD_PX.digitHeight).toBeLessThan(SIGNAL_HEAD_PX.height);
   });
 

@@ -41,6 +41,7 @@ export interface ActiveVehicleView {
   fitted: FittedParts;
   setup: VehicleSetup;
   setupLimits: VehicleSetupLimits;
+  /** The palette id the body is tinted with, resolved from the fitted colour part. */
   paint: string;
   damage: {
     cosmetic: number;
@@ -103,7 +104,12 @@ export interface OverlayContext {
 
   /** Change a tuning value on the active car. Clamped to what the hardware allows. */
   tune(setup: Partial<VehicleSetup>): void;
-  setPaint(paletteId: string): void;
+  /*
+   * There is no `setPaint`. Colour is a fitted part, so repainting a car is `fitPart`
+   * with a `paint_colour` id — and a second verb that reached the same fact by another
+   * route is exactly the duplication that made the colour and the fitted part able to
+   * disagree in the first place.
+   */
 
   /** Say something to the player, briefly, in the middle of the screen. */
   toast(message: string): void;

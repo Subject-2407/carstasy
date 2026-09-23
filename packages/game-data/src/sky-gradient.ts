@@ -57,21 +57,41 @@ import { NATIVE_HEIGHT } from './constants.js';
  * The Bayer matrix's own period. A tile any narrower loses dither steps and bands
  * again; any wider is the same four columns written out twice.
  */
-export const SKY_DITHER_PX = 4;
+export const SKY_DITHER_PX = 8;
 
 /**
- * Ordered-dither thresholds, 4x4 Bayer, in `0..15`.
+ * Ordered-dither thresholds, 8x8 Bayer, in `0..63`.
  *
- * The classic recursive matrix. What matters about it is that the sixteen values are a
- * permutation of `0..15` arranged so that any threshold level scatters its pixels as
+ * The classic recursive matrix. What matters about it is that the values are a
+ * permutation of `0..n-1` arranged so that any threshold level scatters its pixels as
  * evenly as possible — which is why it reads as a tone rather than as a pattern.
+ *
+ * **It was 4x4, and that is what banded the sky.** Sixteen threshold levels can express
+ * sixteen mixes of two neighbouring stops, so a transition spread over a tall frame moves
+ * to the next mix only every `rows / 16` rows — which at 1080 rows and six stops is a new
+ * step about every eleven rows, and eleven-row steps across the largest area of the
+ * screen are stripes. Nobody noticed at 720 rows because the steps were seven rows and
+ * the sky was two thirds the height; doubling the frame doubled the width of every band
+ * in it.
+ *
+ * Sixty-four levels put a step about every three rows, which is under what the eye
+ * resolves as a boundary at this scale. The cost is that the repeating tile is eight
+ * columns rather than four, which nothing cares about: the renderer paints one period per
+ * row and doubles it out across the frame with `copyWithin` either way.
  */
-const BAYER_4X4: readonly (readonly number[])[] = Object.freeze([
-  Object.freeze([0, 8, 2, 10]),
-  Object.freeze([12, 4, 14, 6]),
-  Object.freeze([3, 11, 1, 9]),
-  Object.freeze([15, 7, 13, 5]),
+const BAYER_8X8: readonly (readonly number[])[] = Object.freeze([
+  Object.freeze([0, 32, 8, 40, 2, 34, 10, 42]),
+  Object.freeze([48, 16, 56, 24, 50, 18, 58, 26]),
+  Object.freeze([12, 44, 4, 36, 14, 46, 6, 38]),
+  Object.freeze([60, 28, 52, 20, 62, 30, 54, 22]),
+  Object.freeze([3, 35, 11, 43, 1, 33, 9, 41]),
+  Object.freeze([51, 19, 59, 27, 49, 17, 57, 25]),
+  Object.freeze([15, 47, 7, 39, 13, 45, 5, 37]),
+  Object.freeze([63, 31, 55, 23, 61, 29, 53, 21]),
 ]);
+
+/** How many distinct mixes the matrix can express. */
+const BAYER_LEVELS = SKY_DITHER_PX * SKY_DITHER_PX;
 
 /**
  * How the stops are distributed from the top of the frame down to the horizon.
@@ -391,24 +411,24 @@ export function skyGradientTile(options: SkyGradientOptions): readonly (readonly
   const rows: string[][] = [];
   for (let y = 0; y < heightPx; y++) {
     const row: string[] = [];
-    const bayer = BAYER_4X4[y % SKY_DITHER_PX] as readonly number[];
+    const bayer = BAYER_8X8[y % SKY_DITHER_PX] as readonly number[];
     for (let x = 0; x < SKY_DITHER_PX; x++) {
       // `+ 0.5` centres the threshold in its own step, so `through = 0` is purely the
       // upper stop and `through = 1` purely the lower one, with no stray pixel of the
       // wrong colour at either end of a band.
-      const threshold = ((bayer[x] as number) + 0.5) / 16;
+      const threshold = ((bayer[x] as number) + 0.5) / BAYER_LEVELS;
       if (toPlan !== null) {
         /*
-         * The crossfade threshold, from the same matrix two cells along in both axes.
+         * The crossfade threshold, from the same matrix four cells along in both axes.
          * Both dithers keep a period of `SKY_DITHER_PX` in x, which is what lets the
-         * whole sky stay a four-column tile no matter what it is fading between.
+         * whole sky stay one narrow tile no matter what it is fading between.
          */
         const across =
-          (((BAYER_4X4[(y + 2) % SKY_DITHER_PX] as readonly number[])[
-            (x + 2) % SKY_DITHER_PX
+          (((BAYER_8X8[(y + 4) % SKY_DITHER_PX] as readonly number[])[
+            (x + 4) % SKY_DITHER_PX
           ] as number) +
             0.5) /
-          16;
+          BAYER_LEVELS;
         if (blend > across) {
           row.push(skyPixel(toPlan, y, horizonPx, threshold));
           continue;

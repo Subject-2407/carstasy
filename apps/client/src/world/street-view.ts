@@ -27,10 +27,14 @@
 
 import Phaser from 'phaser';
 import {
+  BUILDING_FLOOR_PX,
   BUILDING_GLOW_ROLLS,
+  BUILDING_MODULE_PX,
   BUILDING_PIECES,
+  BUILDING_ROOF_PX,
   DEFAULT_PEDESTRIAN_PATH_WIDTH_M,
   JUNCTION_ARM_PX,
+  KERB_DEPTH_PX,
   LANE_SPACING_M,
   LANE_SPACING_PX,
   NATIVE_HEIGHT,
@@ -80,6 +84,7 @@ import {
 } from './prop-motion.js';
 import type { ObjectPool } from '../game/object-pool.js';
 
+import { emissiveGlowAlphaFor } from './ambient-light.js';
 /** Texture keys the street needs. Loaded as individual images, not from an atlas. */
 export const STREET_TEXTURES = Object.freeze({
   lane: ['road_asphalt_lane_01', 'road_asphalt_lane_02', 'road_asphalt_lane_03'],
@@ -275,16 +280,28 @@ export interface StreetViewPools {
   images: ObjectPool<Phaser.GameObjects.Image>;
 }
 
-/** Height of the kerb face, native pixels. Matches the forged art. */
-const KERB_PX = 4;
+/**
+ * Height of the kerb face, native pixels.
+ *
+ * Imported rather than declared. It was a local `4` here, a local `4` in the forge and a
+ * `0.25` in the region builder's cross-section, and the three had drifted: the geometry
+ * reserved a quarter of a metre, the artwork filled four pixels of it, and at 64 px/m
+ * that left the street with a six-centimetre kerb — which is to say no visible edge
+ * between the pavement and the road at all.
+ */
+const KERB_PX = KERB_DEPTH_PX;
 
 /**
- * Width of one building module, native pixels. Matches the kit's own `MODULE_PX`.
+ * Width of one building module, native pixels.
  *
- * Only used to count how many modules wide a frontage is when splitting its lit
- * storeys into spans, so it wants the kit's number rather than a derived one.
+ * Imported rather than declared, along with the storey and cap heights beside it. All
+ * three used to be typed in here as the 32 px/m numbers — 32, 48 and 16 — while the forge
+ * derived its own from `PIXELS_PER_METER`, and when the scale doubled only the forge's
+ * moved. A `TileSprite` given a band shorter than its texture crops rather than scales,
+ * so every storey in the game was the top quarter of a storey repeated up the wall. See
+ * `BUILDING_MODULE_M` in `@carstasy/game-data`.
  */
-const MODULE_PX = 32;
+const MODULE_PX = BUILDING_MODULE_PX;
 
 /**
  * How lit the street is, and whether the lamps are on.
@@ -324,33 +341,6 @@ export interface StreetLighting {
 }
 
 const DAYLIGHT: StreetLighting = { ambient: 0xffffff, lightsOn: false, artificialLight: 0 };
-
-/**
- * How much of a lit window's own colour to draw, given the ambient it sits over.
- *
- * The glow is additive and untinted (`clearTint` — a lamp is what pushes back against
- * the dark, not something the dark dims), so its own pixels are the only thing that can
- * be turned down. That matters because "lights on" is not the same as "properly dark":
- * `artificialLightsOn` is true from dawn through midnight, and dawn's ambient is barely
- * dimmer than an overcast afternoon. Add a window's full-strength glow to a wall that
- * bright and the red and green channels both clip to 255 — the pane stops reading as a
- * colour and starts reading as a blown-out white rectangle, which is the "windows turn
- * white" report this exists to fix. Full night has enough headroom that the same glow
- * lands as the warm yellow it is drawn in; this only ever turns it down; it never boosts
- * it, so night is unaffected.
- */
-function buildingGlowAlphaFor(ambient: number): number {
-  const r = (ambient >> 16) & 0xff;
-  const g = (ambient >> 8) & 0xff;
-  const b = ambient & 0xff;
-  const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  // Below this, ambient is dark enough that the composite never clips; above it, turn
-  // the glow down linearly, never past a floor that would make a lit window vanish.
-  const KNEE = 0.32;
-  const MIN_ALPHA = 0.45;
-  const t = Math.max(0, Math.min(1, (luma - KNEE) / (1 - KNEE)));
-  return 1 - t * (1 - MIN_ALPHA);
-}
 
 export interface StreetViewOptions {
   scene: Phaser.Scene;
@@ -400,11 +390,11 @@ export class StreetView {
   private readonly pools: StreetViewPools;
   private readonly fill: (index: number) => ChunkFill;
   private readonly driveSide: DriveSide;
-  private readonly groundScreenY: number;
+  private groundScreenY: number;
   private lighting: StreetLighting = DAYLIGHT;
-  /** `buildingGlowAlphaFor(this.lighting.ambient)`, kept alongside it rather than
+  /** `emissiveGlowAlphaFor(this.lighting.ambient)`, kept alongside it rather than
    *  recomputed per window — the ambient only changes on a time-state edge. */
-  private buildingGlowAlpha = buildingGlowAlphaFor(DAYLIGHT.ambient);
+  private buildingGlowAlpha = emissiveGlowAlphaFor(DAYLIGHT.ambient);
 
   constructor(options: StreetViewOptions) {
     this.scene = options.scene;
@@ -419,6 +409,16 @@ export class StreetView {
      * silently saw the tops off buildings, so the safe default is to draw them all.
      */
     this.groundScreenY = options.groundScreenY ?? NATIVE_HEIGHT;
+  }
+
+  /**
+   * Re-seat the renderer on a ground row that moved.
+   *
+   * Only storey culling reads it, so this changes nothing about chunks already built —
+   * the caller hands those back to the streamer so they are rebuilt against the new row.
+   */
+  setGroundScreenY(groundScreenY: number): void {
+    this.groundScreenY = groundScreenY;
   }
 
   private tile(
@@ -1228,8 +1228,8 @@ export class StreetView {
     const baseY = localY({ lateralM: building.groundY });
     const depth = depthFor(building.groundY, DEPTH_BIAS.building);
 
-    const FLOOR_PX = 48;
-    const ROOF_PX = 16;
+    const FLOOR_PX = BUILDING_FLOOR_PX;
+    const ROOF_PX = BUILDING_ROOF_PX;
     const heightPx = metresToPixels(building.heightM);
     const storeys = Math.max(1, Math.round((heightPx - ROOF_PX) / FLOOR_PX));
 
@@ -1377,7 +1377,7 @@ export class StreetView {
        * Untinted and additive: it is the light, not something the light falls on. Hidden
        * rather than skipped when the lamps are off, so a time-of-day change is a
        * visibility flip instead of a restream. The alpha is the other half of "untinted"
-       * — `buildingGlowAlphaFor` turns the glow down over a bright ambient so it reads as
+       * — `emissiveGlowAlphaFor` turns the glow down over a bright ambient so it reads as
        * a coloured window rather than a clipped-white one; a tint would recolour it, and
        * an untinted overlay cannot be dimmed any other way.
        */
@@ -1556,9 +1556,9 @@ export class StreetView {
   setLighting(chunks: Iterable<ChunkContent>, lighting: StreetLighting): void {
     this.lighting = lighting;
     // Recomputed here, once per time-state change, rather than per window — see
-    // `buildingGlowAlphaFor` for why a bright "lights on" ambient (dawn, sunset) still
+    // `emissiveGlowAlphaFor` for why a bright "lights on" ambient (dawn, sunset) still
     // needs the glow turned down and a dark one does not.
-    this.buildingGlowAlpha = buildingGlowAlphaFor(lighting.ambient);
+    this.buildingGlowAlpha = emissiveGlowAlphaFor(lighting.ambient);
     for (const content of chunks) {
       const emissive = new Set<Phaser.GameObjects.Image>(content.emissiveImages);
       const glowTiles = new Set(content.glowTiles);

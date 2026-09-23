@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { VEHICLE_SIZE_CLASSES } from '@carstasy/shared-types';
 import { findCurveProblem, metresPerSecondToKph } from '@carstasy/utilities';
-import { getVehicleSpriteContract } from '../src/constants.js';
+import { PIXELS_PER_METER, getVehicleSpriteContract } from '../src/constants.js';
 import {
   classForTotalRating,
   computeBrakingG,
@@ -277,12 +277,16 @@ describe('sedan_001 sprite geometry', () => {
     const front = sedan.sprite.wheelCentres[0]!;
     const rear = sedan.sprite.wheelCentres[1]!;
     const pixelSpacing = Math.abs(front.x - rear.x);
-    const expected = sedan.chassis.wheelbaseM * 16;
-    expect(Math.abs(pixelSpacing - expected)).toBeLessThanOrEqual(2);
+    const expected = sedan.chassis.wheelbaseM * PIXELS_PER_METER;
+    // Three pixels at 32 px/m is under a tenth of a metre — the rounding the axle
+    // positions pick up from being measured off a photograph, not a disagreement.
+    expect(Math.abs(pixelSpacing - expected)).toBeLessThanOrEqual(3);
   });
 
   it('fits the declared body length on the canvas', () => {
-    expect(sedan.chassis.bodyLengthM * 16).toBeLessThanOrEqual(sedan.sprite.canvasWidth);
+    expect(sedan.chassis.bodyLengthM * PIXELS_PER_METER).toBeLessThanOrEqual(
+      sedan.sprite.canvasWidth,
+    );
   });
 });
 

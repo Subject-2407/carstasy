@@ -8,7 +8,7 @@
  */
 
 import { PALETTE_HEX_SET, nearestPaletteColour, rgbToHex } from '@carstasy/game-data';
-import { getVehicleSpriteContract } from '@carstasy/game-data';
+import { VEHICLE_SHADOW_CONTRACT, getVehicleSpriteContract } from '@carstasy/game-data';
 import { ASSET_ID_PATTERN, PATH_SEGMENT_PATTERN, categoryForRoot } from './asset-id.js';
 import { AudioParseError, parseAudio } from './formats/audio.js';
 import { PngDecodeError, decodePng } from './formats/png.js';
@@ -248,13 +248,52 @@ const vehicleCanvasRule: Rule = (asset, context) => {
   const contract = getVehicleSpriteContract(metadata.sprite.sizeClass);
   const { image } = context;
 
-  if (image.width !== contract.canvasWidth || image.height !== contract.canvasHeight) {
+  /*
+   * Wheels are the one part measured against a different canvas, and the reason is
+   * mechanical rather than stylistic: a wheel is the only part the runtime *rotates*,
+   * a sprite rotates about its own origin, and so a wheel drawn at its axle position
+   * on the shared canvas would orbit the car instead of spinning. It gets a small
+   * square canvas with the axle at the centre.
+   *
+   * This is still one declared contract checked by one rule — `wheelCanvas` lives
+   * beside `canvasWidth` in `VEHICLE_SPRITE_CONTRACTS` — rather than an exemption. A
+   * wheel of the wrong size is as much a build failure as any other part.
+   */
+  /*
+   * The shadow is the other sprite measured against a canvas of its own, and the reason
+   * is the same kind of reason: a shadow belongs to the *ground*, not to the car. Sharing
+   * the vehicle canvas would weld the two together, so that a car leaving the road — a
+   * jump, a ramp — would take its shadow up with it. It is drawn at the vehicle's x and
+   * the ground's y, which only works if the two are separate sheets.
+   *
+   * Checked against `SHADOW_CANVAS` rather than waved through, for the same reason the
+   * wheel is checked against `wheelCanvas`: a shadow of the wrong size is as much a build
+   * failure as any other sprite.
+   */
+  const isWheel = asset.id.includes('_wheel_');
+  const isShadow = asset.id.endsWith('_shadow');
+  const expectedWidth = isWheel
+    ? contract.wheelCanvas
+    : isShadow
+      ? VEHICLE_SHADOW_CONTRACT.width
+      : contract.canvasWidth;
+  const expectedHeight = isWheel
+    ? contract.wheelCanvas
+    : isShadow
+      ? VEHICLE_SHADOW_CONTRACT.height
+      : contract.canvasHeight;
+
+  if (image.width !== expectedWidth || image.height !== expectedHeight) {
     return [
       error(
         asset,
         'vehicle.canvas_mismatch',
-        `canvas is ${image.width}x${image.height}, but size class "${metadata.sprite.sizeClass}" requires ${contract.canvasWidth}x${contract.canvasHeight}`,
-        'Every vehicle and every modular part for it shares one canvas, so parts compose without seams. Pad with transparency rather than cropping.',
+        `canvas is ${image.width}x${image.height}, but ${isWheel ? 'a wheel on' : 'size class'} "${metadata.sprite.sizeClass}" requires ${expectedWidth}x${expectedHeight}`,
+        isWheel
+          ? 'A wheel is drawn on its own square canvas with the axle at the centre, because it is rotated at runtime. Pad with transparency rather than cropping.'
+          : isShadow
+            ? 'A shadow belongs to the ground, not to the car, so it has a canvas of its own and the origin is the contact line.'
+            : 'Every vehicle and every modular part for it shares one canvas, so parts compose without seams. Pad with transparency rather than cropping.',
       ),
     ];
   }
@@ -263,47 +302,62 @@ const vehicleCanvasRule: Rule = (asset, context) => {
 };
 
 /**
- * Wheel centres declared in metadata must actually have artwork on the base body.
+ * No body panel may paint over a wheel opening.
  *
- * Catches the failure where a sprite is redrawn slightly shorter and the metadata is
- * not updated: the wheels then render detached from the body.
+ * This rule used to look for bodywork *above* each declared wheel centre on the base
+ * body sprite. There is no base body any more — a vehicle is the sum of its panels — so
+ * that check had quietly stopped firing on anything at all.
+ *
+ * The invariant that replaced it is stronger and applies to every panel rather than to
+ * one file: the arches are cut to the tyre, so the pixel at a declared wheel centre must
+ * be **transparent** on every body panel. A panel drawn to the wrong size, or aligned to
+ * the wrong origin, fills the opening — and a car whose arch is solid has its wheels
+ * hidden behind the bodywork, which is exactly the drift the old rule was there to
+ * catch, seen from the side that still exists.
+ *
+ * Wheels themselves are exempt for the obvious reason, and so is the shadow, which is
+ * drawn on the ground beneath the whole car.
+ *
+ * So is the **backdrop**, and that one is worth spelling out because it looks like
+ * exactly the failure this rule exists to catch. The backdrop is the almost-black block
+ * that sits under the whole stack and is what you *see through* the opening — filling the
+ * arch is its entire job. Six versions of this car tried drawing that dark into a panel
+ * instead, and every one left a few pixels where a straight panel edge met a round arch
+ * and the street showed through the car.
+ *
+ * And so are the **brakes and the caliper**, which are anchored to the axle on purpose:
+ * a rotor that did not cover the wheel centre would be a rotor somewhere other than
+ * inside the rim. This exemption was written as `!id.includes('_brake') &&
+ * id.includes('_caliper')`, which is never true — a caliper's id contains both — so the
+ * moment a rotor was drawn it tripped the rule it was meant to be excused from.
  */
-const wheelAlignmentRule: Rule = (asset, context) => {
+const wheelOpeningRule: Rule = (asset, context) => {
   if (asset.kind !== 'sprite' || asset.category !== 'vehicle' || context.image === null) return [];
-  if (!asset.id.endsWith('_body_right') && !asset.id.endsWith('_body_left')) return [];
+  if (asset.id.includes('_wheel_') || asset.id.endsWith('_shadow')) return [];
+  if (asset.id.endsWith('_backdrop')) return [];
+  if (asset.id.includes('_brakes_') || asset.id.includes('_brake_caliper_')) return [];
 
   const metadata = asset.ownerId === null ? undefined : context.vehicles.get(asset.ownerId);
   if (metadata === undefined) return [];
 
   const { image } = context;
-  const issues: ValidationIssue[] = [];
-
   const alphaAt = (x: number, y: number): number => {
     if (x < 0 || y < 0 || x >= image.width || y >= image.height) return 0;
     return image.pixels[(y * image.width + x) * 4 + 3] as number;
   };
 
+  const issues: ValidationIssue[] = [];
   for (const [index, wheel] of metadata.sprite.wheelCentres.entries()) {
-    // Look for body pixels in the arch above the wheel centre rather than at the
-    // centre itself, which is often a transparent gap between body and tyre.
-    let found = false;
-    for (let dy = 1; dy <= 8 && !found; dy++) {
-      for (let dx = -3; dx <= 3 && !found; dx++) {
-        if (alphaAt(wheel.x + dx, wheel.y - dy) > 0) found = true;
-      }
-    }
-    if (!found) {
-      issues.push(
-        warning(
-          asset,
-          'vehicle.wheel_unbacked',
-          `no body pixels above wheelCentres[${index}] at (${wheel.x}, ${wheel.y})`,
-          'The wheel would render detached from the body. Update the sprite or the metadata so they agree.',
-        ),
-      );
-    }
+    if (alphaAt(wheel.x, wheel.y) === 0) continue;
+    issues.push(
+      warning(
+        asset,
+        'vehicle.wheel_opening_filled',
+        `bodywork covers wheelCentres[${index}] at (${wheel.x}, ${wheel.y})`,
+        'The arch must be cut to the tyre so the wheel shows through. Check the sprite is on the shared canvas at the declared origin.',
+      ),
+    );
   }
-
   return issues;
 };
 
@@ -397,7 +451,7 @@ export const RULES: readonly Rule[] = Object.freeze([
   alphaRule,
   paletteRule,
   vehicleCanvasRule,
-  wheelAlignmentRule,
+  wheelOpeningRule,
   audioRule,
 ]);
 
