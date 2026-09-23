@@ -24,3 +24,7 @@ assets/.forge-cache/
 
 # Large source project files stay local unless explicitly LFS-tracked
 source/**/*.aseprite~
+
+# Vite's own transient config-loader output, left behind when a dev/build run
+# is interrupted before it cleans up after itself.
+apps/*/vite.config.ts.timestamp-*.mjs
