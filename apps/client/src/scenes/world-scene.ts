@@ -58,6 +58,7 @@ import {
 import type { GenerationProfile, LightingProfile } from '@carstasy/game-data';
 import {
   DRY_ASPHALT_ENVIRONMENT,
+  VEHICLE_LATERAL_EXTENT_M,
   createAvatarSimState,
   bestSlipstreamFraction,
   createVehicleSimState,
@@ -1548,8 +1549,19 @@ export class WorldScene extends Phaser.Scene {
         placement = next.target;
         edge = next.targetY;
       }
-      // Half a lane past the last centreline, so the outermost lane is fully usable.
-      return edge + towards * (LANE_SPACING_M / 2);
+      /*
+       * Half a lane past the last centreline, so the outermost lane is fully usable —
+       * less half the vehicle's own lateral extent, but only on the far (top) side.
+       * Without that allowance the clamp lets the centreline all the way out to the
+       * road's physical edge, and the sprite's roofline, drawn upward from a ground
+       * point that close to the kerb, visibly reaches into the pavement standing right
+       * behind it — the far pavement sits *above* the car on screen, where the overlap
+       * is obvious. The near side has nothing standing over it that way, so a car
+       * pulling up to the near kerb is meant to look like it has stopped right at the
+       * corner, not short of it.
+       */
+      const farSideClearance = towards === -1 ? VEHICLE_LATERAL_EXTENT_M / 2 : 0;
+      return edge + towards * (LANE_SPACING_M / 2 - farSideClearance);
     };
 
     /*

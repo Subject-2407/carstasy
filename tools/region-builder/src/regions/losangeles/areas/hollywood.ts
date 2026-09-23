@@ -38,6 +38,7 @@
  */
 
 import {
+  DEFAULT_CROSSING_WIDTH_M,
   DEFAULT_INTERSECTION_MOUTH_M,
   INTERSECTION_KERB_RETURN_M,
   LANE_SPACING_M,
@@ -554,11 +555,10 @@ function crossingsOf(junction: AuthoredJunction, index: number): readonly { id: 
  *
  * Between the mouth and the stop line, which is where a crossing goes: traffic waits
  * behind the zebra, and the zebra is clear of the turning path out of the side street.
- * `STOP_LINE_SETBACK_M` is 4 m and the crossing is 3 m wide, so at 2 m out it sits in
- * the gap with half a metre either side.
+ * `STOP_LINE_SETBACK_M` is 4 m and the crossing is `DEFAULT_CROSSING_WIDTH_M` (3 m)
+ * wide, so at 2 m out it sits in the gap with half a metre either side.
  */
 const CROSSING_OFFSET_M = 2;
-const CROSSING_WIDTH_M = 3;
 
 /** Every crossing on the boulevard, flattened, in road order. */
 const ALL_CROSSINGS: readonly { id: string; xM: number }[] = JUNCTIONS.flatMap(crossingsOf);
@@ -868,8 +868,8 @@ export function hollywoodArea(): AreaDefinition {
       ...ALL_CROSSINGS.map((crossing) => ({
         id: crossing.id,
         kind: 'crossing' as const,
-        startM: crossing.xM - CROSSING_WIDTH_M / 2,
-        endM: crossing.xM + CROSSING_WIDTH_M / 2,
+        startM: crossing.xM - DEFAULT_CROSSING_WIDTH_M / 2,
+        endM: crossing.xM + DEFAULT_CROSSING_WIDTH_M / 2,
         // Deep enough to reach both pavements, or an avatar would jump the gap.
         centreY: (FACADE_Y + NEAR_WALK_NEAR_EDGE_Y) / 2,
         widthM: NEAR_WALK_NEAR_EDGE_Y - FACADE_Y,

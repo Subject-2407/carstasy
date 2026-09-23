@@ -41,6 +41,7 @@
  */
 
 import {
+  DEFAULT_CROSSING_WIDTH_M,
   DEFAULT_PEDESTRIAN_PATH_WIDTH_M,
   KERB_DEPTH_M,
   LANE_SPACING_M,
@@ -114,20 +115,6 @@ const STOP_LINE_PX = m(0.3);
  */
 const DASH_PAINT_PX = m(3);
 const DASH_TILE_PX = m(8);
-
-/**
- * A zebra stripe and its gap: half a metre of period, so four fall on every tile.
- *
- * It was a metre, which is an honest continental stripe measured on the ground and the
- * wrong thing to draw. The crossing is seen from the side here, almost edge-on, so what
- * the player reads is the *rhythm* of it — and at a metre the rhythm was two enormous
- * bars per tile with most of a car's length of gap between them, which is a pattern
- * nothing on a road makes. Tighter pitch and a correspondingly thinner bar: it reads as
- * a crossing at a glance and stops out-weighing the lane lines beside it.
- *
- * Still has to divide `TILE_PX`, or the pattern steps at every tile seam.
- */
-const ZEBRA_PERIOD_PX = m(0.5);
 
 /** Kerb stones: a metre of concrete between joints. */
 const KERB_STONE_PX = m(1);
@@ -663,10 +650,19 @@ function forgeMarking(kind: 'dash' | 'solid' | 'double' | 'stop'): PixelCanvas {
 }
 
 /**
- * A pedestrian crossing, one lane deep.
+ * A pedestrian crossing, `DEFAULT_CROSSING_WIDTH_M` deep and one lane tall.
  *
- * Stripes run across the road, so in a side view they are vertical bars — and their
- * period divides the tile for the same reason the dashes' does.
+ * Stripes run across the road, so in a side view they are vertical bars. Baked to the
+ * crossing's own real span with a **fixed count** of them — three — rather than tiled
+ * from a fixed pitch: the same rule the cross-street crossing already follows
+ * (`forgeCrossCrossing` in `junction.ts`, whose own comment has the full reasoning for
+ * three over five). A fixed half-metre pitch used to be tiled across whatever width a
+ * crossing happened to be, which put six bars across this one — a fence of paint, not
+ * three strides across the road.
+ *
+ * Not a tileable texture, and not drawn on `TILE_PX`: a crossing is a discrete thing at
+ * a discrete width, not a road surface repeating indefinitely, so it gets a canvas sized
+ * to exactly the width the region places it at.
  *
  * **Only the paint.** The gaps between the stripes are transparent, so whatever the
  * district has paved this stretch with shows through them — this used to fill its own
@@ -674,21 +670,27 @@ function forgeMarking(kind: 'dash' | 'solid' | 'double' | 'stop'): PixelCanvas {
  * chipseal under the freeway, was a rectangle of asphalt painted across the road.
  */
 function forgeCrossing(): PixelCanvas {
-  const canvas = new PixelCanvas(TILE_PX, LANE_PX);
+  const width = m(DEFAULT_CROSSING_WIDTH_M);
+  const canvas = new PixelCanvas(width, LANE_PX);
   const rng = streamFor('crossing');
 
+  const bands = 3;
   /*
-   * Narrower than its gap: equal bars of paint and tarmac read as a fence standing
-   * across the road rather than as stripes lying flat on it.
-   *
-   * A third of the period rather than nearly half. A stripe's width runs *along* the
-   * road, so unlike a lane line it is not compressed and 45 cm was an honest
-   * measurement — but a crossing seen almost edge-on is mostly gap, and at 45% of the
-   * period the bars closed up into a white band with dark lines in it. Thirty per cent
-   * is still a wide continental stripe and it reads as separate bars.
+   * A thin bar and a tight gap can't both grow the *spread* of three stripes evenly
+   * across the whole width — thinner and closer together at a fixed span is a smaller
+   * cluster, not a wider one. So the three stripes are drawn as a tight cluster of their
+   * own, centred on the crossing, with the extra room that leaves taken up as plain
+   * tarmac margin at each end rather than as more space between the stripes. A crossing
+   * still reads as three strides across the road either way; only where the bare tarmac
+   * sits changes.
    */
-  const stripe = Math.max(2, Math.round(ZEBRA_PERIOD_PX * 0.3));
-  for (let x = 0; x < TILE_PX; x += ZEBRA_PERIOD_PX) {
+  const stripe = Math.max(2, Math.round(width * 0.055));
+  const innerGap = Math.round(width * 0.1);
+  const clusterPeriod = stripe + innerGap;
+  const clusterWidth = clusterPeriod * bands - innerGap;
+  const marginStart = Math.round((width - clusterWidth) / 2);
+  for (let band = 0; band < bands; band++) {
+    const x = marginStart + band * clusterPeriod;
     canvas.fillRect(x, 0, stripe, LANE_PX, 'white_00');
     // A lit leading edge and a shadowed trailing one, so a stripe has thickness. The
     // same three-part treatment `paintLine` gives a lane line, turned ninety degrees.
@@ -1115,13 +1117,15 @@ export const ROAD_GEOMETRY = Object.freeze({
   kerbPx: KERB_PX,
   /** The dash's own wider tile. */
   dashTilePx: DASH_TILE_PX,
+  /** The crossing's own discrete width — not a tile, drawn to fit exactly. */
+  crossingWidthPx: m(DEFAULT_CROSSING_WIDTH_M),
   /**
    * Periods used by anything with structure. Each must divide the tile it is drawn on —
-   * the dash divides `dashTilePx`, everything else divides `tilePx`.
+   * the dash divides `dashTilePx`, everything else divides `tilePx`. The crossing's own
+   * stripe pitch is not here: it divides the crossing's discrete width, not a tile.
    */
   periods: Object.freeze({
     dash: DASH_TILE_PX,
-    zebra: ZEBRA_PERIOD_PX,
     slabAcross: SLAB_ACROSS_PX,
     kerbStone: KERB_STONE_PX,
     guardrailPost: m(2),
