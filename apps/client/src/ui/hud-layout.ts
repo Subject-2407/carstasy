@@ -54,6 +54,10 @@ const HUD_SLIDE_PX_PER_SECOND = HUD_HEIGHT_PX / HUD_SLIDE_SECONDS;
 let slidePx = 0;
 /** Where the slide is heading: `0` or `HUD_HEIGHT_PX`. */
 let slideTargetPx = 0;
+/** The hide hotkey's own state. */
+let hiddenByPlayer = false;
+/** The scene's: hidden while the player is on foot (`setHudAutoHidden`). */
+let hiddenAutomatically = false;
 
 /**
  * Screen row of the HUD bar's top edge, native pixels.
@@ -88,7 +92,25 @@ export function isHudHidden(): boolean {
 
 /** Start the bar moving the other way. The hotkey's whole implementation. */
 export function toggleHud(): void {
-  slideTargetPx = slideTargetPx > 0 ? 0 : HUD_HEIGHT_PX;
+  hiddenByPlayer = !hiddenByPlayer;
+  retarget();
+}
+
+/**
+ * Hide the bar for the scene's own reasons — the player is on foot, where there is no
+ * car to read out — or give it back. Independent of the hotkey: the bar shows only when
+ * neither wants it hidden, so a bar the player put away stays away when they get back in
+ * the car. `immediate` jumps straight there, for a scene that starts in the state and
+ * should not open on a slide.
+ */
+export function setHudAutoHidden(hidden: boolean, immediate = false): void {
+  hiddenAutomatically = hidden;
+  retarget();
+  if (immediate) slidePx = slideTargetPx;
+}
+
+function retarget(): void {
+  slideTargetPx = hiddenByPlayer || hiddenAutomatically ? HUD_HEIGHT_PX : 0;
 }
 
 /**
@@ -118,4 +140,6 @@ export function hudSlideSettled(): boolean {
 export function resetHudSlide(): void {
   slidePx = 0;
   slideTargetPx = 0;
+  hiddenByPlayer = false;
+  hiddenAutomatically = false;
 }

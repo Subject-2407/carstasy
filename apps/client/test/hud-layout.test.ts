@@ -8,6 +8,7 @@ import {
   hudTopPx,
   isHudHidden,
   resetHudSlide,
+  setHudAutoHidden,
   toggleHud,
 } from '../src/ui/hud-layout.js';
 import { groundScreenYFor } from '../src/world/world-geometry.js';
@@ -105,5 +106,30 @@ describe('the HUD bar', () => {
     toggleHud();
     runToSettled();
     expect(hudSlidePx()).toBe(0);
+  });
+
+  it('hides for the scene, independently of the hotkey', () => {
+    setHudAutoHidden(true);
+    expect(isHudHidden()).toBe(true);
+    runToSettled();
+    expect(hudSlidePx()).toBe(HUD_HEIGHT_PX);
+    // Back in the car: shown again.
+    setHudAutoHidden(false);
+    expect(isHudHidden()).toBe(false);
+  });
+
+  it('keeps a bar the player put away hidden when the scene gives it back', () => {
+    toggleHud();
+    setHudAutoHidden(true);
+    setHudAutoHidden(false);
+    expect(isHudHidden()).toBe(true);
+    toggleHud();
+    expect(isHudHidden()).toBe(false);
+  });
+
+  it('can start hidden without a slide', () => {
+    setHudAutoHidden(true, true);
+    expect(hudSlidePx()).toBe(HUD_HEIGHT_PX);
+    expect(hudSlideSettled()).toBe(true);
   });
 });
