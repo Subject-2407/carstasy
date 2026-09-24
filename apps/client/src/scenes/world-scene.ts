@@ -117,9 +117,12 @@ import type {
 } from '@carstasy/shared-types';
 import { createFixedStep } from '@carstasy/utilities';
 
-import { FollowCamera } from '../game/camera.js';
+import { FollowCamera, zoomHeadroomPx, zoomOverscanPx } from '../game/camera.js';
+import type { CameraState } from '../game/camera.js';
 import { handoffTarget } from '../game/camera-handoff.js';
-import type { CameraTarget } from '../game/camera.js';
+import type { CameraMode, CameraTarget } from '../game/camera.js';
+import { loadCameraMode, saveCameraMode } from '../game/camera-mode-store.js';
+import { SpeedStreaks } from '../world/speed-streaks.js';
 import { ChunkStreamer } from '../game/chunk-stream.js';
 import { InteriorLoader } from '../game/interior-loader.js';
 import { ObjectPool } from '../game/object-pool.js';
@@ -128,7 +131,7 @@ import { InputManager } from '../input/input-manager.js';
 import { TimeOfDay, isRealTimeDigit, timeStateForDigit } from '../game/time-of-day.js';
 import type { RegionClock } from '../game/time-of-day.js';
 import { beaconLit, signGlowPulse } from '../world/prop-motion.js';
-import { SKY_TEXTURE_KEY, buildSkyTexture } from '../rendering/sky-gradient.js';
+import { SKY_TEXTURE_KEY, buildSkyTexture, skyZenithHex } from '../rendering/sky-gradient.js';
 import {
   InteractionPrompt,
   boardingPrompt,
@@ -142,6 +145,7 @@ import {
   hudSlideSettled,
   hudTopPx,
   isHudHidden,
+  setHudAutoHidden,
   toggleHud,
 } from '../ui/hud-layout.js';
 import { onSurfaceChange, renderSurface, surfaceWidth } from '../game/viewport.js';
@@ -176,6 +180,7 @@ import {
   groundScreenYFor,
   interpolatePose,
   localPositionOnCamera,
+  localY,
 } from '../world/world-geometry.js';
 import type { CameraSnapshot, InterpolatablePose } from '../world/world-geometry.js';
 import { ITEM_PICKUP_RADIUS_M, VehicleMotionState } from '@carstasy/shared-types';
@@ -198,6 +203,14 @@ function packTint(colour: { r: number; g: number; b: number }): number {
 
 /** Layers whose contents are positioned in world coordinates. */
 const WORLD_SPACE_LAYERS = new Set(['buildings_main', 'gameplay', 'foreground']);
+
+/*
+ * How far above its feet a body's visual middle is, metres — what the zoomed camera
+ * centres on vertically. Roughly half an adult and half a saloon's roofline; the camera
+ * only needs "the middle of the thing", not its exact bounds.
+ */
+const AVATAR_CAMERA_CENTRE_M = 0.9;
+const VEHICLE_CAMERA_CENTRE_M = 0.7;
 
 /** Keys the prompts name. These match the default bindings. */
 const USE_KEY = 'F';
@@ -570,7 +583,19 @@ export class WorldScene extends Phaser.Scene {
   /** Which car the director is currently voicing, so it is rebuilt only on a change. */
   private voicedVehicleId: string | null = null;
 
-  private readonly camera = new FollowCamera();
+  /*
+   * The zoom pivots on the world's floor, the HUD top, so a zoom never slides the road
+   * under the bar. A getter because the bar slides away when hidden.
+   */
+  private readonly camera = new FollowCamera({ floorY: hudTopPx });
+  private streaks!: SpeedStreaks;
+  /** Free look latched on from the toolbar. The right mouse button holds it on as well. */
+  private freeLookLatched = false;
+  /** The right mouse button is down, having been pressed on the game. */
+  private freeLookHeld = false;
+  /** The background colour last handed to the main camera, so it is only set on a change. */
+  private shownZenithHex: string | null = null;
+  private detachCameraInput: (() => void) | null = null;
   private interiors!: InteriorLoader;
   private activeInterior: InteriorDefinition | null = null;
   private pendingInterior: string | null = null;
@@ -585,6 +610,8 @@ export class WorldScene extends Phaser.Scene {
     this.baked = data.baked;
     this.definition = data.baked.definition;
     this.arrival = data.arrival ?? null;
+    // On foot the bar is put away; arriving on foot, it starts away, with no slide.
+    setHudAutoHidden(this.arrival?.vehicle === undefined, true);
     this.region = data.region ?? null;
     this.timeOfDay.setRegion(this.region as RegionClock | null);
     // Force a re-apply: `create()` is about to build a sky, and after an area crossing
@@ -682,8 +709,12 @@ export class WorldScene extends Phaser.Scene {
     const sky = this.definition.parallaxLayers.find((layer) => layer.factor === 0);
     this.skyHorizonBakedPx = sky?.gradientHorizonPx ?? Math.round(NATIVE_HEIGHT * 0.25);
     buildSkyTexture(this, { phase: this.timeOfDay.phase(Date.now()), horizonPx: this.skyHorizonPx() });
-    // Behind the gradient, for the rows the tile does not cover on an odd viewport.
-    this.cameras.main.setBackgroundColor(getPaletteColour('ink_01').hex);
+    /*
+     * Behind the gradient: the rows the tile does not cover on an odd viewport, and
+     * everything above it when the camera zooms out. The sky's own zenith, kept current
+     * by `applyCameraView`, so the sky simply carries on upward.
+     */
+    this.cameras.main.setBackgroundColor(skyZenithHex() ?? getPaletteColour('ink_01').hex);
 
     /*
      * How far this area's own ground row sits from the one its baked screen offsets were
@@ -710,6 +741,8 @@ export class WorldScene extends Phaser.Scene {
        * positioned in world metres and drawn in different containers.
        */
       baseYFor: (layer) => this.layerBaseY(layer),
+      // Drawn past the frame so a camera zoomed out below 1:1 does not see the tiles end.
+      overscanPx: zoomOverscanPx(),
     });
 
     const gameplay = this.parallax.view('gameplay');
@@ -732,8 +765,10 @@ export class WorldScene extends Phaser.Scene {
        * The screen row the world container sits on, so the renderer can tell which of a
        * building's storeys are above the top of the frame and skip them. Fixed per area
        * (`groundScreenYFor`), and passed rather than recomputed so there is one answer.
+       * Measured from the top of what the camera can show rather than the top of the
+       * frame — see `storeyCullRowPx`.
        */
-      groundScreenY: this.groundY,
+      groundScreenY: this.storeyCullRowPx(),
       // Which kerb a junction's signal heads stand on. A region property, not an area
       // one, so it comes from here rather than out of the baked area package.
       ...(this.region === null ? {} : { driveSide: this.region.driveSide }),
@@ -860,6 +895,7 @@ export class WorldScene extends Phaser.Scene {
     this.indoorAvatar = new AvatarView(this, this.interiorView.root, this.avatarArt, this.appearance, poses);
 
     this.prompt = new InteractionPrompt(this);
+    this.streaks = new SpeedStreaks(this);
 
     this.worldItems = new WorldItemView(this, gameplay.container);
     this.items = AREA_WORLD_ITEMS.get(this.definition.area.id) ?? [];
@@ -867,11 +903,14 @@ export class WorldScene extends Phaser.Scene {
 
     this.buildVehicles(gameplay.container);
     this.spawnPlayer();
+    // Before the overlay, whose camera button reports the mode it finds on construction.
+    this.camera.mode = loadCameraMode();
     this.overlay = new GameOverlay(this.overlayContext(), (suspended) =>
       this.controls.setSuspended(suspended),
     );
 
     this.camera.snapTo(this.cameraTarget());
+    this.detachCameraInput = this.attachCameraInput();
     this.detachTimeKeys = this.attachTimeKeys();
     this.detachHudKey = this.attachHudKey();
     // Paint the world at whatever hour it is before the first frame, or the opening
@@ -898,6 +937,8 @@ export class WorldScene extends Phaser.Scene {
       this.detachTimeKeys = null;
       this.detachHudKey?.();
       this.detachHudKey = null;
+      this.detachCameraInput?.();
+      this.detachCameraInput = null;
       this.disposeDebug?.();
       this.disposeDebug = null;
       this.streamer.clear();
@@ -905,6 +946,7 @@ export class WorldScene extends Phaser.Scene {
       this.indoorAvatar.destroy();
       this.interiorView.destroy();
       this.prompt.destroy();
+      this.streaks.destroy();
       this.parallax.destroy();
       this.worldItems.destroy();
       this.vehicleAudio?.destroy();
@@ -1047,6 +1089,13 @@ export class WorldScene extends Phaser.Scene {
         this.overlay?.vehicleChanged();
       },
 
+      cameraMode: (): CameraMode => this.camera.mode,
+      setCameraMode: (mode: CameraMode): void => this.setCameraMode(mode),
+      freeLookLatched: (): boolean => this.freeLookLatched,
+      setFreeLookLatched: (on: boolean): void => {
+        this.freeLookLatched = on;
+      },
+
       toast: (message: string): void => this.overlay?.say(message),
     };
   }
@@ -1181,6 +1230,18 @@ export class WorldScene extends Phaser.Scene {
       walkableAt: (lateralM: number) => this.isWalkable(this.avatar.positionM, lateralM),
       residentChunks: () => [...this.streamer.residentChunks],
       boarding: () => this.boardingOffer,
+      /** The main camera as Phaser holds it: the zoom and shake the follow camera handed over. */
+      camera: () => {
+        const main = this.cameras.main;
+        return {
+          mode: this.camera.mode,
+          freeLook: this.camera.freeLook,
+          zoom: main.zoom,
+          /** The zoom window's top-left in layout pixels, recovered from the origin. */
+          viewX: (main.originX * main.width * (main.zoom - 1)) / main.zoom,
+          viewY: (main.originY * main.height * (main.zoom - 1)) / main.zoom,
+        };
+      },
     };
   }
 
@@ -1255,7 +1316,12 @@ export class WorldScene extends Phaser.Scene {
     this.parallax.refreshLayerTexture('sky');
 
     const surface = renderSurface();
-    this.parallax.resize(surface.width, surface.height, (layer) => this.layerBaseY(layer));
+    this.parallax.resize(
+      surface.width,
+      surface.height,
+      (layer) => this.layerBaseY(layer),
+      zoomOverscanPx(surface.width),
+    );
 
     /*
      * The street renderer culls a building's storeys against the ground row, so it needs
@@ -1264,7 +1330,7 @@ export class WorldScene extends Phaser.Scene {
      * update from the same seed, so nothing about the street changes except how much of
      * it is drawn.
      */
-    this.street.setGroundScreenY(this.groundY);
+    this.street.setGroundScreenY(this.storeyCullRowPx());
     this.streamer.clear();
   }
 
@@ -1286,7 +1352,7 @@ export class WorldScene extends Phaser.Scene {
 
     this.groundY = groundScreenYFor(nearestSurfaceY(this.definition));
     this.parallax.reseat((layer) => this.layerBaseY(layer));
-    this.street.setGroundScreenY(this.groundY);
+    this.street.setGroundScreenY(this.storeyCullRowPx());
 
     if (!hudSlideSettled()) return;
 
@@ -1312,6 +1378,16 @@ export class WorldScene extends Phaser.Scene {
    * this is not a player action, it is not rebindable, and offering it in the binding
    * table would put "hide the speedometer" next to "clutch".
    */
+  /**
+   * Whether the bottom bar belongs on screen: only with a car to read out. It starts
+   * coming up as the player begins to get in and goes as they begin to get out, so it
+   * has finished moving by the time they are seated or standing.
+   */
+  private wantsHud(): boolean {
+    const state = this.avatar.state;
+    return state === PlayerState.Driving || state === PlayerState.Passenger || state === PlayerState.Entering;
+  }
+
   private attachHudKey(): () => void {
     const keyboard = this.input.keyboard;
     if (keyboard === null || keyboard === undefined) return () => undefined;
@@ -1951,6 +2027,7 @@ export class WorldScene extends Phaser.Scene {
      * the new is exactly the kind of tear that is invisible in a screenshot and obvious
      * in motion.
      */
+    setHudAutoHidden(!this.wantsHud());
     if (advanceHudSlide(deltaMs)) this.handleHudSlide();
     this.controls.update(deltaSeconds);
 
@@ -2379,6 +2456,117 @@ export class WorldScene extends Phaser.Scene {
   // Render
   // -------------------------------------------------------------------------
 
+  /**
+   * The ground row as the street's storey cull should see it.
+   *
+   * The cull skips storeys above the top of the frame, and a camera zoomed out below 1:1
+   * shows above the top of the frame — a tower would end in a flat cut halfway up the
+   * view. So the cull is told the ground sits lower by the zoom's headroom, which is
+   * exactly how much taller than the frame the view can get. It costs the storeys that
+   * headroom holds on every chunk, zoomed out or not: a cull that changed with the zoom
+   * would rebuild chunks mid-drive, which is the stutter the cull exists to prevent.
+   */
+  private storeyCullRowPx(): number {
+    return this.groundY + zoomHeadroomPx(hudTopPx());
+  }
+
+  /**
+   * Hand the camera's zoom window to Phaser's main camera.
+   *
+   * Following along the street stays with the hand-positioned layers (see `render`);
+   * what the main camera carries is only the zoom and where the zoomed window sits
+   * inside the laid-out frame, shake included.
+   *
+   * The window is placed with the camera's **origin, never its scroll**. Most layers
+   * are screen-fixed (scroll factor 0) and ignore scroll entirely, while the gameplay
+   * entities do not — a scrolled window moved the car and left the street behind it.
+   * Zoom and origin apply to everything alike. Phaser draws a point `p` at
+   * `o + zoom * (p - o)` about origin `o`; for that to equal `zoom * (p - view)`, the
+   * window's top-left, `o = zoom * view / (zoom - 1)`. The window's own clamp keeps `o`
+   * inside the frame. At 1:1 the window cannot move and the origin is moot.
+   *
+   * Indoors the room camera is fixed, and `null` puts the main camera back to 1:1.
+   */
+  private applyCameraView(view: CameraState | null): void {
+    const main = this.cameras.main;
+    const zenith = skyZenithHex();
+    if (zenith !== null && zenith !== this.shownZenithHex) {
+      this.shownZenithHex = zenith;
+      main.setBackgroundColor(zenith);
+    }
+    if (view === null) {
+      main.setZoom(1).setOrigin(0, 0).setScroll(0, 0);
+      this.prompt.pinToScreen(1, 0, 0);
+      return;
+    }
+    const spare = view.zoom - 1;
+    // Either side of 1: below it `spare` and the window's offset are both negative.
+    const origin = (offset: number): number => (Math.abs(spare) > 1e-6 ? (view.zoom * offset) / spare : 0);
+    const originX = origin(view.viewX);
+    const originY = origin(view.viewY);
+    main
+      .setScroll(0, 0)
+      .setZoom(view.zoom)
+      .setOrigin(originX / Math.max(1, main.width), originY / Math.max(1, main.height));
+    // The prompt is screen furniture drawn in the world scene; it keeps its size.
+    this.prompt.pinToScreen(view.zoom, view.viewX, view.viewY);
+  }
+
+  /**
+   * The mouse, for the cursor mode: where it is across the frame, and the wheel for
+   * zoom. Listened for on the canvas only, so scrolling a DOM panel never zooms.
+   */
+  private attachCameraInput(): () => void {
+    const onMove = (pointer: Phaser.Input.Pointer): void => {
+      // Vertically across the world above the HUD, not the whole canvas.
+      this.camera.setCursor(
+        (pointer.x / Math.max(1, surfaceWidth())) * 2 - 1,
+        (pointer.y / Math.max(1, hudTopPx())) * 2 - 1,
+      );
+    };
+    const onWheel = (_pointer: Phaser.Input.Pointer, _over: unknown, _dx: number, dy: number): void => {
+      if (dy === 0) return;
+      // Ignored unless free look is on, which `stepManualZoom` checks for itself.
+      // Wheel forward (negative) zooms in, as it does in every map viewer.
+      this.camera.stepManualZoom(dy < 0 ? 1 : -1);
+    };
+    /*
+     * The right button is free look, not a context menu. Tracked with DOM events rather
+     * than Phaser's pointer: held means pressed *on the game*, and let go means let go
+     * anywhere — over a panel, outside the window — or the window losing focus, which a
+     * pointer polled per frame misses and leaves the view stuck leaning.
+     */
+    this.input.mouse?.disableContextMenu();
+    const canvas = this.game.canvas;
+    const onDown = (event: PointerEvent): void => {
+      if (event.button === 2) this.freeLookHeld = true;
+    };
+    const onUp = (event: PointerEvent): void => {
+      if (event.button === 2) this.freeLookHeld = false;
+    };
+    const onBlur = (): void => {
+      this.freeLookHeld = false;
+    };
+    canvas.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('blur', onBlur);
+    this.input.on(Phaser.Input.Events.POINTER_MOVE, onMove);
+    this.input.on(Phaser.Input.Events.POINTER_WHEEL, onWheel);
+    return () => {
+      canvas.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('blur', onBlur);
+      this.freeLookHeld = false;
+      this.input.off(Phaser.Input.Events.POINTER_MOVE, onMove);
+      this.input.off(Phaser.Input.Events.POINTER_WHEEL, onWheel);
+    };
+  }
+
+  private setCameraMode(mode: CameraMode): void {
+    this.camera.mode = mode;
+    saveCameraMode(mode);
+  }
+
   private cameraTarget(): CameraTarget {
     // Interpolated, like everything else the render side reads — the camera chasing
     // a position that itself steps at 60 Hz would still look stepped even though the
@@ -2396,6 +2584,9 @@ export class WorldScene extends Phaser.Scene {
         velocityMs: this.avatar.velocityMs,
         altitudeM: avatarPose.altitudeM,
         facing: this.avatar.facing,
+        vehicleWeight: 0,
+        dynamics: null,
+        screenYPx: this.groundY + localY({ ...avatarPose, altitudeM: avatarPose.altitudeM + AVATAR_CAMERA_CENTRE_M }),
       },
       // `null` on foot, same as no car to look at at all — `handoffTarget` already
       // falls back to the avatar in exactly that case.
@@ -2407,6 +2598,18 @@ export class WorldScene extends Phaser.Scene {
               velocityMs: ridden.owned.state.velocityMs,
               altitudeM: riddenPose.altitudeM,
               facing: ridden.owned.state.facing,
+              vehicleWeight: 1,
+              screenYPx:
+                this.groundY +
+                localY({ ...riddenPose, altitudeM: riddenPose.altitudeM + VEHICLE_CAMERA_CENTRE_M }),
+              dynamics: {
+                engineRpm: ridden.owned.state.engineRpm,
+                redlineRpm: ridden.owned.baseModel.engine.redlineRpm,
+                throttle: ridden.owned.state.effectiveThrottle,
+                clutchEngagement: ridden.owned.state.clutchEngagement,
+                slipRatio: ridden.owned.state.slipRatio,
+                gear: ridden.owned.state.gear,
+              },
             },
     });
   }
@@ -2645,7 +2848,9 @@ export class WorldScene extends Phaser.Scene {
   private render(deltaSeconds: number): void {
     this.measureFrame();
     const inside = this.activeInterior !== null;
-    const view = this.camera.update(this.cameraTarget(), deltaSeconds);
+    const target = this.cameraTarget();
+    this.camera.freeLook = this.freeLookLatched || this.freeLookHeld;
+    const view = this.camera.update(target, deltaSeconds);
     const scrollX = inside ? this.interiorView.cameraScrollX(surfaceWidth()) : view.scrollX;
 
     /*
@@ -2654,7 +2859,15 @@ export class WorldScene extends Phaser.Scene {
      * fractional positions, and the whole parallax chain exists to keep the one rounding
      * step at the end.
      */
-    this.cameras.main.setScroll(0, 0);
+    this.applyCameraView(inside ? null : view);
+    this.streaks.setVisible(!inside);
+    this.streaks.update(
+      inside ? 0 : view.wind,
+      target.velocityMs,
+      inside ? { zoom: 1, viewX: 0, viewY: 0 } : view,
+      hudTopPx(),
+      deltaSeconds,
+    );
     this.elapsedSeconds += deltaSeconds;
     /*
      * Every frame, because the light moves every frame now. It is not the per-second
@@ -2730,7 +2943,7 @@ export class WorldScene extends Phaser.Scene {
       this.indoorAvatar.update(renderAvatar, entityCamera, deltaSeconds);
       this.outdoorAvatar.update({ ...renderAvatar, state: PlayerState.Driving }, entityCamera);
     } else {
-      const visible = this.camera.visibleRangeM(scrollX);
+      const visible = this.camera.visibleRangeM(scrollX, view);
       this.streamer.update(visible.fromM, visible.toM, CHUNK_BUILD_BUDGET_MS);
       this.outdoorAvatar.update(renderAvatar, entityCamera, deltaSeconds);
       this.indoorAvatar.update({ ...renderAvatar, state: PlayerState.Driving }, entityCamera);
