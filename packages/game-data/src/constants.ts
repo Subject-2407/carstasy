@@ -358,8 +358,23 @@ export const LANE_SNAP_TOLERANCE_M = LANE_SPACING_M / 10;
 // Avatar (SRS §10, §22)
 // ---------------------------------------------------------------------------
 
-/** Avatar height in metres. An ordinary adult. */
+/**
+ * Avatar height in metres, when nobody has chosen one. An ordinary adult.
+ *
+ * The walking simulation does not read a height at all — a person's footprint on the
+ * pavement is the same whatever their stature — so this is the default for a new
+ * appearance and the figure the contract's headroom is measured against.
+ */
 export const AVATAR_HEIGHT_M = 1.75;
+
+/**
+ * The heights an avatar can be, metres (SRS §22.1).
+ *
+ * Presets rather than a slider, like every other appearance choice, and scale-true: at
+ * 64 px/m a 1.60 m woman is 102 px and a 1.90 m man 122 px, so both stand beside a car
+ * exactly as tall as they would in the street.
+ */
+export const AVATAR_HEIGHT_PRESETS_M: readonly number[] = Object.freeze([1.6, 1.65, 1.7, 1.75, 1.8, 1.85, 1.9]);
 
 /**
  * Avatar height in native pixels: 112.
@@ -373,20 +388,44 @@ export const AVATAR_HEIGHT_M = 1.75;
 export const AVATAR_HEIGHT_PX = AVATAR_HEIGHT_M * PIXELS_PER_METER;
 
 /**
- * Shared canvas and origin for the avatar and every modular part of it.
+ * The canvas and origin every standing avatar frame is drawn on.
  *
- * The same contract idea as `VEHICLE_SPRITE_CONTRACTS`: base body, hair, top, bottom,
- * shoes and held items all draw on one canvas at one origin, so composition needs no
- * offsets and a replacement part cannot land half a pixel out. The origin is the feet
- * contact line. Three rows of headroom above the figure carry tall hair and hats; one
- * row below carries a contact shadow.
+ * 128 x 160 with the origin at the feet contact line, x centred. Grown from 128 x 128 on
+ * 2026-09-23 for the avatar rework: at the old size a 1.75 m figure had eight rows above
+ * its head, which could hold neither the tallest height preset nor a cap on it. Forty
+ * rows now carry a 1.90 m person in a beanie with room to spare, and the eight below the
+ * origin carry the contact shadow and a heel that lifts in a run.
+ *
+ * Avatars are drawn at runtime by `packages/avatar-rig` rather than shipped as files, so
+ * this is the contract the rig draws to — and the one `tools/asset-validator` holds any
+ * hand-drawn avatar override to.
  */
 export const AVATAR_SPRITE_CONTRACT = Object.freeze({
   canvasWidth: 128,
-  canvasHeight: 128,
+  canvasHeight: 160,
   originX: 64,
-  originY: 120,
+  originY: 152,
   heightPx: AVATAR_HEIGHT_PX,
+});
+
+/**
+ * The avatar's ground shadow: a canvas of its own, like `VEHICLE_SHADOW_CONTRACT`.
+ *
+ * Separate from the figure for the car's reason. A shadow belongs to the ground, so it is
+ * drawn at the avatar's x and the *ground's* y, multiplied into the road and faded by the
+ * hour; drawn into every frame of the rig it would rise with a jump, go day-bright at
+ * midnight and have to be drawn again for every outfit. One sheet serves every look and
+ * every frame.
+ *
+ * 64 x 12 holds a 0.65 m footprint with room to spare. The origin is the contact line,
+ * two rows above the bottom: the ellipse is centred on the feet and recedes a little
+ * behind them, which is where the ground is in a side view.
+ */
+export const AVATAR_SHADOW_CONTRACT = Object.freeze({
+  width: 64,
+  height: 12,
+  originX: 32,
+  originY: 10,
 });
 
 /** Walking pace, m/s. An unhurried adult. */
@@ -402,6 +441,21 @@ export const AVATAR_ACCELERATION_MS2 = 8;
 export const AVATAR_LATERAL_SPEED_MS = 1;
 /** Metres per stride. Drives the walk cycle, which advances by distance, not time. */
 export const AVATAR_STRIDE_M = 0.75;
+
+/**
+ * Jogging pace, m/s, with the sprint held.
+ *
+ * A jog rather than a sprint: a little over twice walking pace, which covers a block in a
+ * few seconds without making the car pointless, and is what a person in jeans can keep up.
+ */
+export const AVATAR_RUN_SPEED_MS = 3.4;
+/**
+ * Metres per stride at a run. Longer than a walk's, so the cycle keeps pace with the
+ * ground at a run instead of the feet skating.
+ */
+export const AVATAR_RUN_STRIDE_M = 1.1;
+/** How much faster the sprint carries an avatar across the depth of the scene. */
+export const AVATAR_RUN_LATERAL_SCALE = 1.6;
 
 /** Seconds the enter-vehicle animation takes (SRS §22.2). */
 export const AVATAR_ENTER_SECONDS = 0.6;

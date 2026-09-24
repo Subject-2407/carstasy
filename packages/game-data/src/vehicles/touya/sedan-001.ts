@@ -374,6 +374,17 @@ const sprite = {
    * and the tyres carry on to 224. Eleven pixels of ground clearance, which is 0.17 m.
    */
   bodyBaselineY: 213,
+  /*
+   * Hip points of the two seats the glass shows, placed so each head lands in the middle
+   * of its pane rather than behind a pillar: the driver in the front door glass, behind
+   * the wheel, and one passenger in the rear door glass. Both sit about half a metre off
+   * the road, a saloon's seat height, which puts a 1.75 m driver's crown just under the
+   * roof lining.
+   */
+  seatPoints: {
+    driver: { x: 264, y: 191 },
+    passenger: { x: 216, y: 191 },
+  },
 } as const;
 
 /**

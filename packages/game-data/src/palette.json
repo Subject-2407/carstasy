@@ -331,6 +331,497 @@
         "#adadb9"
       ]
     },
+    "skin_porcelain": {
+      "kind": "shade",
+      "description": "Avatar skin tone, porcelain. Hue-shifted: shadows lean red, highlights lean gold.",
+      "colours": [
+        "#7c5f55",
+        "#a58679",
+        "#ccad9c",
+        "#f1d2bf",
+        "#f4d9c7",
+        "#f5e0cf"
+      ]
+    },
+    "skin_fair": {
+      "kind": "shade",
+      "description": "Avatar skin tone, fair. Hue-shifted: shadows lean red, highlights lean gold.",
+      "colours": [
+        "#7b4f3d",
+        "#a1725b",
+        "#c59578",
+        "#e6b797",
+        "#edc4a5",
+        "#f0d0b3"
+      ]
+    },
+    "skin_light": {
+      "kind": "shade",
+      "description": "Avatar skin tone, light. Hue-shifted: shadows lean red, highlights lean gold.",
+      "colours": [
+        "#743d29",
+        "#975c40",
+        "#b77b59",
+        "#d49a73",
+        "#e0ad86",
+        "#e6be9b"
+      ]
+    },
+    "skin_medium": {
+      "kind": "shade",
+      "description": "Avatar skin tone, medium. Hue-shifted: shadows lean red, highlights lean gold.",
+      "colours": [
+        "#662d1a",
+        "#85482c",
+        "#a06340",
+        "#b97d56",
+        "#cb966f",
+        "#d6ac88"
+      ]
+    },
+    "skin_tan": {
+      "kind": "shade",
+      "description": "Avatar skin tone, tan. Hue-shifted: shadows lean red, highlights lean gold.",
+      "colours": [
+        "#56210f",
+        "#70371e",
+        "#874e2e",
+        "#9c6440",
+        "#b4825e",
+        "#c49c7b"
+      ]
+    },
+    "skin_brown": {
+      "kind": "shade",
+      "description": "Avatar skin tone, brown. Hue-shifted: shadows lean red, highlights lean gold.",
+      "colours": [
+        "#441605",
+        "#592811",
+        "#6b3a1d",
+        "#7c4c2c",
+        "#9a6e4e",
+        "#b08c6f"
+      ]
+    },
+    "skin_dark": {
+      "kind": "shade",
+      "description": "Avatar skin tone, dark. Hue-shifted: shadows lean red, highlights lean gold.",
+      "colours": [
+        "#310d04",
+        "#411a0c",
+        "#4f2815",
+        "#5c3620",
+        "#7f5c45",
+        "#9b7d68"
+      ]
+    },
+    "skin_deep": {
+      "kind": "shade",
+      "description": "Avatar skin tone, deep. Hue-shifted: shadows lean red, highlights lean gold.",
+      "colours": [
+        "#1f0705",
+        "#2b110b",
+        "#361b12",
+        "#40251a",
+        "#674d40",
+        "#877164"
+      ]
+    },
+    "hair_black": {
+      "kind": "shade",
+      "description": "Avatar hair colour, black.",
+      "colours": [
+        "#110d0b",
+        "#1d1917",
+        "#2a2623",
+        "#4a4643",
+        "#686562"
+      ]
+    },
+    "hair_espresso": {
+      "kind": "shade",
+      "description": "Avatar hair colour, espresso.",
+      "colours": [
+        "#22100f",
+        "#341f1b",
+        "#46302a",
+        "#654f47",
+        "#816d63"
+      ]
+    },
+    "hair_brown": {
+      "kind": "shade",
+      "description": "Avatar hair colour, brown.",
+      "colours": [
+        "#39190d",
+        "#532e1c",
+        "#6b4630",
+        "#86634a",
+        "#9c7e65"
+      ]
+    },
+    "hair_chestnut": {
+      "kind": "shade",
+      "description": "Avatar hair colour, chestnut.",
+      "colours": [
+        "#4d1c0a",
+        "#6d351b",
+        "#8a5232",
+        "#a16d49",
+        "#b48763"
+      ]
+    },
+    "hair_auburn": {
+      "kind": "shade",
+      "description": "Avatar hair colour, auburn.",
+      "colours": [
+        "#580907",
+        "#7b2513",
+        "#9a4428",
+        "#b2613e",
+        "#c57d56"
+      ]
+    },
+    "hair_ginger": {
+      "kind": "shade",
+      "description": "Avatar hair colour, ginger.",
+      "colours": [
+        "#6e2702",
+        "#994918",
+        "#c0703a",
+        "#d0874d",
+        "#da9c64"
+      ]
+    },
+    "hair_blonde": {
+      "kind": "shade",
+      "description": "Avatar hair colour, blonde.",
+      "colours": [
+        "#704a1b",
+        "#9d753d",
+        "#c9a468",
+        "#d1b378",
+        "#d7c18b"
+      ]
+    },
+    "hair_platinum": {
+      "kind": "shade",
+      "description": "Avatar hair colour, platinum.",
+      "colours": [
+        "#6c604e",
+        "#9d917b",
+        "#cfc5ad",
+        "#d5ceb7",
+        "#dad6c1"
+      ]
+    },
+    "hair_grey": {
+      "kind": "shade",
+      "description": "Avatar hair colour, grey.",
+      "colours": [
+        "#4c4946",
+        "#726f6b",
+        "#9a9793",
+        "#aaa7a3",
+        "#b8b6b2"
+      ]
+    },
+    "hair_blue": {
+      "kind": "shade",
+      "description": "Avatar hair colour, blue.",
+      "colours": [
+        "#002c62",
+        "#154488",
+        "#3c5fa8",
+        "#5d77c0",
+        "#7d8dd2"
+      ]
+    },
+    "hair_pink": {
+      "kind": "shade",
+      "description": "Avatar hair colour, pink.",
+      "colours": [
+        "#6a264f",
+        "#98456f",
+        "#c46a8e",
+        "#d87e9a",
+        "#e692a4"
+      ]
+    },
+    "hair_green": {
+      "kind": "shade",
+      "description": "Avatar hair colour, green.",
+      "colours": [
+        "#124513",
+        "#246734",
+        "#3f8a5a",
+        "#52a076",
+        "#69b391"
+      ]
+    },
+    "cloth_white": {
+      "kind": "shade",
+      "description": "Avatar garment colour, white.",
+      "colours": [
+        "#6b6a67",
+        "#9f9e9b",
+        "#d6d6d2",
+        "#dcdcd8",
+        "#e1e2de"
+      ]
+    },
+    "cloth_cream": {
+      "kind": "shade",
+      "description": "Avatar garment colour, cream.",
+      "colours": [
+        "#73654f",
+        "#a6987e",
+        "#dccfb2",
+        "#e2d7bb",
+        "#e6dec4"
+      ]
+    },
+    "cloth_grey": {
+      "kind": "shade",
+      "description": "Avatar garment colour, grey.",
+      "colours": [
+        "#434446",
+        "#66676a",
+        "#8c8d90",
+        "#a0a1a4",
+        "#b3b3b6"
+      ]
+    },
+    "cloth_charcoal": {
+      "kind": "shade",
+      "description": "Avatar garment colour, charcoal.",
+      "colours": [
+        "#202125",
+        "#34353a",
+        "#4a4b50",
+        "#696a6f",
+        "#87878c"
+      ]
+    },
+    "cloth_black": {
+      "kind": "shade",
+      "description": "Avatar garment colour, black.",
+      "colours": [
+        "#0f1014",
+        "#1d1d22",
+        "#2b2b30",
+        "#4f4e53",
+        "#717075"
+      ]
+    },
+    "cloth_navy": {
+      "kind": "shade",
+      "description": "Avatar garment colour, navy.",
+      "colours": [
+        "#061833",
+        "#172949",
+        "#2b3a5e",
+        "#4e5b81",
+        "#717b9f"
+      ]
+    },
+    "cloth_denim": {
+      "kind": "shade",
+      "description": "Avatar garment colour, denim.",
+      "colours": [
+        "#0c2f4e",
+        "#29486e",
+        "#46638e",
+        "#657eaa",
+        "#8397c0"
+      ]
+    },
+    "cloth_royal": {
+      "kind": "shade",
+      "description": "Avatar garment colour, royal.",
+      "colours": [
+        "#00256a",
+        "#113e8e",
+        "#3558b0",
+        "#5775cc",
+        "#798fe1"
+      ]
+    },
+    "cloth_sky": {
+      "kind": "shade",
+      "description": "Avatar garment colour, sky.",
+      "colours": [
+        "#285573",
+        "#517ea3",
+        "#7ea9d4",
+        "#92b8e3",
+        "#a6c5ee"
+      ]
+    },
+    "cloth_teal": {
+      "kind": "shade",
+      "description": "Avatar garment colour, teal.",
+      "colours": [
+        "#00403c",
+        "#045f5d",
+        "#2f7f80",
+        "#4f989b",
+        "#6faeb3"
+      ]
+    },
+    "cloth_forest": {
+      "kind": "shade",
+      "description": "Avatar garment colour, forest.",
+      "colours": [
+        "#112c0f",
+        "#224325",
+        "#355c3e",
+        "#527b5e",
+        "#70977e"
+      ]
+    },
+    "cloth_olive": {
+      "kind": "shade",
+      "description": "Avatar garment colour, olive.",
+      "colours": [
+        "#373102",
+        "#514d1d",
+        "#6b6b3a",
+        "#838658",
+        "#9aa075"
+      ]
+    },
+    "cloth_khaki": {
+      "kind": "shade",
+      "description": "Avatar garment colour, khaki.",
+      "colours": [
+        "#5f4d2d",
+        "#887651",
+        "#b3a279",
+        "#c1b38b",
+        "#ccc29d"
+      ]
+    },
+    "cloth_tan": {
+      "kind": "shade",
+      "description": "Avatar garment colour, tan.",
+      "colours": [
+        "#5b3616",
+        "#805832",
+        "#a57d52",
+        "#b89469",
+        "#c8a981"
+      ]
+    },
+    "cloth_brown": {
+      "kind": "shade",
+      "description": "Avatar garment colour, brown.",
+      "colours": [
+        "#391a0c",
+        "#512f1d",
+        "#6a4630",
+        "#88654e",
+        "#a3836c"
+      ]
+    },
+    "cloth_maroon": {
+      "kind": "shade",
+      "description": "Avatar garment colour, maroon.",
+      "colours": [
+        "#3c0015",
+        "#551122",
+        "#6e2630",
+        "#924a4d",
+        "#af6c6a"
+      ]
+    },
+    "cloth_red": {
+      "kind": "shade",
+      "description": "Avatar garment colour, red.",
+      "colours": [
+        "#650018",
+        "#8b0e28",
+        "#b0343a",
+        "#cc5651",
+        "#e27669"
+      ]
+    },
+    "cloth_orange": {
+      "kind": "shade",
+      "description": "Avatar garment colour, orange.",
+      "colours": [
+        "#781e00",
+        "#a5430e",
+        "#d06a30",
+        "#e38247",
+        "#ef9a62"
+      ]
+    },
+    "cloth_mustard": {
+      "kind": "shade",
+      "description": "Avatar garment colour, mustard.",
+      "colours": [
+        "#724800",
+        "#9e7300",
+        "#c9a23a",
+        "#d4b353",
+        "#dcc36f"
+      ]
+    },
+    "cloth_pink": {
+      "kind": "shade",
+      "description": "Avatar garment colour, pink.",
+      "colours": [
+        "#753b58",
+        "#a6627e",
+        "#d98ca6",
+        "#e89db2",
+        "#f3adbd"
+      ]
+    },
+    "cloth_lilac": {
+      "kind": "shade",
+      "description": "Avatar garment colour, lilac.",
+      "colours": [
+        "#483e6d",
+        "#6f6197",
+        "#9a86c0",
+        "#af99d0",
+        "#c2abdd"
+      ]
+    },
+    "cloth_purple": {
+      "kind": "shade",
+      "description": "Avatar garment colour, purple.",
+      "colours": [
+        "#29154b",
+        "#412965",
+        "#5c3f7e",
+        "#7d5e9b",
+        "#9b7bb3"
+      ]
+    },
+    "iris": {
+      "kind": "semantic",
+      "description": "Avatar eye colours: brown, hazel, green, blue, grey. One pixel in profile, so one colour each, never stepped.",
+      "colours": [
+        "#4a2e1e",
+        "#7a5a2e",
+        "#4c7a4a",
+        "#4a74a8",
+        "#7c8a96"
+      ]
+    },
+    "lip": {
+      "kind": "shade",
+      "description": "Avatar lip colour and lipstick, natural through bold red. Blended into the skin ramp at the mouth.",
+      "colours": [
+        "#5a1e28",
+        "#8a2e3a",
+        "#b04a52",
+        "#c86a6a"
+      ]
+    },
     "dirt": {
       "kind": "shade",
       "description": "Dirt and gravel driving surfaces.",
