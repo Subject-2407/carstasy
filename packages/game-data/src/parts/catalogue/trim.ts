@@ -198,6 +198,11 @@ export const TRIM_PARTS: readonly PartDefinition[] = Object.freeze([
      * body colour, so it cannot be expressed as `tintable: true`. The sprite is drawn
      * neutral and the stock tint is a neutral grey; the opacity is what makes the cabin
      * behind it show through.
+     *
+     * 0.4 since the glass became genuinely see-through (the backdrop is cut away behind
+     * it): at the old 0.59 a sheet of grey hid the driver, which was fine while there was
+     * only a black cabin to hide. The films keep their 0.72 to 0.93 — they are privacy
+     * glass, and hiding who is inside is what they are for.
      */
     sprite: {
       variant: 'stock',
@@ -205,7 +210,7 @@ export const TRIM_PARTS: readonly PartDefinition[] = Object.freeze([
       tintable: false,
       tintChannel: 'glass',
       tintPaletteId: 'glazing_film_00',
-      opacity: 0.588235,
+      opacity: 0.4,
       emissive: false,
       coversStock: true,
     },

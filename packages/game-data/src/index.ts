@@ -25,3 +25,4 @@ export * from './energy.js';
 export * from './condition.js';
 export * from './items.js';
 export * from './generation-profiles.js';
+export * from './avatar/index.js';
