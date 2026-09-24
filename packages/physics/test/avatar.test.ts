@@ -6,6 +6,10 @@ import {
   AVATAR_HEIGHT_PX,
   AVATAR_INTERACT_SECONDS,
   AVATAR_SPRITE_CONTRACT,
+  AVATAR_HEIGHT_PRESETS_M,
+  AVATAR_RUN_SPEED_MS,
+  AVATAR_RUN_STRIDE_M,
+  AVATAR_STRIDE_M,
   AVATAR_WALK_SPEED_MS,
   FIXED_TIMESTEP_SECONDS,
   PIXELS_PER_METER,
@@ -20,8 +24,10 @@ import {
   isInTransition,
   isOnFoot,
   isRiding,
+  isRunningPace,
   stepAvatar,
   stepAvatarSequence,
+  strideAt,
 } from '../src/avatar.js';
 import type { AvatarEnvironment, AvatarSimState } from '../src/avatar.js';
 
@@ -64,16 +70,62 @@ describe('avatar scale', () => {
     expect(sedan.originY).toBeGreaterThan(0);
   });
 
-  it('shares one canvas and origin with every modular part of itself', () => {
-    // The same contract idea the vehicle uses: composition needs no offsets, and a
-    // replacement part cannot land half a pixel out.
+  it('draws every frame on one canvas with room for the tallest person in a hat', () => {
     expect(AVATAR_SPRITE_CONTRACT.canvasWidth).toBe(128);
-    expect(AVATAR_SPRITE_CONTRACT.canvasHeight).toBe(128);
+    expect(AVATAR_SPRITE_CONTRACT.canvasHeight).toBe(160);
     expect(AVATAR_SPRITE_CONTRACT.originX).toBe(AVATAR_SPRITE_CONTRACT.canvasWidth / 2);
-    // Headroom above the figure for hair and hats; rows below for a contact shadow.
-    // Doubled with the render scale, so the clearance is the same in metres.
-    expect(AVATAR_SPRITE_CONTRACT.originY - AVATAR_HEIGHT_PX).toBe(8);
+    // The tallest preset plus a beanie still fits above the contact line.
+    const tallest = Math.max(...AVATAR_HEIGHT_PRESETS_M) * PIXELS_PER_METER;
+    expect(AVATAR_SPRITE_CONTRACT.originY - tallest).toBeGreaterThan(20);
+    // Rows below the origin for the contact shadow.
     expect(AVATAR_SPRITE_CONTRACT.canvasHeight - AVATAR_SPRITE_CONTRACT.originY).toBe(8);
+  });
+});
+
+describe('jogging', () => {
+  it('reaches jogging pace with the sprint held, and eases back to a walk when it is let go', () => {
+    const running = walkFor(90, { walk: 1, sprint: true }).state;
+    expect(running.velocityMs).toBeCloseTo(AVATAR_RUN_SPEED_MS, 6);
+    expect(isRunningPace(running.velocityMs)).toBe(true);
+    const easing = walkFor(90, { walk: 1 }, running).state;
+    expect(easing.velocityMs).toBeCloseTo(AVATAR_WALK_SPEED_MS, 6);
+    expect(isRunningPace(easing.velocityMs)).toBe(false);
+  });
+
+  it('does nothing without a direction: the sprint is a gait, not a push', () => {
+    const { state } = walkFor(60, { sprint: true });
+    expect(state.velocityMs).toBe(0);
+    expect(state.state).toBe(PlayerState.Idle);
+  });
+
+  it('lengthens the stride with pace, so the cycle keeps up with the ground', () => {
+    expect(strideAt(0)).toBe(AVATAR_STRIDE_M);
+    expect(strideAt(AVATAR_WALK_SPEED_MS)).toBe(AVATAR_STRIDE_M);
+    expect(strideAt(AVATAR_RUN_SPEED_MS)).toBe(AVATAR_RUN_STRIDE_M);
+    const mid = strideAt((AVATAR_WALK_SPEED_MS + AVATAR_RUN_SPEED_MS) / 2);
+    expect(mid).toBeGreaterThan(AVATAR_STRIDE_M);
+    expect(mid).toBeLessThan(AVATAR_RUN_STRIDE_M);
+    // Steps per second at a run stay human: fewer than twice the walk's cadence.
+    const walkCadence = AVATAR_WALK_SPEED_MS / AVATAR_STRIDE_M;
+    const runCadence = AVATAR_RUN_SPEED_MS / AVATAR_RUN_STRIDE_M;
+    expect(runCadence).toBeLessThan(walkCadence * 2);
+  });
+
+  it('is ignored while driving, where the same key is the clutch', () => {
+    const driving = createAvatarSimState({ state: PlayerState.Driving, vehicleId: 'car', seatRole: SeatRole.Driver });
+    const { state } = walkFor(30, { walk: 1, sprint: true }, driving);
+    expect(state.velocityMs).toBe(0);
+    expect(state.positionM).toBe(0);
+  });
+
+  it('replays identically', () => {
+    const inputs = Array.from({ length: 240 }, (_, tick) =>
+      frame({ tick, walk: tick < 200 ? 1 : 0, sprint: tick >= 40 && tick < 160, walkDepth: tick % 50 < 10 ? 1 : 0 }),
+    );
+    const band: AvatarEnvironment = { ...OPEN_PAVEMENT_ENVIRONMENT, depthMinM: -3, depthMaxM: 3 };
+    const a = stepAvatarSequence(createAvatarSimState(), inputs, band, dt);
+    const b = stepAvatarSequence(createAvatarSimState(), inputs, band, dt);
+    expect(hashAvatarSimState(a)).toBe(hashAvatarSimState(b));
   });
 });
 

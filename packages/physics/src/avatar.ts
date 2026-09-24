@@ -24,6 +24,9 @@ import {
   AVATAR_EXIT_SECONDS,
   AVATAR_INTERACT_SECONDS,
   AVATAR_LATERAL_SPEED_MS,
+  AVATAR_RUN_LATERAL_SCALE,
+  AVATAR_RUN_SPEED_MS,
+  AVATAR_RUN_STRIDE_M,
   AVATAR_STRIDE_M,
   AVATAR_WALK_SPEED_MS,
   FIXED_TIMESTEP_SECONDS,
@@ -213,10 +216,32 @@ function transitionSeconds(state: PlayerState): number {
   return 0;
 }
 
+/**
+ * Stride length at a speed, metres.
+ *
+ * A walk's stride up to walking pace, a run's at running pace, and a straight line between
+ * them — so the cycle keeps pace with the ground through the change of gait instead of
+ * the feet skating while the avatar speeds up.
+ */
+export function strideAt(speedMs: number): number {
+  if (speedMs <= AVATAR_WALK_SPEED_MS) return AVATAR_STRIDE_M;
+  if (speedMs >= AVATAR_RUN_SPEED_MS) return AVATAR_RUN_STRIDE_M;
+  const t = (speedMs - AVATAR_WALK_SPEED_MS) / (AVATAR_RUN_SPEED_MS - AVATAR_WALK_SPEED_MS);
+  return AVATAR_STRIDE_M + (AVATAR_RUN_STRIDE_M - AVATAR_STRIDE_M) * t;
+}
+
+/**
+ * Whether an avatar moving at this speed is running rather than walking — the renderer's
+ * question, answered here so there is one threshold, halfway between the two paces.
+ */
+export function isRunningPace(speedMs: number): boolean {
+  return speedMs > (AVATAR_WALK_SPEED_MS + AVATAR_RUN_SPEED_MS) / 2;
+}
+
 /** Advance the walk cycle by the distance covered, and report a footfall. */
-function advanceWalkCycle(phase: number, distanceM: number): { phase: number; footfall: boolean } {
+function advanceWalkCycle(phase: number, distanceM: number, strideM: number): { phase: number; footfall: boolean } {
   if (distanceM === 0) return { phase, footfall: false };
-  const next = phase + Math.abs(distanceM) / AVATAR_STRIDE_M;
+  const next = phase + Math.abs(distanceM) / strideM;
   // Two footfalls per stride: one per foot.
   const footfall = Math.floor(next * 2) > Math.floor(phase * 2);
   return { phase: next % 1, footfall };
@@ -334,7 +359,12 @@ export function stepAvatar(
   // --- 4. Walking -----------------------------------------------------------
 
   const intent = Math.abs(input.walk) < WALK_DEADZONE ? 0 : input.walk;
-  const wanted = intent * AVATAR_WALK_SPEED_MS;
+  /*
+   * The sprint picks a gait, not a speed: held, the pace the avatar accelerates towards is
+   * a jog instead of a walk, and the same acceleration carries it there — so a player can
+   * break into a run mid-stride without a lurch, and let go to ease back to a walk.
+   */
+  const wanted = intent * (input.sprint ? AVATAR_RUN_SPEED_MS : AVATAR_WALK_SPEED_MS);
   state.velocityMs = normalizeZero(
     moveTowards(state.velocityMs, wanted, AVATAR_ACCELERATION_MS2 * dt),
   );
@@ -372,7 +402,8 @@ export function stepAvatar(
   const depthIntent = Math.abs(input.walkDepth) < WALK_DEADZONE ? 0 : input.walkDepth;
   const beforeLateralM = state.lateralM;
   if (depthIntent !== 0 && environment.depthMinM !== null && environment.depthMaxM !== null) {
-    const moved = state.lateralM + depthIntent * AVATAR_LATERAL_SPEED_MS * dt;
+    const lateralSpeed = AVATAR_LATERAL_SPEED_MS * (input.sprint ? AVATAR_RUN_LATERAL_SCALE : 1);
+    const moved = state.lateralM + depthIntent * lateralSpeed * dt;
     state.lateralM = Math.min(Math.max(moved, environment.depthMinM), environment.depthMaxM);
   }
   state.targetLateralM = state.lateralM;
@@ -390,7 +421,7 @@ export function stepAvatar(
    * phase is hashed, so two engines disagreeing in the last bit is a desync.
    */
   const distance = Math.sqrt(travelled * travelled + lateralTravelled * lateralTravelled);
-  const cycle = advanceWalkCycle(state.walkPhase, distance);
+  const cycle = advanceWalkCycle(state.walkPhase, distance, strideAt(Math.abs(state.velocityMs)));
   state.walkPhase = cycle.phase;
   telemetry.footfall = cycle.footfall;
 
