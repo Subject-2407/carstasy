@@ -78,6 +78,15 @@ export interface InputFrame {
    */
   walkDepth: number;
 
+  /**
+   * Held to jog rather than walk, on foot.
+   *
+   * A modifier on the walking axes rather than an axis of its own: a player does not pick a
+   * speed, they pick a gait, and the simulation decides how fast that gait is. Ignored in a
+   * vehicle, where the same key is the clutch.
+   */
+  sprint: boolean;
+
   handbrake: boolean;
   /**
    * Asking for nitrous.
@@ -128,6 +137,7 @@ export const NEUTRAL_INPUT_FRAME: Readonly<InputFrame> = Object.freeze({
   steer: 0,
   walk: 0,
   walkDepth: 0,
+  sprint: false,
   handbrake: false,
   nitrous: false,
   shiftUp: false,
@@ -158,6 +168,8 @@ export const InputAction = {
   /** On foot only. The vehicle changes lane with `SteerLeft`/`SteerRight`. */
   WalkUp: 'walk_up',
   WalkDown: 'walk_down',
+  /** On foot only: hold to jog. Shares a key with the clutch, which is driving only. */
+  Sprint: 'sprint',
   ToggleDebugHud: 'toggle_debug_hud',
 } as const;
 export type InputAction = (typeof InputAction)[keyof typeof InputAction];

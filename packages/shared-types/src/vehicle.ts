@@ -29,6 +29,7 @@ import type {
   GearIndex,
   PartSlot,
   PartSlotGroup,
+  SeatRole,
   SurfaceType,
   TransmissionType,
   VehicleCategory,
@@ -502,6 +503,15 @@ export interface VehicleSpriteSpec {
   attachmentPoints: Readonly<Partial<Record<PartSlot, PixelPoint>>>;
   /** Baseline y of the body panel, for skirt and bodykit alignment. */
   bodyBaselineY: number;
+  /**
+   * Where an occupant sits, in canvas pixels: the **hip point** of each seat the artwork
+   * shows through the glass, keyed by the seat role.
+   *
+   * Data rather than a guess from the window outline, because where a driver's hip is in
+   * a saloon and in a van has nothing to do with where their glass is. A seat that is not
+   * listed is not drawn: the occupant is inside, just not visible.
+   */
+  seatPoints?: Readonly<Partial<Record<SeatRole, PixelPoint>>>;
 }
 
 /**

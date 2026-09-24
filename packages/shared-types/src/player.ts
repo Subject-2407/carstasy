@@ -16,18 +16,8 @@ import type {
 } from './ids.js';
 import type { Facing, PlayerState, SeatRole } from './enums.js';
 import type { InventoryEntry } from './inventory.js';
+import type { AvatarAppearance } from './avatar.js';
 
-/** Modular avatar composition. Slots reference cosmetic asset ids. */
-export interface AvatarAppearance {
-  /** Base body sprite variant. */
-  body: string;
-  hair: string;
-  top: string;
-  bottom: string;
-  shoes: string;
-  /** Runtime tints keyed by slot — colour variation is never a duplicate asset. */
-  tints: Readonly<Record<string, string>>;
-}
 
 export interface Avatar {
   id: AvatarId;
