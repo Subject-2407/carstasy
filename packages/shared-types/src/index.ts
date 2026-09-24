@@ -18,6 +18,7 @@ export * from './input.js';
 export * from './vehicle.js';
 export * from './part.js';
 export * from './inventory.js';
+export * from './avatar.js';
 export * from './player.js';
 export * from './area.js';
 export * from './region.js';
