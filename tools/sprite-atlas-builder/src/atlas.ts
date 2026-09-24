@@ -5,7 +5,7 @@
  * composites it into a single page with a Phaser JSON-Hash manifest beside it.
  *
  * **Trimming is the whole reason this pays for itself.** Every sprite in this project
- * lives on a shared canvas — 128 x 64 for a sedan, 32 x 32 for an avatar — because a
+ * lives on a shared canvas — 512 x 256 for a sedan — because a
  * shared canvas is what lets modular parts compose with no offsets. That contract is
  * about *authoring*; an atlas that honoured it literally would be three quarters
  * transparency. Trimming records where the content sat inside its canvas, Phaser puts

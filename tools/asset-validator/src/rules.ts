@@ -8,7 +8,7 @@
  */
 
 import { PALETTE_HEX_SET, nearestPaletteColour, rgbToHex } from '@carstasy/game-data';
-import { VEHICLE_SHADOW_CONTRACT, getVehicleSpriteContract } from '@carstasy/game-data';
+import { AVATAR_SHADOW_CONTRACT, AVATAR_SPRITE_CONTRACT, VEHICLE_SHADOW_CONTRACT, getVehicleSpriteContract } from '@carstasy/game-data';
 import { ASSET_ID_PATTERN, PATH_SEGMENT_PATTERN, categoryForRoot } from './asset-id.js';
 import { AudioParseError, parseAudio } from './formats/audio.js';
 import { PngDecodeError, decodePng } from './formats/png.js';
@@ -444,6 +444,49 @@ const audioRule: Rule = (asset, context) => {
 };
 
 // ---------------------------------------------------------------------------
+// Avatar canvas contract
+// ---------------------------------------------------------------------------
+
+/**
+ * An avatar sprite must be drawn on the avatar contract's canvas.
+ *
+ * The only avatar file in the tree is the ground shadow — the figure is drawn at runtime
+ * from an appearance by `packages/avatar-rig` — so for frames this rule guards the one way
+ * one could arrive: a hand-drawn or AI-generated frame dropped into `assets/avatars/` as an
+ * override. It has to line up with the frames the rig draws, feet on the same contact row,
+ * or it would stand a few pixels off the pavement the moment it replaced one.
+ *
+ * The shadow is held to its own sheet, `AVATAR_SHADOW_CONTRACT`, for the reason a car's
+ * is: it belongs to the ground, not to the figure.
+ */
+const avatarCanvasRule: Rule = (asset, context) => {
+  if (asset.kind !== 'sprite' || asset.category !== 'avatar' || context.image === null) return [];
+  const { image } = context;
+  if (asset.id.startsWith('avatar_shadow_')) {
+    const { width, height, originX, originY } = AVATAR_SHADOW_CONTRACT;
+    if (image.width === width && image.height === height) return [];
+    return [
+      error(
+        asset,
+        'avatar.canvas_mismatch',
+        `avatar shadow is ${image.width}x${image.height}, expected ${width}x${height}`,
+        `A shadow belongs to the ground, so it has a canvas of its own with the contact line at (${originX}, ${originY}).`,
+      ),
+    ];
+  }
+  const { canvasWidth, canvasHeight, originX, originY } = AVATAR_SPRITE_CONTRACT;
+  if (image.width === canvasWidth && image.height === canvasHeight) return [];
+  return [
+    error(
+      asset,
+      'avatar.canvas_mismatch',
+      `avatar sprite is ${image.width}x${image.height}, expected ${canvasWidth}x${canvasHeight}`,
+      `Every avatar frame shares one canvas, with the feet contact line at (${originX}, ${originY}).`,
+    ),
+  ];
+};
+
+// ---------------------------------------------------------------------------
 
 export const RULES: readonly Rule[] = Object.freeze([
   namingRule,
@@ -451,6 +494,7 @@ export const RULES: readonly Rule[] = Object.freeze([
   alphaRule,
   paletteRule,
   vehicleCanvasRule,
+  avatarCanvasRule,
   wheelOpeningRule,
   audioRule,
 ]);
