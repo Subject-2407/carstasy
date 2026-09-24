@@ -71,6 +71,12 @@ export const DEFAULT_BINDINGS: readonly ActionBinding[] = Object.freeze([
   { action: InputAction.WalkRight, sources: [{ kind: 'key', code: 'KeyD' }, { kind: 'key', code: 'ArrowRight' }] },
   { action: InputAction.WalkUp, sources: [{ kind: 'key', code: 'KeyW' }, { kind: 'key', code: 'ArrowUp' }] },
   { action: InputAction.WalkDown, sources: [{ kind: 'key', code: 'KeyS' }, { kind: 'key', code: 'ArrowDown' }] },
+  /*
+   * Jogging on Left Shift, the key every game with a sprint puts it on. It is also the
+   * clutch, and that is safe for the same reason WASD is: the two modes are never live at
+   * once, and the simulation ignores each while in the other.
+   */
+  { action: InputAction.Sprint, sources: [{ kind: 'key', code: 'ShiftLeft' }] },
   { action: InputAction.ToggleDebugHud, sources: [{ kind: 'key', code: 'F3' }] },
 ]);
 
@@ -120,7 +126,11 @@ export const DEFAULT_AXIS_RATES: Readonly<DigitalAxisRates> = Object.freeze({
  * all, and stored bindings win over defaults — so a returning player would have found
  * the key silently dead with no way to discover why.
  */
-const STORAGE_KEY = 'carstasy.bindings.v3';
+/*
+ * And v4 for the sprint, for the same reason: a stored v3 set has no binding for it, and
+ * a returning player would have found Shift did nothing on foot.
+ */
+const STORAGE_KEY = 'carstasy.bindings.v4';
 
 /** Look up the sources bound to an action. */
 export function sourcesFor(

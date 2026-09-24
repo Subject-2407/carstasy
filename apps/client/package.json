@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@carstasy/audio-forge": "workspace:*",
+    "@carstasy/avatar-rig": "workspace:*",
     "@carstasy/game-data": "workspace:*",
     "@carstasy/physics": "workspace:*",
     "@carstasy/region-schema": "workspace:*",

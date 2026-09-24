@@ -292,6 +292,9 @@ export class InputManager {
       steer: quantizeSignedAxis(clampSigned(this.steerAxis)),
       walk: quantizeSignedAxis(clampSigned(this.walkAxis)),
       walkDepth: quantizeSignedAxis(clampSigned(this.walkDepthAxis)),
+      // Held: a gait, not a toggle. The simulation ignores it in a vehicle, where the same
+      // key is the clutch.
+      sprint: this.isActionHeld(InputAction.Sprint),
       handbrake: this.isActionHeld(InputAction.Handbrake),
       // Held, not edged: a nitrous valve is something you hold, and letting go part way
       // through to save the rest of the bottle is exactly the decision it exists for.
