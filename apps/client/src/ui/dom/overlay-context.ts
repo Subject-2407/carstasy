@@ -31,6 +31,7 @@ import type {
 import type { ResolvedVehicle } from '@carstasy/game-data';
 import type { StepTelemetry, VehicleSimState } from '@carstasy/physics';
 import type { PlayerInventory } from '../../game/player-inventory.js';
+import type { CameraMode } from '../../game/camera.js';
 
 /** A snapshot of the car the panels are currently talking about. */
 export interface ActiveVehicleView {
@@ -120,6 +121,13 @@ export interface OverlayContext {
    * route is exactly the duplication that made the colour and the fitted part able to
    * disagree in the first place.
    */
+
+  /** How the camera frames the player: see `game/camera.ts`. Remembered between sessions. */
+  cameraMode(): CameraMode;
+  setCameraMode(mode: CameraMode): void;
+  /** Free look latched on. Holding the right mouse button turns it on regardless. */
+  freeLookLatched(): boolean;
+  setFreeLookLatched(on: boolean): void;
 
   /** Say something to the player, briefly, in the middle of the screen. */
   toast(message: string): void;

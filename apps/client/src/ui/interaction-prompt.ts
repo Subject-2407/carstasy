@@ -90,6 +90,12 @@ export class InteractionPrompt {
   private readonly plate: Phaser.GameObjects.Rectangle;
   private readonly label: Phaser.GameObjects.BitmapText;
   private current: string | null = null;
+  /** Where the plate is centred on screen, native pixels, before the camera's zoom. */
+  private screenX = 0;
+  private screenY = 0;
+  private zoom = 1;
+  private viewX = 0;
+  private viewY = 0;
 
   constructor(scene: Phaser.Scene) {
     const y = hudTopPx() - HUD_GAP_PX;
@@ -130,8 +136,36 @@ export class InteractionPrompt {
     const centreX = Math.round(surfaceWidth() / 2);
     const centreY = Math.round(hudTopPx() - HUD_GAP_PX - height / 2);
 
-    this.plate.setPosition(centreX, centreY).setSize(width, height).setVisible(true);
-    this.label.setPosition(centreX, centreY).setVisible(true);
+    this.screenX = centreX;
+    this.screenY = centreY;
+    this.plate.setSize(width, height).setVisible(true);
+    this.label.setVisible(true);
+    this.place();
+  }
+
+  /**
+   * Keep the prompt where it was put on the *screen*, whatever the camera is doing.
+   *
+   * It lives in the world scene, so the main camera's zoom window applies to it like
+   * everything else there. Undoing that here — the window's top-left plus the screen
+   * point divided by the zoom, drawn at the inverse scale — composes back to exactly
+   * 1:1, so the prompt reads the same at any zoom rather than swelling or shrinking with
+   * the street.
+   */
+  pinToScreen(zoom: number, viewX: number, viewY: number): void {
+    if (zoom === this.zoom && viewX === this.viewX && viewY === this.viewY) return;
+    this.zoom = zoom;
+    this.viewX = viewX;
+    this.viewY = viewY;
+    this.place();
+  }
+
+  private place(): void {
+    const x = this.viewX + this.screenX / this.zoom;
+    const y = this.viewY + this.screenY / this.zoom;
+    const scale = 1 / this.zoom;
+    this.plate.setPosition(x, y).setScale(scale);
+    this.label.setPosition(x, y).setScale(scale);
   }
 
   destroy(): void {

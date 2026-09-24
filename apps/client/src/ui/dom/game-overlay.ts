@@ -14,7 +14,7 @@
  * uses and one only its author knows about — the request was for a menu, and a menu is
  * a thing you can find by looking.
  *
- * The keyboard bindings that do exist are `C`, `I` and `B`, and both are deliberately not
+ * The keyboard bindings that do exist are `C`, `I`, `B` and `V` (camera mode), and all are deliberately not
  * `InputManager` actions: they are not rebindable player controls, they are the same
  * kind of developer affordance as the time keys, and routing them through the binding
  * system would have put them in the controls menu as though they were driving inputs.
@@ -26,6 +26,23 @@ import { SpawnPanel } from './spawn-panel.js';
 import { InventoryPanel } from './inventory-panel.js';
 import { AvatarPanel } from './avatar-panel.js';
 import type { OverlayContext } from './overlay-context.js';
+import { CAMERA_MODES } from '../../game/camera.js';
+import type { CameraMode } from '../../game/camera.js';
+
+const CAMERA_MODE_LABELS: Readonly<Record<CameraMode, string>> = Object.freeze({
+  default: 'Default',
+  dynamic: 'Dynamic',
+});
+
+const CAMERA_MODE_HINTS: Readonly<Record<CameraMode, string>> = Object.freeze({
+  default: 'Camera: fixed framing, no zoom',
+  dynamic: 'Camera: zooms and shakes with the drive',
+});
+
+const FREE_LOOK_HINT = 'Free look: the view leans toward the mouse, wheel zooms. Hold right mouse to look.';
+
+/** Cycles the camera mode, like the toolbar button. */
+const CAMERA_KEY = 'KeyV';
 
 /** Keys the overlay claims for itself. Not rebindable, and deliberately so. */
 type PanelName = 'avatar' | 'inventory' | 'spawn' | 'debug';
@@ -46,10 +63,14 @@ export class GameOverlay {
   private readonly inventory: InventoryPanel;
   private readonly avatar: AvatarPanel;
   private readonly buttons: Record<string, HTMLButtonElement>;
+  private readonly cameraButton: HTMLButtonElement;
+  private readonly freeLookButton: HTMLButtonElement;
+  private readonly context: OverlayContext;
   private readonly detachTyping: () => void;
   private readonly onKeyDown: (event: KeyboardEvent) => void;
 
   constructor(context: OverlayContext, setInputSuspended: (suspended: boolean) => void) {
+    this.context = context;
     this.root = ensureOverlayRoot();
     const bar = ensureToolbar(this.root);
     bar.replaceChildren();
@@ -66,12 +87,25 @@ export class GameOverlay {
       spawn: toolbarButton(bar, 'Spawn', () => this.toggle('spawn')),
       debug: toolbarButton(bar, 'Debug', () => this.toggle('debug')),
     };
+    // Not a panel toggle, so it reports the mode it is in rather than pressed/unpressed.
+    this.cameraButton = toolbarButton(bar, '', () => this.cycleCameraMode());
+    this.cameraButton.removeAttribute('aria-pressed');
+    this.showCameraMode();
+    // A latch, so it does report pressed: on means free look without holding the button.
+    this.freeLookButton = toolbarButton(bar, 'Free look', () => this.toggleFreeLook());
+    this.freeLookButton.title = FREE_LOOK_HINT;
+    this.freeLookButton.setAttribute('aria-pressed', String(context.freeLookLatched()));
 
     this.detachTyping = suspendGameInputWhileTyping(this.root, setInputSuspended);
 
     this.onKeyDown = (event: KeyboardEvent): void => {
       // A keystroke aimed at the filter box is not a shortcut.
       if (event.target instanceof HTMLInputElement) return;
+      if (event.code === CAMERA_KEY) {
+        event.preventDefault();
+        this.cycleCameraMode();
+        return;
+      }
       const which = TOGGLE_KEYS[event.code];
       if (which === undefined) return;
       event.preventDefault();
@@ -99,6 +133,29 @@ export class GameOverlay {
     const next = !panel.isOpen;
     panel.setOpen(next);
     this.buttons[which]?.setAttribute('aria-pressed', String(next));
+  }
+
+  /** Latch free look on, or let it go back to the right mouse button alone. */
+  toggleFreeLook(): void {
+    const next = !this.context.freeLookLatched();
+    this.context.setFreeLookLatched(next);
+    this.freeLookButton.setAttribute('aria-pressed', String(next));
+    this.toast.show(next ? 'Free look on — the wheel zooms' : 'Free look off — hold right mouse to look');
+  }
+
+  /** Default, then dynamic, then round again. */
+  cycleCameraMode(): void {
+    const index = CAMERA_MODES.indexOf(this.context.cameraMode());
+    const next = CAMERA_MODES[(index + 1) % CAMERA_MODES.length] ?? 'default';
+    this.context.setCameraMode(next);
+    this.showCameraMode();
+    this.toast.show(CAMERA_MODE_HINTS[next]);
+  }
+
+  private showCameraMode(): void {
+    const mode = this.context.cameraMode();
+    this.cameraButton.textContent = `Camera: ${CAMERA_MODE_LABELS[mode]}`;
+    this.cameraButton.title = `${CAMERA_MODE_HINTS[mode]} (V to cycle)`;
   }
 
   /** Say something briefly. Routed through here so panels do not each own a toast. */
