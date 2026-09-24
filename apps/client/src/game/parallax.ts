@@ -78,6 +78,12 @@ export interface ParallaxRendererOptions {
   /** Viewport size, native pixels. Defaults to the frame the window currently gives. */
   viewportWidthPx?: number;
   viewportHeightPx?: number;
+  /**
+   * How far past each side of the frame the tiles are drawn, native pixels. A camera
+   * that can zoom out below 1:1 shows more than one frame's width, and a tile exactly
+   * as wide as the frame would leave bare background down both sides of the view.
+   */
+  overscanPx?: number;
 }
 
 export class ParallaxRenderer {
@@ -86,6 +92,7 @@ export class ParallaxRenderer {
   private readonly order: readonly ParallaxLayer[];
   private viewportWidthPx: number;
   private viewportHeightPx: number;
+  private overscanPx: number;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -95,6 +102,7 @@ export class ParallaxRenderer {
     this.order = sortedLayers(layers);
     this.viewportWidthPx = options.viewportWidthPx ?? viewportPx().width;
     this.viewportHeightPx = options.viewportHeightPx ?? viewportPx().height;
+    this.overscanPx = options.overscanPx ?? 0;
 
     for (const layer of this.order) {
       const depth = layerDepth(layer);
@@ -117,7 +125,7 @@ export class ParallaxRenderer {
          */
         const sourceHeight = scene.textures.get(key).getSourceImage().height;
         return scene.add
-          .tileSprite(0, 0, this.viewportWidthPx, sourceHeight, key)
+          .tileSprite(-this.overscanPx, 0, this.viewportWidthPx + 2 * this.overscanPx, sourceHeight, key)
           .setOrigin(0, 0)
           .setScrollFactor(0)
           // Behind the layer's own placed objects, but within the same layer.
@@ -211,7 +219,9 @@ export class ParallaxRenderer {
       for (const tile of [view.tile, view.emissive]) {
         if (tile === null) continue;
         tile.setY(placement.offsetY + baseY);
-        tile.tilePositionX = placement.tileOffsetX;
+        // The tile starts `overscanPx` left of the frame, so its texture starts that much
+        // earlier too — the art at any frame column is what it was without overscan.
+        tile.tilePositionX = placement.tileOffsetX - this.overscanPx;
         tile.tilePositionY = placement.tileOffsetY;
       }
     }
@@ -305,16 +315,18 @@ export class ParallaxRenderer {
     viewportWidthPx: number,
     viewportHeightPx: number,
     baseYFor?: (layer: ParallaxLayer) => number,
+    overscanPx: number = this.overscanPx,
   ): void {
     this.viewportWidthPx = viewportWidthPx;
     this.viewportHeightPx = viewportHeightPx;
+    this.overscanPx = overscanPx;
     for (const layer of this.order) {
       const view = this.views.get(layer.id);
       if (view === undefined) continue;
       if (baseYFor !== undefined) this.baseY.set(layer.id, baseYFor(layer));
       for (const tile of [view.tile, view.emissive]) {
         if (tile === null) continue;
-        tile.setSize(viewportWidthPx, tile.height);
+        tile.setX(-overscanPx).setSize(viewportWidthPx + 2 * overscanPx, tile.height);
       }
     }
   }

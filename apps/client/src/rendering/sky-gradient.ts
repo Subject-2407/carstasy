@@ -43,6 +43,18 @@ import { surfaceHeight, surfaceWidth } from '../game/viewport.js';
 /** Texture key the sky tile sprite is built from. */
 export const SKY_TEXTURE_KEY = 'sky_gradient_runtime';
 
+let zenithHex: string | null = null;
+
+/**
+ * The colour at the very top of the last sky painted, `#rrggbb`, or `null` before the
+ * first. What fills above the texture when the camera zooms out past the top of it: the
+ * zenith is a flat band of the gradient, so extending it upward is what the sky would
+ * have painted there anyway.
+ */
+export function skyZenithHex(): string | null {
+  return zenithHex;
+}
+
 export interface SkyTextureOptions {
   /**
    * Where the region's light is on the day ring.
@@ -83,6 +95,9 @@ export function buildSkyTexture(scene: Phaser.Scene, options: SkyTextureOptions)
     heightPx,
     horizonPx: options.horizonPx,
   });
+
+  const top = tile[0];
+  zenithHex = top === undefined || top[0] === undefined ? null : getPaletteColour(top[0]).hex;
 
   const widthPx = surfaceWidth();
   const stars = skyStars({ phase: options.phase, widthPx, horizonPx: options.horizonPx });
