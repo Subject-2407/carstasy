@@ -17,6 +17,7 @@
  */
 
 import type {
+  AvatarAppearance,
   FittedParts,
   ItemId,
   PartId,
@@ -78,6 +79,15 @@ export interface OverlayContext {
   activeVehicle(): ActiveVehicleView | null;
   world(): WorldSnapshot;
   readonly inventory: PlayerInventory;
+
+  /** What the player looks like now. */
+  appearance(): AvatarAppearance;
+  /**
+   * Change what the player looks like. Returns every reason the appearance was refused,
+   * or an empty list when it is now worn — an appearance is checked, not trusted, the same
+   * as it will be when the server holds it.
+   */
+  setAppearance(look: AvatarAppearance): readonly string[];
 
   /** Put a vehicle on the road beside the player. Returns its instance id. */
   spawnVehicle(modelId: VehicleModelId): string;

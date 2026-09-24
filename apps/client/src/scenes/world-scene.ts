@@ -54,6 +54,7 @@ import {
   districtAt,
   getGenerationProfile,
   getPaletteColour,
+  appearanceProblems,
 } from '@carstasy/game-data';
 import type { GenerationProfile, LightingProfile } from '@carstasy/game-data';
 import {
@@ -107,6 +108,7 @@ import type {
 import { Facing, NEUTRAL_INPUT_FRAME, PlayerState, SeatRole, TIME_STATES } from '@carstasy/shared-types';
 import type {
   AreaLink,
+  AvatarAppearance,
   InputFrame,
   LightingProfileEntry,
   Region,
@@ -147,7 +149,9 @@ import {
   registerVehicleHudSection,
   registerVehicleTelemetrySection,
 } from '../ui/vehicle-hud-section.js';
-import { AvatarView, avatarTextureKeys } from '../world/avatar-view.js';
+import { AVATAR_SHADOW_TEXTURE_KEY, AvatarView } from '../world/avatar-view.js';
+import { AvatarArt, opaqueMask } from '../world/avatar-art.js';
+import { loadAppearance, saveAppearance } from '../game/appearance-store.js';
 import { InteriorView } from '../world/interior-view.js';
 import { STREET_TEXTURES, StreetView } from '../world/street-view.js';
 import { nextIntersection, signalAt, signalCountdown } from '@carstasy/region-schema';
@@ -410,6 +414,13 @@ export interface WorldSceneData {
  */
 const CHUNK_BUILD_BUDGET_MS = 2.5;
 
+/**
+ * Milliseconds a frame spent drawing avatar art. An avatar frame is about 20 ms, so this
+ * is one frame per render frame while a new appearance fills in — the whole set in about
+ * half a second at 60 Hz — and nothing at all once it has.
+ */
+const AVATAR_ART_BUDGET_MS = 4;
+
 function signalClock(): number {
   return Date.now() / 1000;
 }
@@ -525,6 +536,10 @@ export class WorldScene extends Phaser.Scene {
   /** Two views of the same avatar: one in the street, one in the room. */
   private outdoorAvatar!: AvatarView;
   private indoorAvatar!: AvatarView;
+  /** Draws the player's appearance into textures, a few frames at a time. */
+  private avatarArt!: AvatarArt;
+  /** What the player looks like. Saved locally until persistence (P8) holds it. */
+  private appearance!: AvatarAppearance;
   private interiorView!: InteriorView;
   private prompt!: InteractionPrompt;
   /**
@@ -592,7 +607,9 @@ export class WorldScene extends Phaser.Scene {
       if (path !== null) this.load.image(assetId, path);
     };
 
-    for (const { key } of avatarTextureKeys()) queue(key);
+    // The avatar itself is drawn from the player's appearance at runtime (`AvatarArt`);
+    // its ground shadow is the one avatar file, shared by every look.
+    queue(AVATAR_SHADOW_TEXTURE_KEY);
 
     for (const value of Object.values(STREET_TEXTURES)) {
       if (Array.isArray(value)) for (const key of value) queue(key);
@@ -836,8 +853,11 @@ export class WorldScene extends Phaser.Scene {
      * subtly wrong, and five extra images cost nothing next to a bug that only appears
      * on the second time you walk into a shop.
      */
-    this.outdoorAvatar = new AvatarView(this, gameplay.container, poses);
-    this.indoorAvatar = new AvatarView(this, this.interiorView.root, poses);
+    this.appearance = loadAppearance();
+    this.avatarArt = new AvatarArt(this);
+    this.avatarArt.prefetch(this.appearance);
+    this.outdoorAvatar = new AvatarView(this, gameplay.container, this.avatarArt, this.appearance, poses);
+    this.indoorAvatar = new AvatarView(this, this.interiorView.root, this.avatarArt, this.appearance, poses);
 
     this.prompt = new InteractionPrompt(this);
 
@@ -912,6 +932,20 @@ export class WorldScene extends Phaser.Scene {
 
     return {
       inventory: PLAYER_INVENTORY,
+
+      appearance: (): AvatarAppearance => this.appearance,
+      setAppearance: (look: AvatarAppearance): readonly string[] => {
+        const problems = appearanceProblems(look);
+        if (problems.length > 0) return problems;
+        this.appearance = look;
+        saveAppearance(look);
+        this.outdoorAvatar.setLook(look);
+        this.indoorAvatar.setLook(look);
+        // The old look's frames are dropped: a wardrobe session would otherwise leave a
+        // texture set behind for every outfit tried on.
+        this.avatarArt.keepOnly([look]);
+        return [];
+      },
 
       activeVehicle: (): ActiveVehicleView | null => {
         const instance = active();
@@ -2671,6 +2705,16 @@ export class WorldScene extends Phaser.Scene {
     const avatarPose = interpolatePose(this.previousAvatarPose, this.avatar, this.clock.alpha);
     const renderAvatar: AvatarSimState = { ...this.avatar, ...avatarPose };
 
+    /*
+     * A few milliseconds a frame for drawing avatar art. A new appearance appears at once
+     * in its first frame and fills in over the next few; the budget is what keeps putting
+     * on a new jacket from being a half-second hitch.
+     */
+    this.avatarArt.pump(AVATAR_ART_BUDGET_MS);
+    // Lit by the street outside, and by nothing but the room's own light indoors.
+    this.outdoorAvatar.setLighting(this.ambientVehicleTint);
+    this.indoorAvatar.setLighting(0xffffff);
+
     if (inside) {
       /*
        * A room stands on the HUD exactly as the street does, fitted to its own floor
@@ -2683,13 +2727,14 @@ export class WorldScene extends Phaser.Scene {
         scrollX,
         room === null ? this.groundY : groundScreenYFor(floorBand(room).bottomY),
       );
-      this.indoorAvatar.update(renderAvatar, entityCamera);
+      this.indoorAvatar.update(renderAvatar, entityCamera, deltaSeconds);
       this.outdoorAvatar.update({ ...renderAvatar, state: PlayerState.Driving }, entityCamera);
     } else {
       const visible = this.camera.visibleRangeM(scrollX);
       this.streamer.update(visible.fromM, visible.toM, CHUNK_BUILD_BUDGET_MS);
-      this.outdoorAvatar.update(renderAvatar, entityCamera);
+      this.outdoorAvatar.update(renderAvatar, entityCamera, deltaSeconds);
       this.indoorAvatar.update({ ...renderAvatar, state: PlayerState.Driving }, entityCamera);
+      this.seatOccupants();
       this.renderCars(entityCamera);
       /*
        * Last, and every frame. Depth *is* lateral position here, so a car changing lane
@@ -2865,6 +2910,28 @@ export class WorldScene extends Phaser.Scene {
       positionM: this.avatar.positionM + ahead * this.avatar.facing,
       lateralM: this.avatar.lateralM,
     };
+  }
+
+  /**
+   * Put the player in the seat of the car they are riding in, and nobody in any other.
+   *
+   * Only once they are in: getting in and out are drawn standing, by the avatar view, and
+   * the seated figure takes over when the door shuts. Drawn on the car's own canvas,
+   * masked to its glass, because the glass is the only place an occupant can be seen.
+   */
+  private seatOccupants(): void {
+    const riding = isRiding(this.avatar.state) ? this.avatar.vehicleId : null;
+    for (const vehicle of this.vehicles) {
+      if (vehicle.id !== riding) {
+        vehicle.view.setOccupants([]);
+        continue;
+      }
+      const role = this.avatar.seatRole === SeatRole.Passenger ? 'passenger' : 'driver';
+      const glassKey = vehicle.view.glassTextureKey;
+      const mask = glassKey === null ? null : opaqueMask(this, glassKey);
+      const key = this.avatarArt.occupant(this.appearance, vehicle.view.model, role, mask);
+      vehicle.view.setOccupants(key === null ? [] : [key]);
+    }
   }
 
   private renderCars(camera: CameraSnapshot): void {

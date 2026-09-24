@@ -29,6 +29,9 @@ importers:
       '@carstasy/audio-forge':
         specifier: workspace:*
         version: link:../../tools/audio-forge
+      '@carstasy/avatar-rig':
+        specifier: workspace:*
+        version: link:../../packages/avatar-rig
       '@carstasy/game-data':
         specifier: workspace:*
         version: link:../../packages/game-data
@@ -54,6 +57,15 @@ importers:
       vite:
         specifier: ^6.0.7
         version: 6.4.3(@types/node@22.20.1)(tsx@4.23.12)
+
+  packages/avatar-rig:
+    dependencies:
+      '@carstasy/game-data':
+        specifier: workspace:*
+        version: link:../game-data
+      '@carstasy/shared-types':
+        specifier: workspace:*
+        version: link:../shared-types
 
   packages/game-data:
     dependencies:
@@ -97,6 +109,9 @@ importers:
       '@carstasy/asset-validator':
         specifier: workspace:*
         version: link:../asset-validator
+      '@carstasy/avatar-rig':
+        specifier: workspace:*
+        version: link:../../packages/avatar-rig
       '@carstasy/game-data':
         specifier: workspace:*
         version: link:../../packages/game-data

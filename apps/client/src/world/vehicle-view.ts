@@ -72,7 +72,6 @@
 import Phaser from 'phaser';
 import type { ResolvedSpriteLayer, ResolvedVehicle } from '@carstasy/game-data';
 import {
-  PIXELS_PER_METER,
   VEHICLE_SHADOW_CONTRACT,
   getPaletteColour,
   partSpriteAssetId,
@@ -80,7 +79,8 @@ import {
 import type { Facing, PartSlot, VehicleModel } from '@carstasy/shared-types';
 import type { VehicleSimState } from '@carstasy/physics';
 import { WheelView } from './wheel-view.js';
-import { ambientLuma, emissiveGlowAlphaFor } from './ambient-light.js';
+import { emissiveGlowAlphaFor } from './ambient-light.js';
+import { shadowAlphaFor, shadowLiftScale } from './ground-shadow.js';
 import { wheelTextureKey } from './wheel-motion.js';
 
 /** White. What a tint means when nothing is tinting. */
@@ -187,7 +187,20 @@ export function vehicleTextureKeys(build: ResolvedVehicle): readonly string[] {
   keys.push(variant === null ? wheelTextureKey(build.model) : wheelTextureKey(build.model, variant));
   keys.push(shadowTextureKey(build.model));
   keys.push(backdropTextureKey(build.model));
+  keys.push(cabinTextureKey(build.model));
   return keys;
+}
+
+/**
+ * Where a vehicle's cabin lives: `sprites/base/cabin.png`. The seats, the wheel and the
+ * dash, drawn sparse, over the backdrop and under the people sitting in it.
+ *
+ * The backdrop has holes where the glass is, so what shows through a window is this, the
+ * occupants, and past them the street on the far side of the car. A vehicle with no cabin
+ * artwork simply shows the street.
+ */
+function cabinTextureKey(model: ResolvedVehicle['model']): string {
+  return `${model.id}_cabin`;
 }
 
 /**
@@ -211,66 +224,6 @@ function shadowTextureKey(model: ResolvedVehicle['model']): string {
   return `${model.id}_shadow`;
 }
 
-/**
- * How hard the ground shadow reads, from the ambient light already resolved for the
- * scene.
- *
- * Deliberately derived rather than plumbed. A shadow is the sun's doing, and the scene
- * has exactly one answer about the sun already — the ambient tint every other sprite is
- * multiplied by (The architecture invariant one world state drives everything). Taking the
- * shadow's strength from that tint's own brightness means midday casts a hard dark
- * shadow, dusk a faint one and midnight almost none, with no second daylight model to
- * disagree with the first.
- *
- * **Strength is the only thing the hour decides here**, because the shadow multiplies
- * the road rather than painting over it — see the blend mode where it is built. Its
- * colour comes out of whatever it is lying on, so there is nothing for an ambient tint
- * to correct and nothing to keep in step with the rest of the scene by hand.
- */
-function shadowAlphaFor(ambientTint: number): number {
-  const brightness = ambientLuma(ambientTint);
-  return SHADOW_MIN_ALPHA + (SHADOW_MAX_ALPHA - SHADOW_MIN_ALPHA) * brightness * brightness;
-}
-
-/**
- * Shadow opacity at midnight and at noon.
- *
- * Never zero at the bottom end: a car with no shadow at all detaches from the road and
- * reads as floating, even at night when the only light is a street lamp. The floor is
- * the contact patch that says "this thing is standing on the ground".
- *
- * Both were roughly half these values and the shadow read as a smudge — a ton and a half
- * of car standing on a grey suggestion. A cast shadow on a sunlit road is close to the
- * darkest thing in the frame, and the artwork is already drawn in the ink ramp, so the
- * honest place to spend the darkness is here rather than in a second, darker sprite.
- */
-const SHADOW_MIN_ALPHA = 0.3;
-const SHADOW_MAX_ALPHA = 0.82;
-
-/**
- * How far a car has to leave the ground before its shadow has faded out, native pixels.
- *
- * The visible proof that the shadow is not part of the car. A real one would also
- * spread and soften; it does neither, because scaling a pixel sprite by a fraction
- * resamples it (invariant 8) and a blurred shadow is not worth breaking the grid for.
- * Fading alone carries the height perfectly well over the metre or so of air anything
- * in this game actually gets.
- */
-const SHADOW_LIFT_FADE_PX = PIXELS_PER_METER * 1.5;
-
-/**
- * How much of the shadow survives a car being `liftPx` above the road.
- *
- * Reads the height off the gap between where the car is drawn and where its ground row
- * is, rather than taking an altitude of its own — there is one answer to "how high is
- * this car" and the renderer already has it in the two y values it was handed.
- */
-function shadowLiftScale(liftPx: number): number {
-  if (liftPx <= 0) return 1;
-  const remaining = 1 - liftPx / SHADOW_LIFT_FADE_PX;
-  return remaining < 0 ? 0 : remaining;
-}
-
 /** The fitted wheel's variant name, or `null` when the factory wheel is on. */
 function wheelVariantOf(build: ResolvedVehicle): string | null {
   const wheel = build.parts.find((part) => part.slot === 'wheel');
@@ -283,16 +236,17 @@ export class VehicleView {
   private wheels: WheelView | null = null;
   private shadow: Phaser.GameObjects.Image | null = null;
   private backdrop: Phaser.GameObjects.Image | null = null;
+  private cabin: Phaser.GameObjects.Image | null = null;
   /**
-   * Where a passenger would be drawn, under the glass.
+   * The people inside, drawn over the cabin and **under the bodywork**.
    *
-   * Empty for now, and deliberately built anyway. A window that is a translucent sheet
-   * over a cabin has exactly one place an occupant can go — between the two — and that
-   * place is a property of the layer stack, not of whatever avatar eventually stands in
-   * it. Leaving the seam out would have meant taking the stack apart later.
+   * Under every panel rather than just under the glass: an occupant texture is a whole
+   * seated person on the car's canvas, and the doors are what hide their legs. Only the
+   * glass is see-through, so only what is behind the glass shows — the same arrangement
+   * that makes the backdrop's holes work.
    */
-  private occupant: Phaser.GameObjects.Image | null = null;
-  private occupantKey: string | null = null;
+  private occupants: Phaser.GameObjects.Image[] = [];
+  private occupantKeys: readonly string[] = [];
   /** How far off the road the car is drawn, native pixels. Fades the shadow. */
   private liftPx = 0;
   private paintTint: number;
@@ -339,12 +293,14 @@ export class VehicleView {
     this.wheels?.destroy();
     this.shadow?.destroy();
     this.backdrop?.destroy();
-    this.occupant?.destroy();
+    this.cabin?.destroy();
+    for (const occupant of this.occupants) occupant.destroy();
     this.layers = [];
     this.wheels = null;
     this.shadow = null;
     this.backdrop = null;
-    this.occupant = null;
+    this.cabin = null;
+    this.occupants = [];
     this.container.removeAll(false);
 
     const { sprite } = this.build.model;
@@ -396,6 +352,17 @@ export class VehicleView {
       this.backdrop = this.scene.add.image(0, 0, backdropKey).setOrigin(originX, originY);
       this.container.add(this.backdrop);
     }
+    const cabinKey = cabinTextureKey(this.build.model);
+    if (this.scene.textures.exists(cabinKey)) {
+      this.cabin = this.scene.add.image(0, 0, cabinKey).setOrigin(originX, originY);
+      this.container.add(this.cabin);
+    }
+    for (const key of this.occupantKeys) {
+      if (!this.scene.textures.exists(key)) continue;
+      const occupant = this.scene.add.image(0, 0, key).setOrigin(originX, originY);
+      this.container.add(occupant);
+      this.occupants.push(occupant);
+    }
 
     for (const spec of this.build.spriteLayers) {
       if (spec.slot === 'wheel') {
@@ -420,18 +387,6 @@ export class VehicleView {
        * not been forged yet should leave the car looking stock, not broken.
        */
       if (!this.scene.textures.exists(spec.assetId)) continue;
-
-      /*
-       * Anything that goes *inside* the car goes in just before the glass, because the
-       * glass is the only layer you see through. One line, and it is the whole of what a
-       * passenger needs from the renderer.
-       */
-      if (spec.slot === 'window' && this.occupantKey !== null) {
-        this.occupant = this.scene.add
-          .image(0, 0, this.occupantKey)
-          .setOrigin(originX, originY);
-        this.container.add(this.occupant);
-      }
 
       const image = this.scene.add.image(0, 0, spec.assetId).setOrigin(originX, originY);
       if (spec.emissive) image.setBlendMode(Phaser.BlendModes.ADD);
@@ -498,16 +453,21 @@ export class VehicleView {
   }
 
   /**
-   * Put somebody in the car, or take them out.
+   * Who is sitting in the car: one texture per visible occupant, or none.
    *
-   * The texture is drawn on the shared canvas at the shared origin like every other
-   * layer, so a seated avatar needs no offsets — it is authored where it sits. Takes
-   * effect on the next rebuild, or immediately if the stack is already up.
+   * Each is drawn on the car's own canvas at its own origin like every other layer, so a
+   * seated avatar needs no offsets — it is drawn where it sits. Rebuilds the stack only
+   * when the list actually changes.
    */
-  setOccupant(textureKey: string | null): void {
-    if (textureKey === this.occupantKey) return;
-    this.occupantKey = textureKey;
+  setOccupants(textureKeys: readonly string[]): void {
+    if (textureKeys.length === this.occupantKeys.length && textureKeys.every((key, i) => key === this.occupantKeys[i])) return;
+    this.occupantKeys = [...textureKeys];
     this.assemble();
+  }
+
+  /** The texture of the glass this car is fitted with: the only place an occupant shows. */
+  get glassTextureKey(): string | null {
+    return this.build.spriteLayers.find((layer) => layer.slot === 'window')?.assetId ?? null;
   }
 
   /**
@@ -526,7 +486,8 @@ export class VehicleView {
       layer.glow?.setFlipX(flipped);
     }
     this.backdrop?.setFlipX(flipped);
-    this.occupant?.setFlipX(flipped);
+    this.cabin?.setFlipX(flipped);
+    for (const occupant of this.occupants) occupant.setFlipX(flipped);
     this.wheels?.render(0, 0, depth, facing);
 
     /*
@@ -606,7 +567,8 @@ export class VehicleView {
      * brightness through midnight would glow through the glass.
      */
     this.backdrop?.setTint(multiplyTint(NO_TINT, this.ambientTint));
-    this.occupant?.setTint(multiplyTint(NO_TINT, this.ambientTint));
+    this.cabin?.setTint(multiplyTint(NO_TINT, this.ambientTint));
+    for (const occupant of this.occupants) occupant.setTint(multiplyTint(NO_TINT, this.ambientTint));
     /*
      * The rims take exactly what an untinted panel takes: the world's light and the soot
      * on the car, and no paint — a wheel has its own finish and is never the body colour.
@@ -722,7 +684,8 @@ export class VehicleView {
     }
     this.wheels?.destroy();
     this.backdrop?.destroy();
-    this.occupant?.destroy();
+    this.cabin?.destroy();
+    for (const occupant of this.occupants) occupant.destroy();
     // Not a child of the container, so `container.destroy()` does not take it with it.
     this.shadow?.destroy();
     this.container.destroy();
