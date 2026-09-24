@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AVATAR_SHADOW_CONTRACT,
   PALETTE_HEX_SET,
   PART_CATALOGUE,
   SEDAN_001_STOCK_PARTS,
@@ -15,6 +16,7 @@ import {
 import type { PartSlot } from '@carstasy/shared-types';
 import { decodePng } from '@carstasy/asset-validator';
 import { PixelCanvas } from '../src/canvas.js';
+import { forgeAvatarSet, forgeAvatarShadow } from '../src/avatars/avatar-shadow.js';
 import { encodePng } from '../src/png.js';
 import { buildVehicleMetadata, serializeMetadata } from '../src/metadata.js';
 import {
@@ -24,6 +26,7 @@ import {
   assembleSedanBody,
   forgeSedanBackdrop,
   forgeSedanBodyDrawing,
+  forgeSedanCabin,
   forgeSedanPanels,
   forgeSedanShadow,
   forgeSedanSprites,
@@ -423,6 +426,40 @@ describe('sedan_001 sprite set', () => {
     }
   });
 
+  it('leaves the glass open, so the cabin, the people in it and the street beyond show through', () => {
+    /*
+     * The backdrop used to fill the windows as a flat dark cabin, and the glass was a grey
+     * sheet over a black one. Now it has a hole wherever there is glass: not one backdrop
+     * pixel may sit under a window pixel.
+     */
+    const glass = panels.get('window') as PixelCanvas;
+    const backdrop = forgeSedanBackdrop();
+    let covered = 0;
+    let glassPixels = 0;
+    for (let y = 0; y < glass.height; y++) {
+      for (let x = 0; x < glass.width; x++) {
+        if (!glass.isOpaque(x, y)) continue;
+        glassPixels++;
+        if (backdrop.isOpaque(x, y)) covered++;
+      }
+    }
+    expect(glassPixels).toBeGreaterThan(1000);
+    expect(covered).toBe(0);
+  });
+
+  it('seats its occupants inside the car, and draws the cabin inside its silhouette', () => {
+    const master = forgeSedanBodyDrawing();
+    for (const [role, seat] of Object.entries(model.sprite.seatPoints ?? {})) {
+      expect(master.isOpaque(seat.x, seat.y), role).toBe(true);
+    }
+    const cabin = forgeSedanCabin();
+    const bounds = cabin.contentBounds();
+    expect(bounds).not.toBeNull();
+    expect(bounds!.x).toBeGreaterThanOrEqual(SEDAN_GEOMETRY.bodyLeft);
+    expect(bounds!.x + bounds!.width - 1).toBeLessThanOrEqual(SEDAN_GEOMETRY.bodyRight);
+    expect(bounds!.y).toBeGreaterThanOrEqual(SEDAN_GEOMETRY.bodyTop);
+  });
+
   it('draws the headlight ahead of the taillight on the right-facing sprite', () => {
     const head = (panels.get('headlight') as PixelCanvas).contentBounds() as { x: number };
     const tail = (panels.get('taillight') as PixelCanvas).contentBounds() as { x: number };
@@ -456,6 +493,29 @@ describe('sedan_001 sprite set', () => {
     const filled = forgeSedanBodyDrawing().opaqueCount();
     expect(filled).toBeGreaterThan(15000);
     expect(filled).toBeLessThan(25000);
+  });
+});
+
+describe('avatar shadow', () => {
+  it('is the one avatar file, on its own sheet', () => {
+    expect([...forgeAvatarSet().keys()]).toEqual(['shadow/ground.png']);
+    const shadow = forgeAvatarShadow();
+    expect(shadow.width).toBe(AVATAR_SHADOW_CONTRACT.width);
+    expect(shadow.height).toBe(AVATAR_SHADOW_CONTRACT.height);
+  });
+
+  it('is a footprint centred on the feet, straddling the contact line', () => {
+    const shadow = forgeAvatarShadow();
+    const bounds = shadow.contentBounds() as { x: number; width: number; y: number; height: number };
+    // Wider than a stance, narrower than the sheet.
+    expect(bounds.width).toBeGreaterThan(0.5 * PIXELS_PER_METER);
+    expect(bounds.width).toBeLessThan(shadow.width);
+    // Symmetric about the origin, so mirroring it for a left-facing avatar moves nothing.
+    expect(bounds.x + bounds.width / 2).toBe(AVATAR_SHADOW_CONTRACT.originX);
+    // Mostly behind the feet (above the contact line), a little in front of them.
+    expect(bounds.y).toBeLessThan(AVATAR_SHADOW_CONTRACT.originY);
+    expect(bounds.y + bounds.height - 1).toBeGreaterThanOrEqual(AVATAR_SHADOW_CONTRACT.originY);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(shadow.height);
   });
 });
 

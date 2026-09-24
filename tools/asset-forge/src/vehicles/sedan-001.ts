@@ -208,9 +208,77 @@ export function assembleSedanBody(panels: Map<PartSlot, PixelCanvas>): PixelCanv
  */
 export function forgeSedanBackdrop(): PixelCanvas {
   const canvas = new PixelCanvas(CONTRACT.canvasWidth, CONTRACT.canvasHeight);
+  /*
+   * With a hole wherever there is glass. The backdrop used to fill the windows too, as a
+   * flat dark cabin, which made the glass a grey sheet over a black one: nobody inside,
+   * nothing beyond. Cut out, the glass shows whatever is behind it — the cabin sprite, the
+   * people in the seats, and past them the street on the far side of the car.
+   */
+  const glass = glassMask();
   eachPixel(BACKDROP_RUNS, CONTRACT.canvasWidth, CONTRACT.canvasHeight, (x, y, run) => {
+    if (glass.isOpaque(x, y)) return;
     canvas.plot(x, y, BACKDROP_COLOURS[run.colour] as string);
   });
+  return canvas;
+}
+
+/** Every pixel the stock glass covers. */
+function glassMask(): PixelCanvas {
+  const window = forgeSedanPanels().get('window');
+  if (window === undefined) throw new Error('seiran: the cut has no window panel');
+  return window;
+}
+
+/**
+ * What is inside the car, seen through the glass: the seats, the steering wheel, the top
+ * of the dash.
+ *
+ * Sparse on purpose. A cabin drawn solid would put the old black sheet straight back; this
+ * is the handful of shapes that say "inside of a car" and nothing between them, so the far
+ * windows and the street beyond them still show. Everything is placed from the vehicle's
+ * own seat points, and only what lands under the glass can be seen — the rest is behind
+ * the bodywork, which is drawn over it.
+ */
+export function forgeSedanCabin(): PixelCanvas {
+  const canvas = new PixelCanvas(CONTRACT.canvasWidth, CONTRACT.canvasHeight);
+  const seats = VEHICLE_SEDAN_001.sprite.seatPoints ?? {};
+  const seatBack = (hip: { x: number; y: number }): void => {
+    // A seat back reclined like the occupant who sits in it: from behind the hip, up and
+    // back, with a headrest standing on it.
+    for (let row = 0; row <= 38; row++) {
+      const y = hip.y - 4 - row;
+      const x0 = Math.round(hip.x - 6 - row * 0.29);
+      for (let dx = 0; dx < 7; dx++) {
+        const edge = dx === 0 || dx === 6;
+        canvas.plot(x0 + dx, y, edge ? 'cloth_charcoal_00' : dx < 3 ? 'cloth_charcoal_02' : 'cloth_charcoal_01');
+      }
+    }
+    const headX = Math.round(hip.x - 6 - 38 * 0.29) - 1;
+    const headY = hip.y - 4 - 38 - 9;
+    for (let y = 0; y < 9; y++) {
+      for (let x = 0; x < 8; x++) {
+        const corner = (y === 0 || y === 8) && (x === 0 || x === 7);
+        if (corner) continue;
+        const edge = y === 0 || y === 8 || x === 0 || x === 7;
+        canvas.plot(headX + x, headY + y, edge ? 'cloth_charcoal_00' : y < 3 ? 'cloth_charcoal_02' : 'cloth_charcoal_01');
+      }
+    }
+  };
+  if (seats.driver !== undefined) seatBack(seats.driver);
+  if (seats.passenger !== undefined) seatBack(seats.passenger);
+
+  if (seats.driver !== undefined) {
+    // The wheel, edge-on: a thin rim tilted back towards the driver, on its column. Fixed
+    // to the car, not to the seat: sliding the seat back leaves the wheel where it is.
+    const wheel = { x: 299, y: 164 };
+    canvas.line(wheel.x + 3, wheel.y + 8, wheel.x - 3, wheel.y - 8, 'ink_02');
+    canvas.line(wheel.x + 4, wheel.y + 8, wheel.x - 2, wheel.y - 8, 'ink_03');
+    canvas.plot(wheel.x - 2, wheel.y - 7, 'neutral_01');
+    canvas.line(wheel.x + 3, wheel.y + 2, wheel.x + 13, wheel.y + 6, 'ink_02');
+    // The top of the dash, under the windscreen.
+    canvas.line(wheel.x + 2, wheel.y - 1, wheel.x + 24, wheel.y - 4, 'ink_03');
+    canvas.line(wheel.x + 2, wheel.y, wheel.x + 24, wheel.y - 3, 'ink_02');
+  }
   return canvas;
 }
 
@@ -431,6 +499,7 @@ export function forgeSedanSprites(): Map<string, PixelCanvas> {
   const files = new Map<string, PixelCanvas>();
   files.set('sprites/base/shadow.png', forgeSedanShadow());
   files.set('sprites/base/backdrop.png', forgeSedanBackdrop());
+  files.set('sprites/base/cabin.png', forgeSedanCabin());
   for (const [slot, canvas] of forgeSedanPanels()) {
     files.set(`sprites/components/${slot}/${stockVariant(slot)}.png`, canvas);
   }

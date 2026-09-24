@@ -18,12 +18,12 @@ import { forgeSedanSprites } from './vehicles/sedan-001.js';
 import { forgeRoadSet } from './roads/road-set.js';
 import { forgeJunctionSet } from './roads/junction.js';
 import { forgeBuildingKit } from './buildings/building-kit.js';
-import { forgeAvatarSet } from './avatars/avatar-set.js';
 import { forgeHollywoodParallax } from './environment/hollywood-parallax.js';
 import { forgeHollywoodProps } from './environment/hollywood-props.js';
 import { forgeLosAngelesParallax } from './environment/losangeles-parallax.js';
 import { forgePartIcons } from './ui/part-icons.js';
 import { forgePickupSet } from './props/pickup.js';
+import { forgeAvatarSet } from './avatars/avatar-shadow.js';
 import type { PixelCanvas } from './canvas.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -40,7 +40,6 @@ const SHARED_GENERATORS: readonly [string, () => Map<string, PixelCanvas>][] = [
   ['roads', forgeRoadSet],
   ['roads', forgeJunctionSet],
   ['buildings', forgeBuildingKit],
-  ['avatars', forgeAvatarSet],
   ['environment', forgeLosAngelesParallax],
   ['environment', forgeHollywoodParallax],
   ['environment', forgeHollywoodProps],
@@ -49,6 +48,8 @@ const SHARED_GENERATORS: readonly [string, () => Map<string, PixelCanvas>][] = [
   ['UI', forgePartIcons],
   // Markers for parts and items lying in the street.
   ['props', forgePickupSet],
+  // The avatar's ground shadow. The figure itself is drawn at runtime by the rig.
+  ['avatars', forgeAvatarSet],
 ];
 
 interface WriteReport {
@@ -111,7 +112,7 @@ async function main(): Promise<number> {
   }
 
   /*
-   * Shared sets — roads, and the building, avatar and parallax kits after them — are
+   * Shared sets — roads, and the building and parallax kits after them — are
    * not owned by any one entity, so they are written straight into their category
    * directory. The validator derives their ids from that path, which is why the
    * directory layout *is* the naming convention (SRS §39).
