@@ -62,6 +62,14 @@ describe('vehicleWeight', () => {
 });
 
 describe('blendTargets', () => {
+  it('slides the framing from centred to corner across the animation', () => {
+    const on: CameraTarget = { positionM: 0, velocityMs: 0, altitudeM: 0, facing: 1, vehicleWeight: 0 };
+    const car: CameraTarget = { positionM: 2, velocityMs: 0, altitudeM: 0, facing: 1, vehicleWeight: 1 };
+    expect(blendTargets(on, car, 0).vehicleWeight).toBe(0);
+    expect(blendTargets(on, car, 0.25).vehicleWeight).toBeCloseTo(0.25, 9);
+    expect(blendTargets(on, car, 1).vehicleWeight).toBe(1);
+  });
+
   it('interpolates position, so the camera never jumps between two bodies', () => {
     /*
      * The failure this exists for: switching targets on the tick the seat is taken

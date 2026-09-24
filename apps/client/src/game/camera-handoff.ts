@@ -71,6 +71,16 @@ export function blendTargets(
      */
     velocityMs: blend >= 0.5 ? vehicle.velocityMs : avatar.velocityMs,
     facing: blend >= 0.5 ? vehicle.facing : avatar.facing,
+    dynamics: blend >= 0.5 ? vehicle.dynamics ?? null : avatar.dynamics ?? null,
+    /*
+     * The framing, by contrast, *is* blended: it is what slides the body from the
+     * centre of the frame (on foot) into the corner (driving) across the animation.
+     */
+    vehicleWeight: lerp(avatar.vehicleWeight ?? 0, vehicle.vehicleWeight ?? 1, blend),
+    screenYPx:
+      avatar.screenYPx === undefined || vehicle.screenYPx === undefined
+        ? (vehicle.screenYPx ?? avatar.screenYPx)
+        : lerp(avatar.screenYPx, vehicle.screenYPx, blend),
   };
 }
 
