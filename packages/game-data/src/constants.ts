@@ -487,11 +487,61 @@ export const AIR_DENSITY_KGM3 = 1.225;
 // ---------------------------------------------------------------------------
 
 /**
- * There is **no dynamic zoom**. Zoom below 1.0 breaks integer pixel alignment and
- * violates the nearest-neighbour contract. Speed is communicated by a
- * forward look-ahead offset, motion smear and audio instead.
+ * The default mode's zoom: 1:1, art pixels on whole screen pixels.
+ *
+ * The dynamic and cursor modes range either side of it, from {@link CAMERA_ZOOM_MIN} to
+ * {@link CAMERA_ZOOM_MAX}. Below 1 the view shows more world than one frame, so the
+ * scene lays the world out wider and taller than the frame by the headroom the minimum
+ * needs (`game/camera.ts`), and art shrinks below one screen pixel per art pixel —
+ * nearest-neighbour, so still crisp, but not every pixel lands the same size. That
+ * trade was chosen on 2026-09-24 for the range it buys.
  */
 export const CAMERA_ZOOM = 1;
+/** Furthest the dynamic and cursor modes pull back. Shows 1/0.6 = 1.67x the frame. */
+export const CAMERA_ZOOM_MIN = 0.6;
+/** Closest the dynamic and cursor modes zoom in. */
+export const CAMERA_ZOOM_MAX = 2;
+/**
+ * The dynamic mode at rest, before any nudge. A gentle close-up rather than a deep one:
+ * from here the progressive pull-back puts 100 km/h at about 1.14x and 200 km/h at 1:1,
+ * and there is still room above for braking and the clutch to lunge into.
+ */
+export const CAMERA_DYNAMIC_REST_ZOOM = 1.25;
+/**
+ * Where the dynamic mode holds the body vertically, as a fraction of the way down the
+ * world above the HUD. Below the middle, so more of the view is what is *above* the
+ * street — the buildings, the skyline and the sky — rather than the kerb in front of it.
+ */
+export const CAMERA_DYNAMIC_BODY_ROW = 0.68;
+/**
+ * Furthest the dynamic mode pulls back, however hard the car is driven. Tighter than
+ * {@link CAMERA_ZOOM_MIN} on purpose: stretched further than this the street reads as a
+ * model, and the car as a toy on it. The cursor mode's wheel keeps the full range.
+ */
+export const CAMERA_DYNAMIC_ZOOM_MIN = 0.8;
+/**
+ * The top of the dynamic mode's speed scale, m/s (360 km/h). Zoom and shake are both
+ * progressive curves of speed against this: gentle through town and motorway speeds,
+ * building through the ones a tuned car reaches, and only fully out and fully violent
+ * up here. A scale that topped out at ordinary top speeds would have nowhere left to go.
+ */
+export const CAMERA_DYNAMIC_FULL_SPEED_MS = 100;
+/** Rate the zoom chases its target. Slow: a zoom that follows every lift reads as seasickness. */
+export const CAMERA_ZOOM_SMOOTHING = 1.6;
+/** Largest dynamic-mode shake, native pixels, before overscan clamps it. Reached near full speed. */
+export const CAMERA_SHAKE_MAX_PX = 8;
+/** Speed at which wind streaks start to show, m/s (~72 km/h). */
+export const CAMERA_WIND_ONSET_MS = 20;
+/**
+ * Default-mode rest anchor, as a fraction of the frame width from the edge *behind* the
+ * vehicle. Pushes the car into the rear corner so most of the frame is road ahead.
+ */
+export const CAMERA_VEHICLE_ANCHOR_FRACTION = 0.18;
+/**
+ * Closest the cursor-mode lean lets the followed body get to either frame edge, as a
+ * fraction of the frame width. Keeps the player on screen however far the mouse goes.
+ */
+export const CAMERA_CURSOR_EDGE_FRACTION = 0.14;
 
 /** Speed at which the camera look-ahead reaches its maximum, m/s (~144 km/h). */
 export const CAMERA_LOOKAHEAD_FULL_SPEED_MS = 40;

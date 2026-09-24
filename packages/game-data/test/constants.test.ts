@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { VEHICLE_SIZE_CLASSES } from '@carstasy/shared-types';
 import {
+  CAMERA_DYNAMIC_REST_ZOOM,
   CAMERA_ZOOM,
+  CAMERA_ZOOM_MAX,
+  CAMERA_ZOOM_MIN,
   CHUNK_WIDTH_M,
   CHUNK_WIDTH_PX,
   FIXED_TIMESTEP_HZ,
@@ -45,9 +48,12 @@ describe('canonical constants', () => {
     expect(Number.isInteger(TICKS_PER_SERVER_BROADCAST)).toBe(true);
   });
 
-  it('pins the camera at 1:1 zoom', () => {
-    // Any zoom other than 1 breaks integer pixel alignment.
+  it('keeps the default camera at 1:1 and the zoom range around it', () => {
     expect(CAMERA_ZOOM).toBe(1);
+    expect(CAMERA_ZOOM_MIN).toBeGreaterThan(0);
+    expect(CAMERA_ZOOM_MIN).toBeLessThan(CAMERA_ZOOM);
+    expect(CAMERA_ZOOM_MAX).toBeGreaterThan(CAMERA_ZOOM);
+    expect(CAMERA_DYNAMIC_REST_ZOOM).toBeLessThanOrEqual(CAMERA_ZOOM_MAX);
   });
 
   it('converts between metres and pixels reversibly', () => {
