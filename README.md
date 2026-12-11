@@ -1,6 +1,11 @@
 # Carstasy
 
-A 2D side-view pixel-art open-world driving game built with TypeScript, Phaser 3, and Web Audio. Drive, walk, own and customize modular vehicles, and explore stylized real-world regions running on their real local time and weather — with manual transmission and clutch control as a core skill mechanic.
+A 2D side-view pixel-art open-world driving game built with TypeScript, Phaser 3, and Web Audio. Drive, walk, own and customize modular vehicles, and explore stylized real-world regions running on their real local time and weather with manual transmission and clutch control as a core skill mechanic.
+
+## Status: Work In Progress
+
+## Preview
+![Preview](preview/demo.png)
 
 ## Workspace Layout
 
