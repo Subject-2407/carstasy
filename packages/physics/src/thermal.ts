@@ -166,11 +166,16 @@ export interface EngineThermalInput {
   deltaSeconds: number;
 }
 
+/** Share of still-air block cooling that persists even with the thermostat shut. */
+const BLOCK_PASSIVE_COOLING_FRACTION = 0.15;
+
 export function stepEngineTemperature(spec: ThermalSpec, input: EngineThermalInput): number {
   const opening = thermostatOpening(input.temperatureC, spec.engineOperatingC);
+  const stillAirOpening =
+    BLOCK_PASSIVE_COOLING_FRACTION + (1 - BLOCK_PASSIVE_COOLING_FRACTION) * opening;
   const coolingWPerK =
-    opening *
-    (spec.engineCoolingKwPerK + spec.engineCoolingRamKwPerKPerMs * Math.abs(input.speedMs)) *
+    (spec.engineCoolingKwPerK * stillAirOpening +
+      spec.engineCoolingRamKwPerKPerMs * Math.abs(input.speedMs) * opening) *
     KW_TO_W;
   return integrateTemperature(
     input.temperatureC,

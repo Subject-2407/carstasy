@@ -166,8 +166,12 @@ export function laneChangeSpeedMs(input: {
       : clamp01(input.peakFrictionCoefficient / input.referenceFrictionCoefficient);
 
   const speed = Math.abs(input.velocityMs);
-  const lowSpeedAgility =
-    1 + LOW_SPEED_AGILITY_BONUS * Math.exp(-speed / LOW_SPEED_AGILITY_REFERENCE_MS);
+  // Rational Taylor decay matching e^(-x) for x >= 0 without Math.exp, keeping lateral
+  // integration bit-identical across JavaScript engines.
+  const x = speed / LOW_SPEED_AGILITY_REFERENCE_MS;
+  const x2 = x * x;
+  const decay = 1 / (1 + x + 0.5 * x2 + (x2 * x) / 6 + (x2 * x2) / 24);
+  const lowSpeedAgility = 1 + LOW_SPEED_AGILITY_BONUS * decay;
   const forwardCap = speed * MAX_LATERAL_TO_FORWARD_RATIO * lowSpeedAgility;
 
   const tractionHeadroom = 1 - TRACTION_COUPLING_RATIO * clamp01(input.longitudinalGripUtilisation);

@@ -9,17 +9,18 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { NEUTRAL_INPUT_FRAME } from '@carstasy/shared-types';
+import { NEUTRAL_INPUT_FRAME, SurfaceType, VehicleMotionState } from '@carstasy/shared-types';
 import {
   FIXED_TIMESTEP_SECONDS,
   PART_CATALOGUE,
   REFERENCE_AIR_TEMPERATURE_C,
   VEHICLE_SEDAN_001 as model,
   fitPart,
+  getPart,
   resolveVehicleBuild,
 } from '@carstasy/game-data';
 import type { InductionSpec, InputFrame } from '@carstasy/shared-types';
-import { DRY_ASPHALT_ENVIRONMENT } from '../src/surface.js';
+import { DRY_ASPHALT_ENVIRONMENT, resolveGrip } from '../src/surface.js';
 import { createVehicleSimState, hashVehicleSimState } from '../src/state.js';
 import { stepVehicle } from '../src/step.js';
 import { engineRpmForWheelOmega, resolveTotalRatio } from '../src/driveline.js';
@@ -526,5 +527,156 @@ describe('determinism of the new state', () => {
       return hashVehicleSimState(state);
     };
     expect(play()).toBe(play());
+  });
+});
+
+describe('realism regressions', () => {
+  it('makes wet tyres beat slicks in rain, off-road tyres beat slicks on dirt/mud, and cold slicks worse than street', () => {
+    const withTyre = (id: string) =>
+      resolveVehicleBuild(model, fitPart(model.stockParts, getPart(id))).model;
+    const slick = withTyre('part_tyre_racing_slick');
+    const wet = withTyre('part_tyre_wet');
+    const offRoad = withTyre('part_tyre_off_road');
+    const street = withTyre('part_tyre_street');
+
+    const effectiveGrip = (spec: typeof model, surface: SurfaceType, tempC: number) => {
+      const thermalScale = tyreTemperatureGrip(tempC, spec.thermal);
+      return resolveGrip(spec.tyres, { surface, gripMultiplier: 1, slopeRatio: 0 }, { gripScale: thermalScale })
+        .peakFrictionCoefficient;
+    };
+
+    // Rain: wet tyres easily beat racing slicks (both cold and warm).
+    expect(effectiveGrip(wet, SurfaceType.WetAsphalt, 20)).toBeGreaterThan(
+      effectiveGrip(slick, SurfaceType.WetAsphalt, 20),
+    );
+    expect(effectiveGrip(wet, SurfaceType.WetAsphalt, 45)).toBeGreaterThan(
+      effectiveGrip(slick, SurfaceType.WetAsphalt, 90),
+    );
+
+    // Loose surfaces: off-road tyres beat racing slicks on dirt and mud.
+    expect(effectiveGrip(offRoad, SurfaceType.Dirt, 45)).toBeGreaterThan(
+      effectiveGrip(slick, SurfaceType.Dirt, 90),
+    );
+    expect(effectiveGrip(offRoad, SurfaceType.Mud, 45)).toBeGreaterThan(
+      effectiveGrip(slick, SurfaceType.Mud, 90),
+    );
+
+    // Cold slicks (20 C) are genuinely sketchy — worse than street rubber until warmed.
+    expect(effectiveGrip(slick, SurfaceType.Asphalt, 20)).toBeLessThan(
+      effectiveGrip(street, SurfaceType.Asphalt, 20),
+    );
+    expect(effectiveGrip(slick, SurfaceType.Asphalt, 90)).toBeGreaterThan(
+      effectiveGrip(street, SurfaceType.Asphalt, 75),
+    );
+  });
+
+  it('fires the blow-off valve on a real multi-tick throttle lift from WOT', () => {
+    const turboModel = resolveVehicleBuild(
+      model,
+      fitPart(
+        fitPart(model.stockParts, getPart('part_fuel_system_uprated_pump')),
+        getPart('part_forced_induction_turbo_small'),
+      ),
+    ).model;
+    let state = createVehicleSimState(turboModel, {
+      gear: 3,
+      clutchEngagement: 1,
+      velocityMs: 28,
+      wheelAngularVelocity: 28 / turboModel.tyres.radiusM,
+      engineRpm: 5000,
+      effectiveThrottle: 1,
+      boostBar: turboModel.induction.peakBoostBar,
+    });
+    let blewOff = false;
+    for (let i = 0; i < 15; i++) {
+      const res = stepVehicle(state, frame({ throttle: 0 }), turboModel, DRY, DT);
+      if (res.telemetry.blowOff) blewOff = true;
+      state = res.state;
+    }
+    expect(blewOff).toBe(true);
+  });
+
+  it('refuses to spool boost with the engine off and refuses nitrous at zero throttle', () => {
+    const turboModel = resolveVehicleBuild(
+      model,
+      fitPart(
+        fitPart(model.stockParts, getPart('part_fuel_system_uprated_pump')),
+        getPart('part_forced_induction_turbo_small'),
+      ),
+    ).model;
+    const dead = createVehicleSimState(turboModel, {
+      engineRunning: false,
+      gear: 3,
+      clutchEngagement: 1,
+      velocityMs: 30,
+      wheelAngularVelocity: 30 / turboModel.tyres.radiusM,
+      engineRpm: 5000,
+      boostBar: 0,
+    });
+    const deadRun = run(dead, { throttle: 1 }, 30, DRY, turboModel);
+    expect(deadRun.state.boostBar).toBe(0);
+
+    const bottle = { durationSeconds: 6, torqueGainNm: 90, heatKw: 22, minRpm: 2800, extraDrawMjPerSecond: 0.09 };
+    const closedThrottle = stepNitrous(
+      bottle,
+      { requested: true, charge: 1, engineRpm: 5000, engineRunning: true, throttle: 0 },
+      false,
+      DT,
+    );
+    expect(closedThrottle.active).toBe(false);
+    expect(closedThrottle.torqueNm).toBe(0);
+  });
+
+  it('warms an idling engine and lets a switched-off engine cool below thermostat shutoff', () => {
+    const idling = run(createVehicleSimState(model, { engineTemperatureC: 20 }), {}, 300);
+    expect(idling.state.engineTemperatureC).toBeGreaterThan(20);
+
+    const parkedOff = run(
+      createVehicleSimState(model, { engineRunning: false, engineRpm: 0, engineTemperatureC: 75 }),
+      {},
+      600,
+    );
+    expect(parkedOff.state.engineTemperatureC).toBeLessThan(75);
+  });
+
+  it('accumulates clutch and tyre integral wear independent of tick size', () => {
+    const clean = {
+      cosmetic: 0,
+      engine: 0,
+      transmission: 0,
+      brakes: 0,
+      suspension: 0,
+      tyres: 0,
+      brokenLights: [] as readonly string[],
+    };
+    const oneStep = accumulateWear(
+      clean,
+      { engineHeatStress: 0, brakeHeatStress: 0, clutchSlipEnergyJ: 6000, tyreScrubM: 6, overRevRpm: 0 },
+      1,
+      1,
+    );
+    let sixtySteps = clean;
+    for (let i = 0; i < 60; i++) {
+      sixtySteps = accumulateWear(
+        sixtySteps,
+        { engineHeatStress: 0, brakeHeatStress: 0, clutchSlipEnergyJ: 100, tyreScrubM: 0.1, overRevRpm: 0 },
+        1,
+        1 / 60,
+      );
+    }
+    expect(sixtySteps.transmission).toBeCloseTo(oneStep.transmission, 9);
+    expect(sixtySteps.tyres).toBeCloseTo(oneStep.tyres, 9);
+  });
+
+  it('breaks rear traction into Drift when pulling the handbrake at speed on FWD', () => {
+    const cruising = createVehicleSimState(model, {
+      gear: 3,
+      clutchEngagement: 1,
+      velocityMs: 20,
+      wheelAngularVelocity: 20 / model.tyres.radiusM,
+      engineRpm: 3500,
+    });
+    const pulled = stepVehicle(cruising, frame({ handbrake: true }), model, DRY, DT);
+    expect(pulled.state.motionState).toBe(VehicleMotionState.Drift);
   });
 });

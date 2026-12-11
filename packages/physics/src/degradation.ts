@@ -201,19 +201,26 @@ export function accumulateWear(
   deltaSeconds: number,
 ): VehicleDamage {
   const resilience = structuralToughness > 0 ? 1 / structuralToughness : 1;
-  const add = (current: number, amount: number): number =>
-    clamp01(current + amount * resilience * deltaSeconds);
+  const addRate = (current: number, perSecond: number): number =>
+    clamp01(current + perSecond * resilience * deltaSeconds);
+  // `clutchSlipEnergyJ` and `tyreScrubM` are already integrated across the tick in `step.ts`,
+  // so multiplying them by `deltaSeconds` again would make wear scale with dt^2.
+  const addIntegral = (current: number, amount: number): number =>
+    clamp01(current + amount * resilience);
 
   return {
     ...damage,
-    engine: add(
+    engine: addRate(
       damage.engine,
       stress.engineHeatStress * WEAR_PER_SECOND.engineHeat +
         stress.overRevRpm * WEAR_PER_SECOND.overRev,
     ),
-    transmission: add(damage.transmission, stress.clutchSlipEnergyJ * WEAR_PER_SECOND.clutchSlip),
-    brakes: add(damage.brakes, stress.brakeHeatStress * WEAR_PER_SECOND.brakeHeat),
-    tyres: add(damage.tyres, stress.tyreScrubM * WEAR_PER_SECOND.tyreScrub),
+    transmission: addIntegral(
+      damage.transmission,
+      stress.clutchSlipEnergyJ * WEAR_PER_SECOND.clutchSlip,
+    ),
+    brakes: addRate(damage.brakes, stress.brakeHeatStress * WEAR_PER_SECOND.brakeHeat),
+    tyres: addIntegral(damage.tyres, stress.tyreScrubM * WEAR_PER_SECOND.tyreScrub),
   };
 }
 

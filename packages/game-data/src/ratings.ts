@@ -15,6 +15,7 @@ import type {
   DifferentialSpec,
   DriveType,
   EngineSpec,
+  InductionSpec,
   TransmissionSpec,
   TyreSpec,
   VehicleClass,
@@ -47,21 +48,30 @@ export interface RatingInputs {
    * fitting one.
    */
   differential: DifferentialSpec;
+  /** Optional forced-induction spec so boosted builds reflect their real output. */
+  induction?: InductionSpec;
 }
 
-const torqueAt = (engine: EngineSpec, rpm: number): number =>
+const steadyBoostScale = (induction: InductionSpec | undefined, rpm: number): number => {
+  if (induction === undefined || induction.peakBoostBar <= 0) return 1;
+  const band = Math.max(1, induction.spoolThresholdRpm * 0.5);
+  const authority = clamp01((rpm - induction.spoolThresholdRpm) / band);
+  return 1 + (induction.peakTorqueScale - 1) * authority;
+};
+
+const torqueAt = (engine: EngineSpec, rpm: number, induction?: InductionSpec): number =>
   samplePiecewiseLinear(
     engine.torqueCurve,
     rpm,
     (point) => point.rpm,
     (point) => point.torqueNm,
-  );
+  ) * steadyBoostScale(induction, rpm);
 
 /** Peak crankshaft power in watts, found by sampling the curve. */
-export function computePeakPowerW(engine: EngineSpec): number {
+export function computePeakPowerW(engine: EngineSpec, induction?: InductionSpec): number {
   let best = 0;
   for (let rpm = engine.idleRpm; rpm <= engine.redlineRpm; rpm += 50) {
-    const power = (torqueAt(engine, rpm) * rpm * Math.PI) / 30;
+    const power = (torqueAt(engine, rpm, induction) * rpm * Math.PI) / 30;
     if (power > best) best = power;
   }
   return best;
@@ -78,7 +88,7 @@ export function computeTopSpeedMs(inputs: RatingInputs): {
   topSpeedMs: number;
   limitedBy: 'gearing' | 'drag';
 } {
-  const { chassis, engine, transmission, tyres } = inputs;
+  const { chassis, engine, transmission, tyres, induction } = inputs;
   const topRatio =
     (transmission.forwardRatios[transmission.forwardRatios.length - 1] as number) *
     transmission.finalDriveRatio;
@@ -99,7 +109,8 @@ export function computeTopSpeedMs(inputs: RatingInputs): {
     }
 
     const wheelPower =
-      ((torqueAt(engine, engineRpm) * engineRpm * Math.PI) / 30) * transmission.drivetrainEfficiency;
+      ((torqueAt(engine, engineRpm, induction) * engineRpm * Math.PI) / 30) *
+      transmission.drivetrainEfficiency;
     const dragPower = 0.5 * AIR_DENSITY_KGM3 * chassis.dragAreaM2 * speed * speed * speed;
     const rollingPower =
       tyres.rollingResistanceCoefficient * chassis.massKg * GRAVITY_MS2 * speed;
@@ -132,13 +143,14 @@ export function computeLaunchAccelerationMs2(inputs: RatingInputs): {
   accelerationMs2: number;
   limitedBy: 'engine' | 'traction';
 } {
-  const { chassis, engine, transmission, tyres, driveType, differential } = inputs;
+  const { chassis, engine, transmission, tyres, driveType, differential, induction } = inputs;
   const firstRatio = (transmission.forwardRatios[0] as number) * transmission.finalDriveRatio;
 
-  // Engine limit at the torque peak, which is what a launch settles onto.
+  // Engine limit at the torque peak (including steady-state boost), which a launch settles onto.
   let peakTorque = 0;
   for (const point of engine.torqueCurve) {
-    if (point.torqueNm > peakTorque) peakTorque = point.torqueNm;
+    const boosted = point.torqueNm * steadyBoostScale(induction, point.rpm);
+    if (boosted > peakTorque) peakTorque = boosted;
   }
   const wheelForceN = (peakTorque * firstRatio * transmission.drivetrainEfficiency) / tyres.radiusM;
   const engineLimited = wheelForceN / chassis.massKg;

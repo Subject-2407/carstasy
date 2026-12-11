@@ -102,15 +102,20 @@ export interface BrakeTorques {
    * directly to the chassis and clamped by the grip available to it.
    */
   nonDrivenAxleForceN: number;
+  /**
+   * True when the non-driven axle has exceeded its peak grip and locked up (e.g. a
+   * hard pedal stomp on a rear-drive car's front axle, or pulling the handbrake on a
+   * front-drive car's rear axle).
+   */
+  nonDrivenAxleLocked: boolean;
 }
 
 /**
  * Split pedal and handbrake into what acts on each axle.
  *
- * Only the driven axle's rotation is integrated, so only it can lock and slide. The
- * other axle contributes a force limited by its own grip. That asymmetry is a
- * deliberate simplification: a second wheel state would double the driveline solve
- * for a side-view game where the player never sees individual wheels lock.
+ * Only the driven axle's rotation is integrated, so only it produces continuous slip.
+ * The non-driven axle is checked against its own grip limit: past peak grip it locks
+ * and drops to the surface's sliding friction fraction instead of acting like ideal ABS.
  */
 export function computeBrakeTorques(
   chassis: ChassisSpec,
@@ -128,6 +133,11 @@ export function computeBrakeTorques(
    * tick at 60 Hz for a value that is almost always exactly one.
    */
   fadeScale = 1,
+  /**
+   * Fraction of peak grip retained when the non-driven axle locks and slides, `0..1`.
+   * Defaults to `1` for callers that only query peak capacity.
+   */
+  slidingGripRatio = 1,
 ): BrakeTorques {
   const pedal = brakePedal < 0 ? 0 : brakePedal > 1 ? 1 : brakePedal;
   const totalTorqueNm = chassis.maxBrakeTorqueNm * pedal * fadeScale;
@@ -142,6 +152,7 @@ export function computeBrakeTorques(
     return {
       drivenAxleTorqueNm: totalTorqueNm + handbrakeTorqueNm,
       nonDrivenAxleForceN: 0,
+      nonDrivenAxleLocked: false,
     };
   }
 
@@ -153,14 +164,22 @@ export function computeBrakeTorques(
     ? frontTorqueNm
     : rearTorqueNm + handbrakeTorqueNm;
 
-  // The non-driven axle cannot brake harder than its own grip allows; past that it
-  // would simply be locked and sliding.
+  // Past peak grip the non-driven axle locks and slides at `slidingGripRatio`, rather
+  // than holding peak friction forever like an ideal ABS. On FWD, pulling the handbrake
+  // explicitly breaks rear traction when demanding meaningful rear torque.
   const gripLimitN = peakFrictionCoefficient * nonDrivenLoadN;
   const demandedN = nonDrivenAxleTorqueNm / tyres.radiusM;
+  const locked =
+    gripLimitN > 0 &&
+    (demandedN > gripLimitN || (!driveIsRear && handbrake && handbrakeTorqueNm > 0));
+  const nonDrivenAxleForceN = locked
+    ? Math.min(demandedN, gripLimitN * slidingGripRatio)
+    : Math.min(demandedN, gripLimitN);
 
   return {
     drivenAxleTorqueNm,
-    nonDrivenAxleForceN: Math.min(demandedN, gripLimitN),
+    nonDrivenAxleForceN,
+    nonDrivenAxleLocked: locked,
   };
 }
 

@@ -32,6 +32,7 @@ import type {
   SeatRole,
   SurfaceType,
   TransmissionType,
+  TyreCompound,
   VehicleCategory,
   VehicleClass,
   VehicleMotionState,
@@ -114,6 +115,8 @@ export interface TyreSpec {
   postPeakFalloffSharpness: number;
   /** Rolling resistance coefficient. */
   rollingResistanceCoefficient: number;
+  /** Compound family governing surface affinity (wet evacuation, loose-surface bite). */
+  compound?: TyreCompound;
 }
 
 export interface ChassisSpec {

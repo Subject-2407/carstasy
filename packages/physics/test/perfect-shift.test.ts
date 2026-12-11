@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { NEUTRAL_INPUT_FRAME, NEUTRAL_GEAR } from '@carstasy/shared-types';
 import type { InputFrame } from '@carstasy/shared-types';
-import { FIXED_TIMESTEP_SECONDS, PIXELS_PER_METER, VEHICLE_SEDAN_001, metresToPixels } from '@carstasy/game-data';
+import {
+  FIXED_TIMESTEP_SECONDS,
+  PIXELS_PER_METER,
+  VEHICLE_SEDAN_001,
+  fitPart,
+  getPart,
+  metresToPixels,
+  resolveVehicleBuild,
+} from '@carstasy/game-data';
 import {
   PerfectShiftMiss,
   SHIFT_CLUTCH_USED_THRESHOLD,
@@ -13,6 +21,8 @@ import {
 import { createVehicleSimState } from '../src/state.js';
 import type { VehicleSimState } from '../src/state.js';
 import { resolveTotalRatio, wheelOmegaForEngineRpm } from '../src/driveline.js';
+import { DRY_ASPHALT_ENVIRONMENT } from '../src/surface.js';
+import { stepVehicle } from '../src/step.js';
 
 const model = VEHICLE_SEDAN_001;
 const DT = FIXED_TIMESTEP_SECONDS;
@@ -29,6 +39,7 @@ function midShift(overrides: Partial<VehicleSimState> = {}): VehicleSimState {
   return createVehicleSimState(model, {
     gear: 3,
     shiftFromGear: 2,
+    secondsSinceShift: 0.08,
     rpmAtShift: win.centreRpm,
     shiftUsedClutch: true,
     shiftClutchOpenSeconds: 0.05,
@@ -317,5 +328,101 @@ describe('the window as the HUD sees it', () => {
   it('leaves the clutch threshold reachable without flooring the pedal', () => {
     expect(SHIFT_CLUTCH_USED_THRESHOLD).toBeGreaterThan(0);
     expect(SHIFT_CLUTCH_USED_THRESHOLD).toBeLessThan(0.5);
+  });
+});
+
+describe('realism and exploit regressions', () => {
+  it('rewards real lift-off shifting instead of zeroing the deficit while off throttle', () => {
+    // Lifting off the throttle while the clutch is depressed is proper manual technique.
+    const lifted = midShift({
+      clutchEngagement: 0.1,
+      effectiveThrottle: 0,
+      tractionForceN: 0,
+      shiftTorqueDeficitNms: 0,
+    });
+    const accumulating = evaluatePerfectShift(lifted, model, frame({ throttle: 0 }), {
+      gearChanged: false,
+      previousClutchEngagement: 0.1,
+      deltaSeconds: DT,
+      engineTorqueScale: 1,
+    });
+    expect(accumulating.accumulatedDeficitNms).toBeGreaterThan(0);
+  });
+
+  it('rejects riding a partial analog clutch past the shift time budget', () => {
+    // Holding engagement in [0.12, 0.35] never incremented `clutchOpenSeconds`; the total
+    // shift-flight budget must still time it out and zero any banked deficit.
+    const riding = midShift({
+      clutchEngagement: 0.25,
+      shiftClutchOpenSeconds: 0,
+      secondsSinceShift: model.perfectShift.maxClutchOpenSeconds + model.transmission.clutchEngagementSeconds + 0.1,
+      shiftTorqueDeficitNms: 2000,
+    });
+    const outcome = evaluatePerfectShift(riding, model, frame({ throttle: 1 }), {
+      gearChanged: false,
+      previousClutchEngagement: 0.25,
+      deltaSeconds: DT,
+    });
+    expect(outcome.missReason).toBe(PerfectShiftMiss.ClutchTooSlow);
+    expect(outcome.accumulatedDeficitNms).toBe(0);
+    expect(outcome.armed).toBe(false);
+  });
+
+  it('does not apply reward wheel torque when coasting off-throttle or with engine off', () => {
+    const activeReward = createVehicleSimState(model, {
+      gear: 3,
+      clutchEngagement: 1,
+      velocityMs: 25,
+      wheelAngularVelocity: 25 / model.tyres.radiusM,
+      engineRpm: 4500,
+      perfectShiftRewardSeconds: 0.5,
+      perfectShiftRewardTorqueNm: 500,
+    });
+    const coasting = stepVehicle(activeReward, frame({ throttle: 0 }), model, DRY_ASPHALT_ENVIRONMENT, DT);
+    expect(coasting.telemetry.rewardTorqueNm).toBe(0);
+
+    const engineOff = stepVehicle(
+      { ...activeReward, engineRunning: false },
+      frame({ throttle: 1 }),
+      model,
+      DRY_ASPHALT_ENVIRONMENT,
+      DT,
+    );
+    expect(engineOff.telemetry.rewardTorqueNm).toBe(0);
+  });
+
+  it('preserves meaningful turbo boost across a landed Carstasy upshift', () => {
+    const turboFitted = fitPart(
+      fitPart(VEHICLE_SEDAN_001.stockParts, getPart('part_fuel_system_uprated_pump')),
+      getPart('part_forced_induction_turbo_small'),
+    );
+    const turboModel = resolveVehicleBuild(VEHICLE_SEDAN_001, turboFitted).model;
+    const ratio = resolveTotalRatio(turboModel.transmission, 3);
+    const turboWin = perfectShiftWindow(turboModel);
+    const ready = createVehicleSimState(turboModel, {
+      gear: 3,
+      shiftFromGear: 2,
+      secondsSinceShift: 0.1,
+      rpmAtShift: turboWin.centreRpm,
+      shiftUsedClutch: true,
+      shiftClutchOpenSeconds: 0.08,
+      clutchEngagement: 0.82,
+      effectiveThrottle: 1,
+      boostBar: 0.05,
+      slipRatio: 0.02,
+      velocityMs: 30,
+      wheelAngularVelocity: wheelOmegaForEngineRpm(4800, ratio),
+      engineRpm: 4800,
+      shiftTorqueDeficitNms: 300,
+    });
+    const step = stepVehicle(
+      ready,
+      frame({ throttle: 1, clutch: 0 }),
+      turboModel,
+      DRY_ASPHALT_ENVIRONMENT,
+      DT,
+    );
+    expect(step.telemetry.perfectShift.awarded).toBe(true);
+    expect(step.state.boostBar).toBeGreaterThan(turboModel.induction.peakBoostBar * 0.5);
   });
 });

@@ -14,7 +14,11 @@
  */
 
 import type { SurfaceType, TyreSpec } from '@carstasy/shared-types';
-import { REFERENCE_AIR_TEMPERATURE_C, getSurfaceProperties } from '@carstasy/game-data';
+import {
+  REFERENCE_AIR_TEMPERATURE_C,
+  compoundSurfaceGripMultiplier,
+  getSurfaceProperties,
+} from '@carstasy/game-data';
 import { SINGLE_LANE_ENVIRONMENT } from './lane.js';
 import type { LaneEnvironment } from './lane.js';
 
@@ -138,11 +142,16 @@ export function resolveGrip(
   const multiplier = environment.gripMultiplier < 0 ? 0 : environment.gripMultiplier;
   const gripScale = modifiers.gripScale ?? 1;
   const slidingScale = modifiers.slidingGripScale ?? 1;
+  const compoundScale = compoundSurfaceGripMultiplier(tyres.compound, environment.surface);
 
   return {
     surface: environment.surface,
     peakFrictionCoefficient:
-      tyres.peakFrictionCoefficient * properties.gripMultiplier * multiplier * gripScale,
+      tyres.peakFrictionCoefficient *
+      properties.gripMultiplier *
+      compoundScale *
+      multiplier *
+      gripScale,
     slidingGripRatio: Math.min(1, properties.slidingGripRatio * slidingScale),
     accelerationMultiplier: properties.accelerationMultiplier,
     rollingResistanceMultiplier: properties.rollingResistanceMultiplier,

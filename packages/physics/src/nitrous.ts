@@ -26,6 +26,8 @@ export interface NitrousInput {
   charge: number;
   engineRpm: number;
   engineRunning: boolean;
+  /** Effective throttle opening, `0..1`. Defaults to `1` for direct unit callers. */
+  throttle?: number;
 }
 
 export interface NitrousTerms {
@@ -68,8 +70,13 @@ export function stepNitrous(
   if (spec === null || spec.durationSeconds <= 0) return NO_NITROUS;
 
   const charge = clamp01(input.charge);
+  const throttle = input.throttle ?? 1;
   const armed =
-    input.requested && input.engineRunning && charge > 0 && input.engineRpm >= spec.minRpm;
+    input.requested &&
+    input.engineRunning &&
+    charge > 0 &&
+    input.engineRpm >= spec.minRpm &&
+    throttle >= 0.25;
 
   if (!armed) {
     return {

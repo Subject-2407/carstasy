@@ -89,14 +89,17 @@ export function computeEnergyDraw(spec: EnergySpec, input: EnergyDrawInput): Ene
     input.wideOpenTorqueNm > 0 ? driveTorqueNm / input.wideOpenTorqueNm : 0;
   const efficiency = efficiencyAtLoad(spec, load);
 
-  const fuelPowerW = efficiency > 0 ? crankPowerW / efficiency : 0;
+  // Idle fuel flow is real chemical energy entering the engine even at closed throttle,
+  // so it belongs in `fuelPowerW` (allowing an idling engine to warm up).
+  const idleFuelPowerW = spec.idleDrawMjPerSecond / W_TO_MJ_PER_S;
+  const loadFuelPowerW = efficiency > 0 ? crankPowerW / efficiency : 0;
+  const fuelPowerW = idleFuelPowerW + loadFuelPowerW;
   const recoveredMjPerSecond =
     input.brakingPowerW > 0
       ? input.brakingPowerW * spec.regenerativeBrakingFraction * W_TO_MJ_PER_S
       : 0;
 
   const drawMjPerSecond =
-    spec.idleDrawMjPerSecond +
     fuelPowerW * W_TO_MJ_PER_S +
     input.extraDrawMjPerSecond -
     recoveredMjPerSecond;

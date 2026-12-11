@@ -50,6 +50,7 @@ import type {
   PowertrainSpec,
   SetupRange,
   TransmissionSpec,
+  TyreCompound,
   TyreSpec,
   VehicleModel,
   VehicleModelId,
@@ -57,7 +58,7 @@ import type {
   VehicleSetup,
   VehicleSetupLimits,
 } from '@carstasy/shared-types';
-import { clamp, clamp01 } from '@carstasy/utilities';
+import { clamp, clamp01, samplePiecewiseLinear } from '@carstasy/utilities';
 import { getPart, hasPart } from './parts/index.js';
 import { BODY_SPRITE_LAYER, getPartSlotInfo } from './parts/slots.js';
 import { classForTotalRating, computeVehicleRatings } from './ratings.js';
@@ -177,6 +178,7 @@ interface Accumulated {
     aeroBalance?: SetupRange;
     finalDriveTrim?: SetupRange;
   };
+  tyreCompound?: TyreCompound;
 }
 
 const scaleOf = (acc: Accumulated, key: string): number => acc.scale.get(key) ?? 1;
@@ -203,7 +205,20 @@ function accumulate(parts: readonly PartDefinition[]): Accumulated {
         if (typeof value === 'number') acc.delta.set(key, deltaOf(acc, key) + value);
       }
     }
-    if (setupLimits !== undefined) Object.assign(acc.limits, setupLimits);
+    if (setupLimits !== undefined) {
+      for (const [key, range] of Object.entries(setupLimits) as [
+        keyof Accumulated['limits'],
+        SetupRange | undefined,
+      ][]) {
+        if (range === undefined) continue;
+        const existing = acc.limits[key];
+        acc.limits[key] =
+          existing === undefined
+            ? range
+            : { min: Math.min(existing.min, range.min), max: Math.max(existing.max, range.max) };
+      }
+    }
+    if (part.tyreCompound !== undefined) acc.tyreCompound = part.tyreCompound;
   }
 
   return acc;
@@ -266,6 +281,53 @@ function extendCurve(
   return [...curve, { rpm: redlineRpm, torqueNm: extendedTorque }];
 }
 
+/**
+ * Derive the mean wheel-torque crossover RPM across adjacent forward gears as a fraction
+ * of redline, clamped inside `(0.5, 1 - tolerance)` so the shift window never sits past
+ * the rev limiter.
+ */
+function deriveOptimalShiftFraction(
+  engine: EngineSpec,
+  transmission: TransmissionSpec,
+  rpmToleranceFraction: number,
+): number {
+  const ratios = transmission.forwardRatios;
+  if (ratios.length < 2 || engine.redlineRpm <= 0) return 0.95;
+
+  const sampleTorque = (rpm: number): number =>
+    samplePiecewiseLinear(
+      engine.torqueCurve,
+      rpm,
+      (point) => point.rpm,
+      (point) => point.torqueNm,
+    );
+
+  let sum = 0;
+  let count = 0;
+  const startRpm = Math.max(engine.idleRpm + 500, engine.redlineRpm * 0.4);
+  for (let i = 0; i < ratios.length - 1; i++) {
+    const a = ratios[i] as number;
+    const b = ratios[i + 1] as number;
+    if (a <= 0 || b <= 0) continue;
+    let crossing = engine.redlineRpm;
+    for (let rpm = startRpm; rpm <= engine.redlineRpm; rpm += 25) {
+      const inCurrent = sampleTorque(rpm) * a;
+      const inNext = sampleTorque(rpm * (b / a)) * b;
+      if (inNext >= inCurrent) {
+        crossing = rpm;
+        break;
+      }
+    }
+    sum += crossing;
+    count++;
+  }
+
+  if (count === 0) return 0.95;
+  const meanFraction = sum / count / engine.redlineRpm;
+  const upperBound = Math.max(0.75, 0.998 - rpmToleranceFraction);
+  return clamp(meanFraction, 0.55, upperBound);
+}
+
 function applyTransmission(base: TransmissionSpec, acc: Accumulated): TransmissionSpec {
   const ratioScale = scaleOf(acc, 'gearRatios');
   return {
@@ -296,6 +358,7 @@ function applyTyres(base: TyreSpec, acc: Accumulated, setup: VehicleSetup): Tyre
   const pressureGrip = 1 - pressureOffset * TYRE_PRESSURE_GRIP_PER_BAR;
   const pressureRolling = 1 - pressureOffset * TYRE_PRESSURE_ROLLING_PER_BAR;
 
+  const compound = acc.tyreCompound ?? base.compound;
   return {
     radiusM: base.radiusM,
     inertiaKgM2: base.inertiaKgM2 * scaleOf(acc, 'wheelInertia'),
@@ -306,6 +369,7 @@ function applyTyres(base: TyreSpec, acc: Accumulated, setup: VehicleSetup): Tyre
       base.postPeakFalloffSharpness * scaleOf(acc, 'tyreFalloffSharpness'),
     rollingResistanceCoefficient:
       base.rollingResistanceCoefficient * scaleOf(acc, 'rollingResistance') * pressureRolling,
+    ...(compound !== undefined ? { compound } : {}),
   };
 }
 
@@ -411,10 +475,38 @@ function applyThermal(base: VehicleModel['thermal'], acc: Accumulated): VehicleM
     tyreHeatCapacityKjPerK: base.tyreHeatCapacityKjPerK * scaleOf(acc, 'tyreHeatCapacity'),
     tyreCoolingKwPerK: base.tyreCoolingKwPerK * scaleOf(acc, 'tyreCooling'),
     tyreCoolingRamKwPerKPerMs: base.tyreCoolingRamKwPerKPerMs * scaleOf(acc, 'tyreCooling'),
-    tyreOptimalC: base.tyreOptimalC,
+    tyreOptimalC: compoundOptimalC(acc.tyreCompound, base.tyreOptimalC),
     tyreWindowC: base.tyreWindowC * tyreWindow,
-    tyreEdgeGripFraction: base.tyreEdgeGripFraction,
+    tyreEdgeGripFraction: compoundEdgeGrip(acc.tyreCompound, base.tyreEdgeGripFraction),
   };
+}
+
+/** Working temperature optimum by compound; keeps factory value for road tyres. */
+function compoundOptimalC(compound: TyreCompound | undefined, fallbackC: number): number {
+  switch (compound) {
+    case 'racing_slick':
+      return 90;
+    case 'semi_slick':
+      return 82;
+    case 'wet':
+      return 45;
+    default:
+      return fallbackC;
+  }
+}
+
+/** Out-of-window grip falloff by compound; race rubber punishes running cold or cooked. */
+function compoundEdgeGrip(compound: TyreCompound | undefined, fallback: number): number {
+  switch (compound) {
+    case 'racing_slick':
+      return 0.86;
+    case 'semi_slick':
+      return 0.91;
+    case 'wet':
+      return 0.88;
+    default:
+      return fallback;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -670,6 +762,17 @@ export function resolveVehicleBuild(
     resolveMassKg(model, fitted),
   );
 
+  const rpmToleranceFraction =
+    model.perfectShift.rpmToleranceFraction * scaleOf(acc, 'shiftWindow');
+  const powertrainChanged =
+    acc.replacements.engine !== undefined ||
+    acc.replacements.transmission !== undefined ||
+    scaleOf(acc, 'redlineRpm') !== 1 ||
+    scaleOf(acc, 'gearRatios') !== 1;
+  const optimalRpmFraction = powertrainChanged
+    ? deriveOptimalShiftFraction(engine, transmission, rpmToleranceFraction)
+    : model.perfectShift.optimalRpmFraction;
+
   const perfectShift = {
     ...model.perfectShift,
     /*
@@ -677,7 +780,8 @@ export function resolveVehicleBuild(
      * Buying a wider window is buying a more forgiving gearbox; buying a larger payout
      * would be buying skill, and the mechanic would stop meaning anything.
      */
-    rpmToleranceFraction: model.perfectShift.rpmToleranceFraction * scaleOf(acc, 'shiftWindow'),
+    optimalRpmFraction,
+    rpmToleranceFraction,
     maxClutchOpenSeconds: model.perfectShift.maxClutchOpenSeconds * scaleOf(acc, 'shiftWindow'),
   };
 
@@ -688,6 +792,7 @@ export function resolveVehicleBuild(
     tyres,
     driveType,
     differential,
+    induction,
   });
 
   const effective: VehicleModel = {

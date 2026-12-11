@@ -354,6 +354,61 @@ describe('resolving a build', () => {
     expect(v8.model.ratings.topSpeed).toBeLessThan(stock.model.ratings.topSpeed);
   });
 
+  it('reflects forced induction in top-speed and power ratings', () => {
+    const withTurbo = resolveVehicleBuild(
+      VEHICLE_SEDAN_001,
+      fitPart(
+        fitPart(VEHICLE_SEDAN_001.stockParts, getPart('part_fuel_system_uprated_pump')),
+        getPart('part_forced_induction_turbo_small'),
+      ),
+    );
+    expect(withTurbo.model.ratings.topSpeed).toBeGreaterThanOrEqual(stock.model.ratings.topSpeed);
+    // On an AWD conversion where launch is not traction-limited at stock power, adding
+    // boost genuinely increases the acceleration rating rather than penalising it for weight.
+    const awdNa = resolveVehicleBuild(
+      VEHICLE_SEDAN_001,
+      fitPart(VEHICLE_SEDAN_001.stockParts, getPart('part_drivetrain_awd')),
+    );
+    const awdTurbo = resolveVehicleBuild(
+      VEHICLE_SEDAN_001,
+      fitPart(
+        fitPart(
+          fitPart(VEHICLE_SEDAN_001.stockParts, getPart('part_drivetrain_awd')),
+          getPart('part_fuel_system_uprated_pump'),
+        ),
+        getPart('part_forced_induction_turbo_small'),
+      ),
+    );
+    expect(awdTurbo.model.ratings.acceleration).toBeGreaterThan(awdNa.model.ratings.acceleration);
+  });
+
+  it('unlocks finalDriveTrim on upgrade gearboxes so a V8 can be re-geared for top speed', () => {
+    const v8SportBox = fitPart(
+      fitPart(VEHICLE_SEDAN_001.stockParts, getPart('part_engine_5_0_v8')),
+      getPart('part_gearbox_sport'),
+    );
+    const stockTrim = resolveVehicleBuild(VEHICLE_SEDAN_001, v8SportBox);
+    expect(stockTrim.setupLimits.finalDriveTrim.min).toBeLessThan(1);
+    expect(stockTrim.setupLimits.finalDriveTrim.max).toBeGreaterThan(1);
+
+    const taller = resolveVehicleBuild(VEHICLE_SEDAN_001, v8SportBox, {
+      ...VEHICLE_SEDAN_001.defaultSetup,
+      finalDriveTrim: stockTrim.setupLimits.finalDriveTrim.min,
+    });
+    expect(taller.model.ratings.topSpeed).toBeGreaterThan(stockTrim.model.ratings.topSpeed);
+  });
+
+  it('recomputes the optimal perfect-shift RPM fraction when the powertrain changes', () => {
+    const v8 = resolveVehicleBuild(
+      VEHICLE_SEDAN_001,
+      fitPart(VEHICLE_SEDAN_001.stockParts, getPart('part_engine_5_0_v8')),
+    );
+    expect(v8.model.perfectShift.optimalRpmFraction).toBeGreaterThan(0.55);
+    expect(
+      v8.model.perfectShift.optimalRpmFraction + v8.model.perfectShift.rpmToleranceFraction,
+    ).toBeLessThan(1);
+  });
+
   it('composes the engine identity from what is fitted', () => {
     expect(composeEngineIdentity(VEHICLE_SEDAN_001.powertrain)).toBe('2.5L I4');
     expect(

@@ -8,6 +8,7 @@
  */
 
 import { SurfaceType } from '@carstasy/shared-types';
+import type { TyreCompound } from '@carstasy/shared-types';
 
 export interface SurfaceProperties {
   type: SurfaceType;
@@ -124,4 +125,89 @@ export function resolveEffectiveSurface(
   if (iceCoverage > 0.4) return SurfaceType.Ice;
   if (wetness > 0.15) return SurfaceType.WetAsphalt;
   return SurfaceType.Asphalt;
+}
+
+/**
+ * Compound-by-surface grip affinity relative to a baseline road tyre (`1.0`).
+ *
+ * Dry asphalt is always `1.0` because each tyre's `peakFrictionCoefficient` already
+ * expresses its dry grip. Non-dry surfaces diverge strongly by tread pattern: slicks
+ * hydroplane on standing water and skate over loose ground, wet tyres evacuate water,
+ * and blocky off-road tyres bite into dirt, grass and mud.
+ */
+const COMPOUND_SURFACE_GRIP: Readonly<Record<TyreCompound, Readonly<Record<SurfaceType, number>>>> =
+  Object.freeze({
+    economy: Object.freeze({
+      asphalt: 1.0,
+      wet_asphalt: 1.0,
+      dirt: 1.0,
+      grass: 1.0,
+      mud: 1.0,
+      ice: 1.0,
+    }),
+    street: Object.freeze({
+      asphalt: 1.0,
+      wet_asphalt: 1.0,
+      dirt: 0.95,
+      grass: 0.92,
+      mud: 0.9,
+      ice: 0.95,
+    }),
+    sport: Object.freeze({
+      asphalt: 1.0,
+      wet_asphalt: 0.9,
+      dirt: 0.8,
+      grass: 0.78,
+      mud: 0.7,
+      ice: 0.82,
+    }),
+    semi_slick: Object.freeze({
+      asphalt: 1.0,
+      wet_asphalt: 0.68,
+      dirt: 0.68,
+      grass: 0.65,
+      mud: 0.55,
+      ice: 0.7,
+    }),
+    racing_slick: Object.freeze({
+      asphalt: 1.0,
+      wet_asphalt: 0.42,
+      dirt: 0.52,
+      grass: 0.48,
+      mud: 0.38,
+      ice: 0.55,
+    }),
+    wet: Object.freeze({
+      asphalt: 1.0,
+      wet_asphalt: 1.24,
+      dirt: 0.95,
+      grass: 0.9,
+      mud: 0.88,
+      ice: 1.05,
+    }),
+    drift: Object.freeze({
+      asphalt: 1.0,
+      wet_asphalt: 0.92,
+      dirt: 0.88,
+      grass: 0.85,
+      mud: 0.8,
+      ice: 0.9,
+    }),
+    off_road: Object.freeze({
+      asphalt: 1.0,
+      wet_asphalt: 1.02,
+      dirt: 1.48,
+      grass: 1.45,
+      mud: 1.68,
+      ice: 1.18,
+    }),
+  });
+
+/** Surface grip multiplier for a tyre compound (`1.0` when unspecified). */
+export function compoundSurfaceGripMultiplier(
+  compound: TyreCompound | undefined,
+  surface: SurfaceType,
+): number {
+  if (compound === undefined) return 1;
+  return COMPOUND_SURFACE_GRIP[compound]?.[surface] ?? 1;
 }

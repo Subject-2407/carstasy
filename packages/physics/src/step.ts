@@ -96,6 +96,7 @@ import {
   lateralIntentFromSteer,
 } from './lane.js';
 import {
+  DRIFT_MIN_SPEED_MS,
   TURNAROUND_HELD_STEER_FRACTION,
   TURNAROUND_LATERAL_SWEEP,
   TURNAROUND_REFERENCE_GRIP,
@@ -108,7 +109,11 @@ import {
 } from './direction.js';
 import type { VehicleSimState } from './state.js';
 import { cloneVehicleSimState } from './state.js';
-import { SHIFT_CLUTCH_USED_THRESHOLD, evaluatePerfectShift } from './perfect-shift.js';
+import {
+  CLUTCH_CLOSED_THRESHOLD,
+  SHIFT_CLUTCH_USED_THRESHOLD,
+  evaluatePerfectShift,
+} from './perfect-shift.js';
 import type { PerfectShiftOutcome } from './perfect-shift.js';
 
 /** Clutch engagement below this counts as open, for shift and stall purposes. */
@@ -516,7 +521,9 @@ export function stepVehicle(
    * threshold there is none, above it there is a wait, and the length of that wait is
    * the difference between a small turbo and a large one (`induction.ts`).
    */
-  const boostTargetBar = targetBoostBar(model.induction, state.engineRpm, state.effectiveThrottle);
+  const boostTargetBar = state.engineRunning
+    ? targetBoostBar(model.induction, state.engineRpm, state.effectiveThrottle)
+    : 0;
   const blowOff = shouldBlowOff(
     model.induction,
     state.boostBar,
@@ -532,6 +539,7 @@ export function stepVehicle(
       charge: state.nitrousCharge,
       engineRpm: state.engineRpm,
       engineRunning: state.engineRunning,
+      throttle: state.effectiveThrottle,
     },
     state.nitrousActive,
     dt,
@@ -616,7 +624,11 @@ export function stepVehicle(
     postPeakFalloffSharpness: tyres.postPeakFalloffSharpness,
     slidingGripRatio: grip.slidingGripRatio,
   };
-  const localTractionForceN = computeLongitudinalForce(tyreForceInput);
+  const rawTractionForceN = computeLongitudinalForce(tyreForceInput);
+  // Loose surfaces waste drive energy digging in (`grip.accelerationMultiplier`), while
+  // dry asphalt stays at 1.0 and braking stays governed purely by surface friction.
+  const localTractionForceN =
+    rawTractionForceN > 0 ? rawTractionForceN * grip.accelerationMultiplier : rawTractionForceN;
   const tractionForceN = localTractionForceN * state.facing;
 
   state.slipRatio = slipRatio;
@@ -670,6 +682,7 @@ export function stepVehicle(
     axleLoads.nonDrivenN,
     grip.peakFrictionCoefficient,
     brakeFadeScale,
+    grip.slidingGripRatio,
   );
 
   const brakeTorqueNm = applyBrakeToWheel(
@@ -692,14 +705,20 @@ export function stepVehicle(
    */
   /*
    * The perfect-shift reward is applied here, as wheel torque in the direction the
-   * gearbox is driving. Adding it at the wheel rather than at the crank is deliberate:
-   * it is recovered *delivery*, not extra engine output, so it must not show up on the
-   * tachometer as power the engine never made.
+   * gearbox is driving. Gated on the engine running, the clutch closed, and active
+   * throttle commitment so recovered delivery never acts as a phantom wheel motor while
+   * coasting, declutched or stalled.
    */
-  const rewardTorqueNm =
-    state.perfectShiftRewardSeconds > 0 && totalRatio !== 0
-      ? state.perfectShiftRewardTorqueNm * Math.sign(totalRatio)
-      : 0;
+  const rewardActive =
+    state.perfectShiftRewardSeconds > 0 &&
+    state.engineRunning &&
+    state.effectiveThrottle >= 0.2 &&
+    state.clutchEngagement >= CLUTCH_CLOSED_THRESHOLD &&
+    totalRatio !== 0 &&
+    !gearChange.changed;
+  const rewardTorqueNm = rewardActive
+    ? state.perfectShiftRewardTorqueNm * Math.sign(totalRatio)
+    : 0;
 
   const externalWheelTorqueNm =
     -localTractionForceN * tyres.radiusM + brakeTorqueNm + rewardTorqueNm;
@@ -732,8 +751,12 @@ export function stepVehicle(
 
   if (solution.synchronizeEngineToWheels && totalRatio !== 0) {
     // Rigid constraint: derive engine speed rather than integrating it, so the two
-    // sides cannot drift apart tick by tick.
-    state.engineRpm = engineRpmForWheelOmega(state.wheelAngularVelocity, totalRatio);
+    // sides cannot drift apart tick by tick. Capped at 1.25x maxRpm so extreme money-
+    // shifts still record severe over-rev stress without producing unphysical spikes.
+    state.engineRpm = Math.min(
+      engine.maxRpm * 1.25,
+      engineRpmForWheelOmega(state.wheelAngularVelocity, totalRatio),
+    );
   } else {
     state.engineRpm = integrateEngineRpm(
       state.engineRpm,
@@ -1011,6 +1034,11 @@ export function stepVehicle(
   state.direction = directionResult.state;
   state.facing = directionResult.state.facing;
 
+  const handbrakeSlide =
+    brakes.nonDrivenAxleLocked &&
+    input.handbrake &&
+    Math.abs(state.velocityMs) >= DRIFT_MIN_SPEED_MS;
+
   state.motionState = resolveMotionState({
     velocityMs: state.velocityMs,
     gear: state.gear,
@@ -1018,7 +1046,7 @@ export function stepVehicle(
     brakePedal: input.brake,
     engineRunning: state.engineRunning,
     turningAround: directionResult.turningAround,
-    drifting: directionResult.drifting,
+    drifting: directionResult.drifting || handbrakeSlide,
     spinTurns: state.direction.spinTurns,
   });
 
@@ -1026,11 +1054,19 @@ export function stepVehicle(
     gearChanged: gearChange.changed,
     previousClutchEngagement,
     deltaSeconds: dt,
+    engineTorqueScale,
   });
   state.perfectShiftRewardSeconds = perfectShift.rewardSecondsRemaining;
   state.perfectShiftRewardTorqueNm = perfectShift.rewardWheelTorqueNm;
   state.shiftTorqueDeficitNms = perfectShift.accumulatedDeficitNms;
   state.perfectShiftCount = perfectShift.totalCount;
+
+  // A crisp Carstasy upshift on a turbocharged build keeps the compressor spooled
+  // across the gear change instead of dumping into full lag.
+  if (perfectShift.awarded && model.induction.peakBoostBar > 0) {
+    const syncBoost = targetBoostBar(model.induction, state.engineRpm, 1);
+    state.boostBar = Math.max(state.boostBar, syncBoost * 0.8);
+  }
 
   // Disarm once judged, so a landed or missed shift is not re-judged next tick.
   if (perfectShift.awarded || perfectShift.missReason !== null) {
@@ -1051,8 +1087,11 @@ export function stepVehicle(
     Math.abs(brakeTorqueNm * state.wheelAngularVelocity) +
     Math.abs(brakes.nonDrivenAxleForceN * state.velocityMs);
 
+  // Exclude nitrous's added torque from baseline combustion draw: nitrous accounts for
+  // its own extra fuel draw and heat via `nitrous.extraDrawMjPerSecond` and `nitrous.heatW`.
+  const combustionTorqueNm = Math.max(0, engineTerms.driveTorqueNm - nitrous.torqueNm);
   const energyTerms = computeEnergyDraw(model.energy, {
-    driveTorqueNm: engineTerms.driveTorqueNm,
+    driveTorqueNm: combustionTorqueNm,
     wideOpenTorqueNm: engineTerms.wideOpenTorqueNm,
     engineRpm: state.engineRpm,
     engineRunning: state.engineRunning,

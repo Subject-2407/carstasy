@@ -96,7 +96,7 @@ export function shouldBlowOff(
   return (
     spec.blowOff &&
     boostBar > spec.peakBoostBar * 0.35 &&
-    throttle < 0.15 &&
-    previousThrottle >= 0.35
+    throttle < 0.25 &&
+    previousThrottle >= 0.25
   );
 }

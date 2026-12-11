@@ -41,7 +41,7 @@ import { resolveTotalRatio } from './driveline.js';
 import type { VehicleSimState } from './state.js';
 
 /** Clutch engagement at or above which the clutch counts as closed again. */
-const CLUTCH_CLOSED_THRESHOLD = 0.85;
+export const CLUTCH_CLOSED_THRESHOLD = 0.85;
 
 /**
  * Engagement a shift must get *below* for the clutch to count as having been used.
@@ -91,6 +91,8 @@ export interface PerfectShiftContext {
   /** Clutch engagement before this tick's update, for edge detection. */
   previousClutchEngagement: number;
   deltaSeconds: number;
+  /** Effective combustion torque multiplier (boost, heat derate, air density, limp). */
+  engineTorqueScale?: number;
 }
 
 export interface PerfectShiftOutcome {
@@ -111,20 +113,25 @@ export interface PerfectShiftOutcome {
 }
 
 /**
- * Wheel torque the drivetrain *would* be delivering if the clutch were closed.
+ * Wheel torque the drivetrain *would* be delivering under full pull if the clutch were
+ * closed.
  *
- * Uses the driver's actual throttle, not wide-open, so lifting off mid-shift cannot
- * bank a deficit the player never intended to be earning.
+ * Evaluated at wide-open throttle scaled by `engineTorqueScale` (boost, heat derate,
+ * air density, limp mode) rather than `effectiveThrottle`, because lifting off the
+ * throttle while the clutch is depressed is proper manual-transmission technique and
+ * must not zero out the recovery reward. Coasting cannot farm this because re-engaging
+ * still requires `input.throttle >= spec.minThrottleOnEngage`.
  */
 function potentialWheelTorqueNm(
   state: VehicleSimState,
   model: VehicleModel,
   totalRatio: number,
+  engineTorqueScale: number,
 ): number {
-  if (totalRatio === 0) return 0;
+  if (totalRatio === 0 || !state.engineRunning) return 0;
   // Engine speed the closed clutch would settle at in this gear.
   const syncRpm = Math.abs(state.wheelAngularVelocity * totalRatio * (30 / Math.PI));
-  const torque = sampleWideOpenTorque(model.engine, syncRpm) * state.effectiveThrottle;
+  const torque = sampleWideOpenTorque(model.engine, syncRpm) * engineTorqueScale;
   return Math.abs(torque * totalRatio * model.transmission.drivetrainEfficiency);
 }
 
@@ -157,68 +164,92 @@ export function evaluatePerfectShift(
 
   // A shift is in flight while the gearbox has somewhere to return to.
   const shiftInFlight = state.shiftFromGear !== NEUTRAL_GEAR;
+  // Total wall-clock budget from gear selection to clutch lockup: prevents riding an
+  // analog clutch in the partial-engagement band to accumulate unbounded deficit.
+  const maxShiftFlightSeconds =
+    spec.maxClutchOpenSeconds + Math.max(0.05, model.transmission.clutchEngagementSeconds);
+  const torqueScale = context.engineTorqueScale ?? 1;
 
   if (context.gearChanged) {
-    // A fresh shift resets the deficit: the loss being measured is this shift's.
+    // A fresh shift resets the deficit and cancels any prior gear's active reward.
     accumulatedDeficitNms = 0;
+    rewardSecondsRemaining = 0;
+    rewardWheelTorqueNm = 0;
   }
 
   if (shiftInFlight) {
+    const crunchedWithClosedClutch =
+      context.gearChanged &&
+      !state.shiftUsedClutch &&
+      state.clutchEngagement >= CLUTCH_CLOSED_THRESHOLD;
     const clutchJustClosed =
       context.previousClutchEngagement < CLUTCH_CLOSED_THRESHOLD &&
       state.clutchEngagement >= CLUTCH_CLOSED_THRESHOLD;
 
-    if (!clutchJustClosed) {
-      /*
-       * Measure the loss only while the shift is still open. On the tick the clutch
-       * closes the shift is over, and folding that tick's figure in as well would make
-       * the reward slightly more than the loss it is supposed to be recovering — which
-       * is precisely the "invented power" this design exists to avoid.
-       */
-      const totalRatio = resolveTotalRatio(model.transmission, state.gear);
-      const potential = potentialWheelTorqueNm(state, model, totalRatio);
-      // What is actually reaching the road, via the clutch.
-      const delivered = Math.abs(state.tractionForceN * model.tyres.radiusM);
-      const deficit = potential - delivered;
-      if (deficit > 0) {
-        accumulatedDeficitNms += deficit * context.deltaSeconds;
-      }
-    }
-
-    if (clutchJustClosed) {
-      // Judge it.
-      if (!isUpshift) {
-        missReason = PerfectShiftMiss.NotAnUpshift;
-      } else if (!state.shiftUsedClutch) {
-        missReason = PerfectShiftMiss.ClutchNotUsed;
-      } else if (!rpmWasInWindow) {
-        missReason = PerfectShiftMiss.RpmOutsideWindow;
-      } else if (state.shiftClutchOpenSeconds > spec.maxClutchOpenSeconds) {
-        missReason = PerfectShiftMiss.ClutchTooSlow;
-      } else if (input.throttle < spec.minThrottleOnEngage) {
-        missReason = PerfectShiftMiss.ThrottleTooLow;
-      } else if (Math.abs(state.slipRatio) > spec.maxSlipRatio) {
-        missReason = PerfectShiftMiss.WheelsSlipping;
-      } else {
-        awarded = true;
-        totalCount += 1;
-        rewardSecondsRemaining = spec.rewardDurationSeconds;
-        /*
-         * Recover a fraction of the measured loss, spread evenly over the reward
-         * window. This is the whole honesty of the mechanic: the magnitude comes from
-         * how much delivery was actually missed, so it cannot exceed what the
-         * drivetrain was already capable of producing.
-         */
-        rewardWheelTorqueNm =
-          spec.rewardDurationSeconds > 0
-            ? (accumulatedDeficitNms * spec.torqueRecoveryFraction) / spec.rewardDurationSeconds
-            : 0;
-      }
+    if (crunchedWithClosedClutch) {
+      missReason = isUpshift ? PerfectShiftMiss.ClutchNotUsed : PerfectShiftMiss.NotAnUpshift;
       accumulatedDeficitNms = 0;
-    } else if (state.shiftClutchOpenSeconds > spec.maxClutchOpenSeconds && state.gear !== NEUTRAL_GEAR) {
-      // Too slow to ever qualify. Keep measuring the deficit — the loss is real either
-      // way — but the shift can no longer be rewarded.
-      missReason = PerfectShiftMiss.ClutchTooSlow;
+    } else {
+      if (!clutchJustClosed && state.secondsSinceShift <= maxShiftFlightSeconds) {
+        /*
+         * Measure the loss only while the shift is still open and within budget. On the
+         * tick the clutch closes the shift is over, and folding that tick's figure in as
+         * well would make the reward slightly more than the loss it is supposed to be
+         * recovering.
+         */
+        const totalRatio = resolveTotalRatio(model.transmission, state.gear);
+        const potential = potentialWheelTorqueNm(state, model, totalRatio, torqueScale);
+        // What is actually reaching the road, via the clutch.
+        const delivered = Math.abs(state.tractionForceN * model.tyres.radiusM);
+        const deficit = potential - delivered;
+        if (deficit > 0) {
+          accumulatedDeficitNms += deficit * context.deltaSeconds;
+        }
+      }
+
+      if (clutchJustClosed) {
+        // Judge it.
+        if (!isUpshift) {
+          missReason = PerfectShiftMiss.NotAnUpshift;
+        } else if (!state.shiftUsedClutch) {
+          missReason = PerfectShiftMiss.ClutchNotUsed;
+        } else if (!rpmWasInWindow) {
+          missReason = PerfectShiftMiss.RpmOutsideWindow;
+        } else if (
+          state.shiftClutchOpenSeconds > spec.maxClutchOpenSeconds ||
+          state.secondsSinceShift > maxShiftFlightSeconds
+        ) {
+          missReason = PerfectShiftMiss.ClutchTooSlow;
+        } else if (input.throttle < spec.minThrottleOnEngage) {
+          missReason = PerfectShiftMiss.ThrottleTooLow;
+        } else if (Math.abs(state.slipRatio) > spec.maxSlipRatio) {
+          missReason = PerfectShiftMiss.WheelsSlipping;
+        } else {
+          awarded = true;
+          totalCount += 1;
+          rewardSecondsRemaining = spec.rewardDurationSeconds;
+          /*
+           * Recover a fraction of the measured loss, spread evenly over the reward
+           * window. This is the whole honesty of the mechanic: the magnitude comes from
+           * how much delivery was actually missed, so it cannot exceed what the
+           * drivetrain was already capable of producing.
+           */
+          rewardWheelTorqueNm =
+            spec.rewardDurationSeconds > 0
+              ? (accumulatedDeficitNms * spec.torqueRecoveryFraction) / spec.rewardDurationSeconds
+              : 0;
+        }
+        accumulatedDeficitNms = 0;
+      } else if (
+        (state.shiftClutchOpenSeconds > spec.maxClutchOpenSeconds ||
+          state.secondsSinceShift > maxShiftFlightSeconds) &&
+        state.gear !== NEUTRAL_GEAR
+      ) {
+        // Too slow to ever qualify — disarm immediately so partial clutch riding cannot
+        // bank deficit indefinitely.
+        missReason = PerfectShiftMiss.ClutchTooSlow;
+        accumulatedDeficitNms = 0;
+      }
     }
   }
 
@@ -233,7 +264,9 @@ export function evaluatePerfectShift(
     state.shiftUsedClutch &&
     rpmWasInWindow &&
     state.shiftClutchOpenSeconds <= spec.maxClutchOpenSeconds &&
-    !awarded;
+    state.secondsSinceShift <= maxShiftFlightSeconds &&
+    !awarded &&
+    missReason === null;
 
   return {
     awarded,
