@@ -9,6 +9,7 @@
 
 import Phaser from 'phaser';
 import { getPaletteColour } from '@carstasy/game-data';
+import { isHudHiddenByPlayer } from '../ui/hud-layout.js';
 import { createPixelText } from '../ui/pixel-font.js';
 import { CARSTASY_VERSION } from '../version.js';
 
@@ -18,12 +19,22 @@ const MARGIN_PX = 2;
 const ALPHA = 0.35;
 
 export class VersionOverlayScene extends Phaser.Scene {
+  private label: Phaser.GameObjects.BitmapText | null = null;
+
   constructor() {
     super({ key: VERSION_OVERLAY_SCENE_KEY, active: true });
   }
 
   create(): void {
-    createPixelText(this, MARGIN_PX, MARGIN_PX, `V${CARSTASY_VERSION}`, getPaletteColour('ui_05').hex)
-      .setAlpha(ALPHA);
+    this.label = createPixelText(this, MARGIN_PX, MARGIN_PX, `V${CARSTASY_VERSION}`, getPaletteColour('ui_05').hex)
+      .setAlpha(ALPHA)
+      .setVisible(!isHudHiddenByPlayer());
+  }
+
+  override update(): void {
+    const visible = !isHudHiddenByPlayer();
+    if (this.label !== null && this.label.visible !== visible) {
+      this.label.setVisible(visible);
+    }
   }
 }
