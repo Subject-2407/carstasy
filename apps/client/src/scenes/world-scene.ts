@@ -135,6 +135,7 @@ import { beaconLit, signGlowPulse } from '../world/prop-motion.js';
 import { SKY_TEXTURE_KEY, buildSkyTexture, skyZenithHex } from '../rendering/sky-gradient.js';
 import {
   InteractionPrompt,
+  VehiclePromptTracker,
   boardingPrompt,
   entrancePrompt,
   exitPrompt,
@@ -146,6 +147,7 @@ import {
   hudSlideSettled,
   hudTopPx,
   isHudHidden,
+  isHudHiddenByPlayer,
   setHudAutoHidden,
   toggleHud,
 } from '../ui/hud-layout.js';
@@ -556,6 +558,7 @@ export class WorldScene extends Phaser.Scene {
   private appearance!: AvatarAppearance;
   private interiorView!: InteriorView;
   private prompt!: InteractionPrompt;
+  private readonly vehiclePrompt = new VehiclePromptTracker();
   /**
    * The ambient multiply the street is currently painted with.
    *
@@ -1400,8 +1403,18 @@ export class WorldScene extends Phaser.Scene {
     if (keyboard === null || keyboard === undefined) return () => undefined;
 
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'h' && event.key !== 'H') return;
+      if (event.repeat) return;
+      if (
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLTextAreaElement ||
+        event.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      if (event.code !== 'Backquote' && event.key !== '`') return;
+      event.preventDefault();
       toggleHud();
+      this.overlay?.setHidden(isHudHiddenByPlayer());
     };
 
     keyboard.on('keydown', onKeyDown);
@@ -3047,7 +3060,7 @@ export class WorldScene extends Phaser.Scene {
 
     this.renderWorldItems(view, deltaSeconds);
     this.updateVehicleAudio(deltaSeconds);
-    this.renderPrompt();
+    this.renderPrompt(deltaSeconds);
   }
 
   /**
@@ -3271,20 +3284,41 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** What pressing use would do, right now. */
-  private renderPrompt(): void {
-    if (isRiding(this.avatar.state)) {
+  private renderPrompt(deltaSeconds: number): void {
+    const riding = isRiding(this.avatar.state);
+    const vehicle = riding ? this.riddenVehicle() : null;
+    const showExitPrompt = this.vehiclePrompt.update(
+      riding && (vehicle?.owned.state.engineRunning ?? false),
+      vehicle?.owned.state.velocityMs ?? 0,
+      deltaSeconds,
+    );
+
+    if (isHudHiddenByPlayer()) {
+      this.prompt.set(null, true);
+      return;
+    }
+
+    if (riding) {
       // A stalled engine is the one thing more urgent than the door.
-      this.prompt.set(
-        this.riddenVehicle()?.owned.state.engineRunning ?? false
-          ? exitPrompt(USE_KEY, 'CAR')
-          : { kind: 'vehicle', binding: START_KEY, action: 'START', subject: 'ENGINE' },
-      );
+      if (!(vehicle?.owned.state.engineRunning ?? false)) {
+        this.prompt.set({
+          kind: 'vehicle',
+          binding: START_KEY,
+          action: 'START',
+          subject: 'ENGINE',
+          urgent: true,
+        });
+      } else {
+        this.prompt.set(showExitPrompt ? exitPrompt(USE_KEY, 'CAR') : null);
+      }
+      this.prompt.update(deltaSeconds);
       return;
     }
 
     if (this.activeInterior !== null) {
       const door = doorInReach(this.activeInterior, this.avatar.positionM);
       this.prompt.set(door === null ? null : exitPrompt(USE_KEY, 'STREET'));
+      this.prompt.update(deltaSeconds);
       return;
     }
 
@@ -3292,6 +3326,7 @@ export class WorldScene extends Phaser.Scene {
     // transition reads as a bug.
     if (this.avatar.state !== PlayerState.Idle && this.avatar.state !== PlayerState.Walking) {
       this.prompt.set(null);
+      this.prompt.update(deltaSeconds);
       return;
     }
 
@@ -3299,6 +3334,7 @@ export class WorldScene extends Phaser.Scene {
     this.prompt.set(
       boarding ?? entrancePrompt(nearestEntrance(this.definition, this.avatar.positionM), USE_KEY),
     );
+    this.prompt.update(deltaSeconds);
   }
 
   // -------------------------------------------------------------------------

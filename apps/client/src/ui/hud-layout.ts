@@ -90,6 +90,17 @@ export function isHudHidden(): boolean {
   return slideTargetPx > 0;
 }
 
+/**
+ * Whether the player explicitly hid the entire HUD with the toggle hotkey.
+ *
+ * Distinct from `isHudHidden()`, which is also true when the bottom bar auto-hides on
+ * foot — on foot the player still needs the DOM toolbar and interaction prompts, whereas
+ * toggling HUD off hides everything on screen.
+ */
+export function isHudHiddenByPlayer(): boolean {
+  return hiddenByPlayer;
+}
+
 /** Start the bar moving the other way. The hotkey's whole implementation. */
 export function toggleHud(): void {
   hiddenByPlayer = !hiddenByPlayer;

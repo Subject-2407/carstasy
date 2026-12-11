@@ -29,6 +29,7 @@ import { TeleportPanel } from './teleport-panel.js';
 import type { OverlayContext } from './overlay-context.js';
 import { CAMERA_MODES } from '../../game/camera.js';
 import type { CameraMode } from '../../game/camera.js';
+import { isHudHiddenByPlayer } from '../hud-layout.js';
 
 const CAMERA_MODE_LABELS: Readonly<Record<CameraMode, string>> = Object.freeze({
   default: 'Default',
@@ -75,6 +76,7 @@ export class GameOverlay {
   constructor(context: OverlayContext, setInputSuspended: (suspended: boolean) => void) {
     this.context = context;
     this.root = ensureOverlayRoot();
+    this.root.hidden = isHudHiddenByPlayer();
     const bar = ensureToolbar(this.root);
     bar.replaceChildren();
 
@@ -113,6 +115,7 @@ export class GameOverlay {
       }
       const which = TOGGLE_KEYS[event.code];
       if (which === undefined) return;
+      if (this.root.hidden) return;
       event.preventDefault();
       this.toggle(which);
     };
@@ -168,6 +171,11 @@ export class GameOverlay {
   /** Say something briefly. Routed through here so panels do not each own a toast. */
   say(message: string): void {
     this.toast.show(message);
+  }
+
+  /** Hide or show the entire HTML overlay (toolbar, open panels, and toasts). */
+  setHidden(hidden: boolean): void {
+    this.root.hidden = hidden;
   }
 
   /** Tell the open panels that the car under them has changed. */

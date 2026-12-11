@@ -65,6 +65,7 @@ function overlayStyles(): string {
   --cst-bad: ${bad};
   --cst-good: ${good};
 }
+#${ROOT_ELEMENT_ID}[hidden] { display: none; }
 #${ROOT_ELEMENT_ID} * { box-sizing: border-box; }
 
 .cst-bar {

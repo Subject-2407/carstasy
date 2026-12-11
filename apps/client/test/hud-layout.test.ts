@@ -7,6 +7,7 @@ import {
   hudSlideSettled,
   hudTopPx,
   isHudHidden,
+  isHudHiddenByPlayer,
   resetHudSlide,
   setHudAutoHidden,
   toggleHud,
@@ -131,5 +132,18 @@ describe('the HUD bar', () => {
     setHudAutoHidden(true, true);
     expect(hudSlidePx()).toBe(HUD_HEIGHT_PX);
     expect(hudSlideSettled()).toBe(true);
+  });
+
+  it('distinguishes player-toggled HUD hide from auto-hide on foot', () => {
+    setHudAutoHidden(true);
+    expect(isHudHidden()).toBe(true);
+    expect(isHudHiddenByPlayer()).toBe(false);
+
+    toggleHud();
+    expect(isHudHiddenByPlayer()).toBe(true);
+
+    toggleHud();
+    expect(isHudHiddenByPlayer()).toBe(false);
+    expect(isHudHidden()).toBe(true);
   });
 });
