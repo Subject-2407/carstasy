@@ -25,8 +25,8 @@ const AREA: Area = {
   defaultSpawnM: 60,
   interiorIds: [],
   links: [
-    { toAreaId: 'beverly_hills', kind: 'boulevard', atM: 0, arrivalM: 748 },
-    { toAreaId: 'venice', kind: 'promenade', atM: WIDTH_M, arrivalM: 20 },
+    { toAreaId: 'venice', kind: 'promenade', atM: 0, arrivalM: 1516 },
+    { toAreaId: 'beverly_hills', kind: 'boulevard', atM: WIDTH_M, arrivalM: 20 },
   ],
   weatherModifiers: { fogBias: 0.1, windShelter: 0 },
   // Low-rise, pastel, wide gaps, beach frontage (§3.5).

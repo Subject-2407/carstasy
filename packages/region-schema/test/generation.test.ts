@@ -271,6 +271,23 @@ describe('generateChunkFill', () => {
     }
   });
 
+  it('builds nothing in an open-frontage district, and still scatters its props', () => {
+    const open: GenerationProfile = {
+      id: 'test_open',
+      districts: [
+        { ...(DISTRICTED.districts[0] as GenerationProfile['districts'][number]), untilM: 200 },
+        {
+          ...(DISTRICTED.districts[1] as GenerationProfile['districts'][number]),
+          building: { ...DISTRICTED.districts[1]!.building, styleWeights: {} },
+        },
+      ],
+    };
+    const { buildings, props } = sweep(seededArea(5), open);
+    expect(buildings.length).toBeGreaterThan(0);
+    for (const building of buildings) expect(building.xM + building.widthM).toBeLessThanOrEqual(200);
+    expect(props.some((prop) => prop.xM >= 200)).toBe(true);
+  });
+
   it('produces a seam-straddling building identically from both of its chunks', () => {
     const area = seededArea(23);
     const straddlers = new Map<string, Building[]>();

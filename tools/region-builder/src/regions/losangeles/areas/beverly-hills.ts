@@ -25,8 +25,8 @@ const AREA: Area = {
   defaultSpawnM: 60,
   interiorIds: ['interior_beverly_hills_boutique_001'],
   links: [
-    { toAreaId: 'sunset_strip', kind: 'boulevard', atM: 0, arrivalM: 620 },
-    { toAreaId: 'santa_monica', kind: 'boulevard', atM: WIDTH_M, arrivalM: 20 },
+    { toAreaId: 'santa_monica', kind: 'boulevard', atM: 0, arrivalM: 492 },
+    { toAreaId: 'sunset_strip', kind: 'boulevard', atM: WIDTH_M, arrivalM: 20 },
   ],
   weatherModifiers: { fogBias: 0, windShelter: 0 },
   // Low-rise, wide frontages, large gaps: hedges and rowed palms (§3.4).

@@ -3,10 +3,61 @@
   "chunks": [
     {
       "buildingIds": [
-        "building_venice_sign_001"
+        "building_venice_mural_sunset_001"
       ],
       "endM": 128,
       "index": 0,
+      "intersectionIds": [
+        "junction_venice_venice_blvd"
+      ],
+      "pedestrianPathIds": [
+        "path_venice_far",
+        "path_venice_near",
+        "path_venice_crossing_venice_blvd_a",
+        "path_venice_crossing_venice_blvd_b"
+      ],
+      "propIds": [],
+      "roadIds": [
+        "road_venice_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 0,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_venice_mural_sunset_001",
+        "building_venice_musclebeach_block_001",
+        "building_venice_musclebeach_gym_001",
+        "building_venice_courts_001"
+      ],
+      "endM": 256,
+      "index": 1,
+      "intersectionIds": [
+        "junction_venice_17th_ave"
+      ],
+      "pedestrianPathIds": [
+        "path_venice_far",
+        "path_venice_near",
+        "path_venice_crossing_17th_ave_a",
+        "path_venice_crossing_17th_ave_b"
+      ],
+      "propIds": [],
+      "roadIds": [
+        "road_venice_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 128,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_venice_courts_001",
+        "building_venice_courts_002",
+        "building_venice_artwalls_001"
+      ],
+      "endM": 384,
+      "index": 2,
       "intersectionIds": [],
       "pedestrianPathIds": [
         "path_venice_far",
@@ -17,58 +68,16 @@
         "road_venice_main"
       ],
       "spawnPointIds": [
-        "spawn_venice_default",
-        "spawn_venice_arrival"
-      ],
-      "startM": 0,
-      "zoneIds": []
-    },
-    {
-      "buildingIds": [
-        "building_venice_musclebeach_001"
-      ],
-      "endM": 256,
-      "index": 1,
-      "intersectionIds": [],
-      "pedestrianPathIds": [
-        "path_venice_far",
-        "path_venice_near",
-        "path_venice_crossing_1"
-      ],
-      "propIds": [],
-      "roadIds": [
-        "road_venice_main"
-      ],
-      "spawnPointIds": [
         "spawn_venice_park_01"
-      ],
-      "startM": 128,
-      "zoneIds": []
-    },
-    {
-      "buildingIds": [
-        "building_venice_stall_001"
-      ],
-      "endM": 384,
-      "index": 2,
-      "intersectionIds": [],
-      "pedestrianPathIds": [
-        "path_venice_far",
-        "path_venice_near",
-        "path_venice_crossing_1"
-      ],
-      "propIds": [],
-      "roadIds": [
-        "road_venice_main"
-      ],
-      "spawnPointIds": [
-        "spawn_venice_stall_exit"
       ],
       "startM": 256,
       "zoneIds": []
     },
     {
-      "buildingIds": [],
+      "buildingIds": [
+        "building_venice_artwalls_001",
+        "building_venice_artwalls_002"
+      ],
       "endM": 512,
       "index": 3,
       "intersectionIds": [],
@@ -83,11 +92,195 @@
       "spawnPointIds": [],
       "startM": 384,
       "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_venice_skatepark_001",
+        "building_venice_shops_001"
+      ],
+      "endM": 640,
+      "index": 4,
+      "intersectionIds": [],
+      "pedestrianPathIds": [
+        "path_venice_far",
+        "path_venice_near"
+      ],
+      "propIds": [],
+      "roadIds": [
+        "road_venice_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 512,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_venice_shops_001",
+        "building_venice_mural_seascape_001",
+        "building_venice_mural_grisaille_001",
+        "building_venice_colonnade_001"
+      ],
+      "endM": 768,
+      "index": 5,
+      "intersectionIds": [],
+      "pedestrianPathIds": [
+        "path_venice_far",
+        "path_venice_near"
+      ],
+      "propIds": [],
+      "roadIds": [
+        "road_venice_main"
+      ],
+      "spawnPointIds": [
+        "spawn_venice_park_02"
+      ],
+      "startM": 640,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_venice_colonnade_001",
+        "building_venice_hostel_001",
+        "building_venice_colonnade_002",
+        "building_venice_shops_002",
+        "building_venice_windward_sign_001"
+      ],
+      "endM": 896,
+      "index": 6,
+      "intersectionIds": [
+        "junction_venice_windward"
+      ],
+      "pedestrianPathIds": [
+        "path_venice_far",
+        "path_venice_near",
+        "path_venice_crossing_windward_a",
+        "path_venice_crossing_windward_b"
+      ],
+      "propIds": [],
+      "roadIds": [
+        "road_venice_main"
+      ],
+      "spawnPointIds": [
+        "spawn_venice_default",
+        "spawn_venice_arrival"
+      ],
+      "startM": 768,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_venice_stall_101",
+        "building_venice_stall_102",
+        "building_venice_mural_sunset_002",
+        "building_venice_shops_003"
+      ],
+      "endM": 1024,
+      "index": 7,
+      "intersectionIds": [],
+      "pedestrianPathIds": [
+        "path_venice_far",
+        "path_venice_near"
+      ],
+      "propIds": [],
+      "roadIds": [
+        "road_venice_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 896,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_venice_shops_003",
+        "building_venice_mural_grisaille_002",
+        "building_venice_stall_001"
+      ],
+      "endM": 1152,
+      "index": 8,
+      "intersectionIds": [],
+      "pedestrianPathIds": [
+        "path_venice_far",
+        "path_venice_near"
+      ],
+      "propIds": [],
+      "roadIds": [
+        "road_venice_main"
+      ],
+      "spawnPointIds": [
+        "spawn_venice_park_03"
+      ],
+      "startM": 1024,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_venice_colonnade_003",
+        "building_venice_mural_seascape_002",
+        "building_venice_stall_001"
+      ],
+      "endM": 1280,
+      "index": 9,
+      "intersectionIds": [],
+      "pedestrianPathIds": [
+        "path_venice_far",
+        "path_venice_near"
+      ],
+      "propIds": [],
+      "roadIds": [
+        "road_venice_main"
+      ],
+      "spawnPointIds": [
+        "spawn_venice_stall_exit"
+      ],
+      "startM": 1152,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [
+        "building_venice_cafe_001",
+        "building_venice_beachhouse_001",
+        "building_venice_bungalow_001"
+      ],
+      "endM": 1408,
+      "index": 10,
+      "intersectionIds": [
+        "junction_venice_rose"
+      ],
+      "pedestrianPathIds": [
+        "path_venice_far",
+        "path_venice_near",
+        "path_venice_crossing_rose_a",
+        "path_venice_crossing_rose_b"
+      ],
+      "propIds": [],
+      "roadIds": [
+        "road_venice_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 1280,
+      "zoneIds": []
+    },
+    {
+      "buildingIds": [],
+      "endM": 1536,
+      "index": 11,
+      "intersectionIds": [],
+      "pedestrianPathIds": [
+        "path_venice_far",
+        "path_venice_near"
+      ],
+      "propIds": [],
+      "roadIds": [
+        "road_venice_main"
+      ],
+      "spawnPointIds": [],
+      "startM": 1408,
+      "zoneIds": []
     }
   ],
   "definition": {
     "area": {
-      "defaultSpawnM": 60,
+      "defaultSpawnM": 770,
       "displayName": "Venice",
       "generation": {
         "profile": "losangeles_venice",
@@ -99,100 +292,544 @@
       ],
       "links": [
         {
-          "arrivalM": 492,
+          "arrivalM": 236,
           "atM": 0,
-          "kind": "promenade",
-          "toAreaId": "santa_monica"
+          "kind": "freeway",
+          "toAreaId": "i10"
         },
         {
           "arrivalM": 20,
-          "atM": 512,
-          "kind": "freeway",
-          "toAreaId": "i10"
+          "atM": 1536,
+          "kind": "promenade",
+          "toAreaId": "santa_monica"
         }
       ],
       "regionId": "losangeles",
       "weatherModifiers": {
-        "fogBias": 0.05,
+        "fogBias": 0.1,
         "windShelter": 0
       },
-      "widthM": 512
+      "widthM": 1536
     },
     "buildings": [
       {
-        "assetId": "building_stucco_ground_01",
+        "assetId": "env_venice_mural_sunset_01",
+        "glows": true,
         "groundY": -2.375,
-        "heightM": 6,
-        "id": "building_venice_sign_001",
+        "heightM": 6.6,
+        "id": "building_venice_mural_sunset_001",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
-        "widthM": 10,
-        "xM": 40
+        "widthM": 16,
+        "xM": 118
       },
       {
-        "assetId": "building_stucco_ground_01",
+        "assetId": "env_venice_musclebeach_block_01",
+        "glows": true,
         "groundY": -2.375,
-        "heightM": 5,
-        "id": "building_venice_musclebeach_001",
+        "heightM": 7.4,
+        "id": "building_venice_musclebeach_block_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 18,
+        "xM": 136
+      },
+      {
+        "assetId": "env_venice_musclebeach_gym_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 6.2,
+        "id": "building_venice_musclebeach_gym_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 48,
+        "xM": 158
+      },
+      {
+        "assetId": "env_venice_courts_01",
+        "groundY": -2.375,
+        "heightM": 4.8,
+        "id": "building_venice_courts_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 36,
+        "xM": 240
+      },
+      {
+        "assetId": "env_venice_courts_01",
+        "groundY": -2.375,
+        "heightM": 4.8,
+        "id": "building_venice_courts_002",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 36,
+        "xM": 282
+      },
+      {
+        "assetId": "env_venice_artwalls_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 12,
+        "id": "building_venice_artwalls_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 44,
+        "xM": 380
+      },
+      {
+        "assetId": "env_venice_artwalls_b_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 12,
+        "id": "building_venice_artwalls_002",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 44,
+        "xM": 446
+      },
+      {
+        "assetId": "env_venice_skatepark_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 11.5,
+        "id": "building_venice_skatepark_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 60,
+        "xM": 520
+      },
+      {
+        "assetId": "env_venice_shops_pastel_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 6.4,
+        "id": "building_venice_shops_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 18,
+        "xM": 640
+      },
+      {
+        "assetId": "env_venice_mural_seascape_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 7,
+        "id": "building_venice_mural_seascape_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 18,
+        "xM": 658
+      },
+      {
+        "assetId": "env_venice_mural_grisaille_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 7.2,
+        "id": "building_venice_mural_grisaille_001",
         "kind": "decorative",
         "parallaxLayerId": "gameplay",
         "widthM": 20,
-        "xM": 220
+        "xM": 676
       },
       {
-        "assetId": "building_stucco_ground_01",
+        "assetId": "env_venice_colonnade_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 7.4,
+        "id": "building_venice_colonnade_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 22,
+        "xM": 763
+      },
+      {
+        "assetId": "env_venice_hostel_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 7.9,
+        "id": "building_venice_hostel_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 22,
+        "xM": 795
+      },
+      {
+        "assetId": "env_venice_colonnade_b_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 7.4,
+        "id": "building_venice_colonnade_002",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 20,
+        "xM": 817
+      },
+      {
+        "assetId": "env_venice_shops_pastel_b_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 6.4,
+        "id": "building_venice_shops_002",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 18,
+        "xM": 837
+      },
+      {
+        "assetId": "env_venice_stall_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 4.4,
+        "id": "building_venice_stall_101",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 10,
+        "xM": 902
+      },
+      {
+        "assetId": "env_venice_stall_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 4.4,
+        "id": "building_venice_stall_102",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 10,
+        "xM": 944
+      },
+      {
+        "assetId": "env_venice_mural_sunset_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 6.6,
+        "id": "building_venice_mural_sunset_002",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 16,
+        "xM": 1000
+      },
+      {
+        "assetId": "env_venice_shops_pastel_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 6.4,
+        "id": "building_venice_shops_003",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 18,
+        "xM": 1016
+      },
+      {
+        "assetId": "env_venice_mural_grisaille_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 7.2,
+        "id": "building_venice_mural_grisaille_002",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 20,
+        "xM": 1082
+      },
+      {
+        "assetId": "env_venice_colonnade_b_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 7.4,
+        "id": "building_venice_colonnade_003",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 20,
+        "xM": 1206
+      },
+      {
+        "assetId": "env_venice_mural_seascape_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 7,
+        "id": "building_venice_mural_seascape_002",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 18,
+        "xM": 1226
+      },
+      {
+        "assetId": "env_venice_cafe_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 6.8,
+        "id": "building_venice_cafe_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 16,
+        "xM": 1341
+      },
+      {
+        "assetId": "env_venice_beachhouse_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 8,
+        "id": "building_venice_beachhouse_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 14,
+        "xM": 1368
+      },
+      {
+        "assetId": "env_venice_bungalow_01",
+        "glows": true,
+        "groundY": -2.375,
+        "heightM": 7.4,
+        "id": "building_venice_bungalow_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 12,
+        "xM": 1384
+      },
+      {
+        "assetId": "env_venice_stall_01",
         "entrance": {
           "interiorId": "interior_venice_stall_001",
           "promptRadiusM": 2,
           "standY": -1.625,
-          "xM": 325
+          "xM": 1155
         },
+        "glows": true,
         "groundY": -2.375,
-        "heightM": 4,
+        "heightM": 4.4,
         "id": "building_venice_stall_001",
         "kind": "special",
         "parallaxLayerId": "gameplay",
         "service": "shop",
         "widthM": 10,
-        "xM": 320
+        "xM": 1150
+      },
+      {
+        "assetId": "env_venice_sign_01",
+        "glows": true,
+        "groundY": -2.355,
+        "heightM": 7.4,
+        "id": "building_venice_windward_sign_001",
+        "kind": "decorative",
+        "parallaxLayerId": "gameplay",
+        "widthM": 20,
+        "xM": 780
       }
     ],
-    "intersections": [],
-    "nodes": [],
+    "intersections": [
+      {
+        "arms": [
+          "near"
+        ],
+        "crossingPathIds": [
+          "path_venice_crossing_venice_blvd_a",
+          "path_venice_crossing_venice_blvd_b"
+        ],
+        "id": "junction_venice_venice_blvd",
+        "nodeId": "node_venice_venice_blvd",
+        "roadId": "road_venice_main",
+        "signal": {
+          "assetId": "env_hollywood_traffic_signal_01",
+          "id": "signal_venice_venice_blvd",
+          "offsetSeconds": 4,
+          "phases": [
+            {
+              "aspect": "green",
+              "seconds": 30
+            },
+            {
+              "aspect": "amber",
+              "seconds": 4
+            },
+            {
+              "aspect": "red",
+              "seconds": 26
+            }
+          ]
+        },
+        "widthM": 7,
+        "xM": 60
+      },
+      {
+        "arms": [
+          "near"
+        ],
+        "crossingPathIds": [
+          "path_venice_crossing_17th_ave_a",
+          "path_venice_crossing_17th_ave_b"
+        ],
+        "id": "junction_venice_17th_ave",
+        "nodeId": "node_venice_17th_ave",
+        "roadId": "road_venice_main",
+        "widthM": 7,
+        "xM": 222
+      },
+      {
+        "arms": [
+          "far"
+        ],
+        "crossingPathIds": [
+          "path_venice_crossing_windward_a",
+          "path_venice_crossing_windward_b"
+        ],
+        "id": "junction_venice_windward",
+        "nodeId": "node_venice_windward",
+        "roadId": "road_venice_main",
+        "signal": {
+          "assetId": "env_hollywood_traffic_signal_01",
+          "id": "signal_venice_windward",
+          "offsetSeconds": 59,
+          "phases": [
+            {
+              "aspect": "green",
+              "seconds": 28
+            },
+            {
+              "aspect": "amber",
+              "seconds": 4
+            },
+            {
+              "aspect": "red",
+              "seconds": 28
+            }
+          ]
+        },
+        "widthM": 7,
+        "xM": 790
+      },
+      {
+        "arms": [
+          "far",
+          "near"
+        ],
+        "crossingPathIds": [
+          "path_venice_crossing_rose_a",
+          "path_venice_crossing_rose_b"
+        ],
+        "id": "junction_venice_rose",
+        "nodeId": "node_venice_rose",
+        "roadId": "road_venice_main",
+        "signal": {
+          "assetId": "env_hollywood_traffic_signal_01",
+          "id": "signal_venice_rose",
+          "offsetSeconds": 42,
+          "phases": [
+            {
+              "aspect": "green",
+              "seconds": 32
+            },
+            {
+              "aspect": "amber",
+              "seconds": 4
+            },
+            {
+              "aspect": "red",
+              "seconds": 24
+            }
+          ]
+        },
+        "widthM": 7,
+        "xM": 1362
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node_venice_venice_blvd",
+        "laneIds": [
+          "road_venice_main_0",
+          "road_venice_main_1",
+          "road_venice_main_2",
+          "road_venice_main_3"
+        ],
+        "xM": 60,
+        "yM": 1.875
+      },
+      {
+        "id": "node_venice_17th_ave",
+        "laneIds": [
+          "road_venice_main_0",
+          "road_venice_main_1",
+          "road_venice_main_2",
+          "road_venice_main_3"
+        ],
+        "xM": 222,
+        "yM": 1.875
+      },
+      {
+        "id": "node_venice_windward",
+        "laneIds": [
+          "road_venice_main_0",
+          "road_venice_main_1",
+          "road_venice_main_2",
+          "road_venice_main_3"
+        ],
+        "xM": 790,
+        "yM": 1.875
+      },
+      {
+        "id": "node_venice_rose",
+        "laneIds": [
+          "road_venice_main_0",
+          "road_venice_main_1",
+          "road_venice_main_2",
+          "road_venice_main_3"
+        ],
+        "xM": 1362,
+        "yM": 1.875
+      }
+    ],
     "parallaxLayers": [
       {
         "depth": 0,
         "factor": 0,
+        "gradientHorizonPx": 264,
         "id": "sky"
       },
       {
-        "assetId": "env_losangeles_horizon_01",
+        "assetId": "env_hollywood_cloud_01",
         "depth": 1,
-        "factor": 0.05,
-        "id": "skyline_far",
+        "driftPxPerSecond": -3,
+        "factor": 0.003,
+        "id": "clouds",
+        "tile": true,
+        "yOffsetPx": 70
+      },
+      {
+        "assetId": "env_venice_horizon_01",
+        "depth": 2,
+        "emissiveAssetId": "env_venice_horizon_glow_01",
+        "factor": 0.008,
+        "id": "horizon",
+        "tile": true,
+        "yOffsetPx": 152
+      },
+      {
+        "assetId": "env_venice_surf_01",
+        "depth": 3,
+        "factor": 0.1,
+        "id": "surf",
         "tile": true,
         "yOffsetPx": 336
       },
       {
-        "assetId": "env_losangeles_mural_01",
-        "depth": 2,
+        "assetId": "env_venice_beach_01",
+        "depth": 4,
         "factor": 0.3,
-        "id": "buildings_mid",
+        "id": "beach",
         "tile": true,
-        "yOffsetPx": 416
+        "yOffsetPx": 96
       },
       {
-        "depth": 3,
+        "depth": 5,
         "factor": 0.7,
         "id": "buildings_main"
       },
       {
-        "depth": 4,
+        "depth": 6,
         "factor": 1,
         "id": "gameplay"
       },
       {
-        "depth": 5,
+        "depth": 7,
         "factor": 1.15,
         "id": "foreground"
       }
@@ -200,10 +837,7 @@
     "pedestrianPaths": [
       {
         "centreY": -1.625,
-        "connectsToPathIds": [
-          "path_venice_crossing_1"
-        ],
-        "endM": 512,
+        "endM": 1536,
         "id": "path_venice_far",
         "kind": "sidewalk",
         "servesBuildingIds": [
@@ -213,38 +847,163 @@
         "widthM": 1.5
       },
       {
-        "centreY": 2.875,
-        "connectsToPathIds": [
-          "path_venice_crossing_1"
-        ],
-        "endM": 512,
+        "centreY": 5.375,
+        "endM": 1536,
         "id": "path_venice_near",
         "kind": "sidewalk",
         "startM": 0,
         "widthM": 1.5
       },
       {
-        "centreY": 0.625,
+        "centreY": 1.875,
         "connectsToPathIds": [
           "path_venice_far",
           "path_venice_near"
         ],
         "crossesLaneIds": [
           "road_venice_main_0",
-          "road_venice_main_1"
+          "road_venice_main_1",
+          "road_venice_main_2",
+          "road_venice_main_3"
         ],
-        "endM": 258,
-        "id": "path_venice_crossing_1",
+        "endM": 56,
+        "id": "path_venice_crossing_venice_blvd_a",
         "kind": "crossing",
-        "startM": 254,
-        "widthM": 6
+        "startM": 53,
+        "widthM": 8.5
+      },
+      {
+        "centreY": 1.875,
+        "connectsToPathIds": [
+          "path_venice_far",
+          "path_venice_near"
+        ],
+        "crossesLaneIds": [
+          "road_venice_main_0",
+          "road_venice_main_1",
+          "road_venice_main_2",
+          "road_venice_main_3"
+        ],
+        "endM": 67,
+        "id": "path_venice_crossing_venice_blvd_b",
+        "kind": "crossing",
+        "startM": 64,
+        "widthM": 8.5
+      },
+      {
+        "centreY": 1.875,
+        "connectsToPathIds": [
+          "path_venice_far",
+          "path_venice_near"
+        ],
+        "crossesLaneIds": [
+          "road_venice_main_0",
+          "road_venice_main_1",
+          "road_venice_main_2",
+          "road_venice_main_3"
+        ],
+        "endM": 218,
+        "id": "path_venice_crossing_17th_ave_a",
+        "kind": "crossing",
+        "startM": 215,
+        "widthM": 8.5
+      },
+      {
+        "centreY": 1.875,
+        "connectsToPathIds": [
+          "path_venice_far",
+          "path_venice_near"
+        ],
+        "crossesLaneIds": [
+          "road_venice_main_0",
+          "road_venice_main_1",
+          "road_venice_main_2",
+          "road_venice_main_3"
+        ],
+        "endM": 229,
+        "id": "path_venice_crossing_17th_ave_b",
+        "kind": "crossing",
+        "startM": 226,
+        "widthM": 8.5
+      },
+      {
+        "centreY": 1.875,
+        "connectsToPathIds": [
+          "path_venice_far",
+          "path_venice_near"
+        ],
+        "crossesLaneIds": [
+          "road_venice_main_0",
+          "road_venice_main_1",
+          "road_venice_main_2",
+          "road_venice_main_3"
+        ],
+        "endM": 786,
+        "id": "path_venice_crossing_windward_a",
+        "kind": "crossing",
+        "startM": 783,
+        "widthM": 8.5
+      },
+      {
+        "centreY": 1.875,
+        "connectsToPathIds": [
+          "path_venice_far",
+          "path_venice_near"
+        ],
+        "crossesLaneIds": [
+          "road_venice_main_0",
+          "road_venice_main_1",
+          "road_venice_main_2",
+          "road_venice_main_3"
+        ],
+        "endM": 797,
+        "id": "path_venice_crossing_windward_b",
+        "kind": "crossing",
+        "startM": 794,
+        "widthM": 8.5
+      },
+      {
+        "centreY": 1.875,
+        "connectsToPathIds": [
+          "path_venice_far",
+          "path_venice_near"
+        ],
+        "crossesLaneIds": [
+          "road_venice_main_0",
+          "road_venice_main_1",
+          "road_venice_main_2",
+          "road_venice_main_3"
+        ],
+        "endM": 1358,
+        "id": "path_venice_crossing_rose_a",
+        "kind": "crossing",
+        "startM": 1355,
+        "widthM": 8.5
+      },
+      {
+        "centreY": 1.875,
+        "connectsToPathIds": [
+          "path_venice_far",
+          "path_venice_near"
+        ],
+        "crossesLaneIds": [
+          "road_venice_main_0",
+          "road_venice_main_1",
+          "road_venice_main_2",
+          "road_venice_main_3"
+        ],
+        "endM": 1369,
+        "id": "path_venice_crossing_rose_b",
+        "kind": "crossing",
+        "startM": 1366,
+        "widthM": 8.5
       }
     ],
     "props": [],
     "roads": [
       {
         "baselineY": 0,
-        "endM": 512,
+        "endM": 1536,
         "id": "road_venice_main",
         "kind": "street",
         "lanes": [
@@ -255,26 +1014,56 @@
             "links": [
               {
                 "kind": "adjacent",
-                "minHandling": 15,
                 "to": "road_venice_main_1"
               }
             ]
           },
           {
-            "direction": 1,
+            "direction": -1,
             "id": "road_venice_main_1",
             "index": 1,
             "links": [
               {
                 "kind": "adjacent",
-                "minHandling": 15,
                 "to": "road_venice_main_0"
+              },
+              {
+                "kind": "adjacent",
+                "minHandling": 30,
+                "to": "road_venice_main_2"
+              }
+            ]
+          },
+          {
+            "direction": 1,
+            "id": "road_venice_main_2",
+            "index": 2,
+            "links": [
+              {
+                "kind": "adjacent",
+                "minHandling": 30,
+                "to": "road_venice_main_1"
+              },
+              {
+                "kind": "adjacent",
+                "to": "road_venice_main_3"
+              }
+            ]
+          },
+          {
+            "direction": 1,
+            "id": "road_venice_main_3",
+            "index": 3,
+            "links": [
+              {
+                "kind": "adjacent",
+                "to": "road_venice_main_2"
               }
             ]
           }
         ],
-        "name": "Windward Avenue",
-        "speedLimitKph": 25,
+        "name": "Pacific Avenue",
+        "speedLimitKph": 50,
         "startM": 0,
         "surface": "asphalt"
       }
@@ -285,29 +1074,43 @@
         "facing": 1,
         "id": "spawn_venice_default",
         "kind": "player_default",
-        "xM": 60,
+        "xM": 770,
         "yM": -1.625
       },
       {
         "facing": 1,
         "id": "spawn_venice_arrival",
         "kind": "travel_arrival",
-        "xM": 66,
+        "xM": 776,
         "yM": -1.625
       },
       {
         "facing": 1,
         "id": "spawn_venice_park_01",
         "kind": "vehicle_parking",
-        "laneId": "road_venice_main_1",
-        "xM": 150
+        "laneId": "road_venice_main_3",
+        "xM": 300
+      },
+      {
+        "facing": 1,
+        "id": "spawn_venice_park_02",
+        "kind": "vehicle_parking",
+        "laneId": "road_venice_main_3",
+        "xM": 700
+      },
+      {
+        "facing": 1,
+        "id": "spawn_venice_park_03",
+        "kind": "vehicle_parking",
+        "laneId": "road_venice_main_3",
+        "xM": 1100
       },
       {
         "facing": 1,
         "fromInteriorId": "interior_venice_stall_001",
         "id": "spawn_venice_stall_exit",
         "kind": "interior_exit",
-        "xM": 325,
+        "xM": 1155,
         "yM": -1.625
       }
     ],
@@ -315,23 +1118,23 @@
   },
   "manifest": {
     "assetIds": [
-      "building_brick_door_01",
-      "building_brick_door_01_glow_01",
-      "building_brick_door_01_glow_02",
-      "building_brick_door_01_glow_03",
-      "building_brick_floor_01",
-      "building_brick_floor_01_glow_01",
-      "building_brick_floor_01_glow_02",
-      "building_brick_floor_01_glow_03",
-      "building_brick_floor_02",
-      "building_brick_floor_02_glow_01",
-      "building_brick_floor_02_glow_02",
-      "building_brick_floor_02_glow_03",
-      "building_brick_ground_01",
-      "building_brick_ground_01_glow_01",
-      "building_brick_ground_01_glow_02",
-      "building_brick_ground_01_glow_03",
-      "building_brick_roof_01",
+      "building_moderne_door_01",
+      "building_moderne_door_01_glow_01",
+      "building_moderne_door_01_glow_02",
+      "building_moderne_door_01_glow_03",
+      "building_moderne_floor_01",
+      "building_moderne_floor_01_glow_01",
+      "building_moderne_floor_01_glow_02",
+      "building_moderne_floor_01_glow_03",
+      "building_moderne_floor_02",
+      "building_moderne_floor_02_glow_01",
+      "building_moderne_floor_02_glow_02",
+      "building_moderne_floor_02_glow_03",
+      "building_moderne_ground_01",
+      "building_moderne_ground_01_glow_01",
+      "building_moderne_ground_01_glow_02",
+      "building_moderne_ground_01_glow_03",
+      "building_moderne_roof_01",
       "building_stucco_door_01",
       "building_stucco_door_01_glow_01",
       "building_stucco_door_01_glow_02",
@@ -349,14 +1152,86 @@
       "building_stucco_ground_01_glow_02",
       "building_stucco_ground_01_glow_03",
       "building_stucco_roof_01",
-      "env_losangeles_horizon_01",
-      "env_losangeles_mural_01",
-      "env_losangeles_palm_01",
-      "env_losangeles_palm_02",
+      "env_hollywood_bench_01",
+      "env_hollywood_cloud_01",
+      "env_hollywood_traffic_signal_01",
+      "env_hollywood_traffic_signal_bloom_amber_01",
+      "env_hollywood_traffic_signal_bloom_green_01",
+      "env_hollywood_traffic_signal_bloom_red_01",
+      "env_hollywood_traffic_signal_lens_amber_01",
+      "env_hollywood_traffic_signal_lens_green_01",
+      "env_hollywood_traffic_signal_lens_red_01",
+      "env_losangeles_pole_01",
+      "env_venice_artwalls_01",
+      "env_venice_artwalls_b_01",
+      "env_venice_artwalls_b_glow_01",
+      "env_venice_artwalls_glow_01",
+      "env_venice_barrel_01",
+      "env_venice_barrel_02",
+      "env_venice_beach_01",
+      "env_venice_beachhouse_01",
+      "env_venice_beachhouse_glow_01",
+      "env_venice_bungalow_01",
+      "env_venice_bungalow_glow_01",
+      "env_venice_cafe_01",
+      "env_venice_cafe_glow_01",
+      "env_venice_colonnade_01",
+      "env_venice_colonnade_b_01",
+      "env_venice_colonnade_b_glow_01",
+      "env_venice_colonnade_glow_01",
+      "env_venice_courts_01",
+      "env_venice_horizon_01",
+      "env_venice_horizon_glow_01",
+      "env_venice_hostel_01",
+      "env_venice_hostel_glow_01",
+      "env_venice_lamp_01",
+      "env_venice_lamp_glow_01",
+      "env_venice_mural_grisaille_01",
+      "env_venice_mural_grisaille_glow_01",
+      "env_venice_mural_seascape_01",
+      "env_venice_mural_seascape_glow_01",
+      "env_venice_mural_sunset_01",
+      "env_venice_mural_sunset_glow_01",
+      "env_venice_musclebeach_block_01",
+      "env_venice_musclebeach_block_glow_01",
+      "env_venice_musclebeach_gym_01",
+      "env_venice_musclebeach_gym_glow_01",
+      "env_venice_palm_01",
+      "env_venice_palm_01_sway_01",
+      "env_venice_palm_01_sway_02",
+      "env_venice_palm_02",
+      "env_venice_palm_02_sway_01",
+      "env_venice_palm_02_sway_02",
+      "env_venice_shops_pastel_01",
+      "env_venice_shops_pastel_b_01",
+      "env_venice_shops_pastel_b_glow_01",
+      "env_venice_shops_pastel_glow_01",
+      "env_venice_sign_01",
+      "env_venice_sign_glow_01",
+      "env_venice_skatepark_01",
+      "env_venice_skatepark_glow_01",
+      "env_venice_stall_01",
+      "env_venice_stall_glow_01",
+      "env_venice_surf_01",
+      "road_crossing_zebra_cross_01",
+      "road_junction_side_kerb_01",
       "road_light_street_01",
-      "road_light_street_glow_01"
+      "road_light_street_glow_01",
+      "road_marking_stopline_01",
+      "road_sidewalk_boardwalk_01",
+      "road_sidewalk_concrete_01",
+      "road_signal_digit_00",
+      "road_signal_digit_01",
+      "road_signal_digit_02",
+      "road_signal_digit_03",
+      "road_signal_digit_04",
+      "road_signal_digit_05",
+      "road_signal_digit_06",
+      "road_signal_digit_07",
+      "road_signal_digit_08",
+      "road_signal_digit_09"
     ],
-    "chunkCount": 4,
+    "chunkCount": 12,
     "interiorIds": [
       "interior_venice_stall_001"
     ]

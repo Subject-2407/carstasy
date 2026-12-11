@@ -218,7 +218,12 @@ export interface District {
    */
   readonly untilM: number;
   readonly building: {
-    /** Relative weight per *generic* building style id — never a landmark style. */
+    /**
+     * Relative weight per *generic* building style id — never a landmark style.
+     *
+     * Empty is an **open frontage**: a stretch where nothing is built and the background
+     * shows through between whatever the area authors there, which is what a beachfront is.
+     */
     readonly styleWeights: Readonly<Record<string, number>>;
     readonly heightM: Range;
     readonly frontageM: Range;
@@ -1096,20 +1101,87 @@ const LOSANGELES_COASTAL: GenerationProfile = {
   ],
 };
 
-/** Venice (§3.6): low-rise, saturated palette, dense murals and vendor stalls. No office towers. */
+/** Venice's boardwalk palm: tall and thin, with baked sway frames. 5.2 m by 11.6. */
+const venicePalms = (spacingM: number, line: PropLine, chance = 1): PropScatter => ({
+  kind: 'vegetation',
+  assetIds: ['env_venice_palm_01', 'env_venice_palm_02'],
+  line,
+  spacingM,
+  chance,
+  footprintM: 3,
+  jitterM: 2.5,
+  sways: true,
+});
+
+/** The solar lamps along Ocean Front Walk. 1.8 m by 5.6. */
+const veniceLamps = (spacingM: number): PropScatter => ({
+  kind: 'streetlight',
+  assetIds: ['env_venice_lamp_01'],
+  line: 'far_walk',
+  spacingM,
+  footprintM: 1.8,
+  glows: true,
+});
+
+/** Painted trash barrels, the boardwalk's commonest object. */
+const veniceBarrels = (spacingM: number, chance: number): PropScatter => ({
+  kind: 'bin',
+  assetIds: ['env_venice_barrel_01', 'env_venice_barrel_02'],
+  line: 'far_walk',
+  spacingM,
+  chance,
+  jitterM: 2,
+  footprintM: 1,
+});
+
+/** No generated buildings: the beach itself, and the authored landmarks on it. */
+const OPEN_FRONTAGE = {
+  styleWeights: {},
+  heightM: { min: 0, max: 0 },
+  frontageM: { min: 0, max: 0 },
+  gapM: { min: 0, max: 0 },
+};
+
+const BOARDWALK: DistrictSurfaces = { pavingAssetId: 'road_sidewalk_boardwalk_01' };
+
+/** What every beachfront district stands along the walk and the kerbs. */
+const beachfrontProps = (palmSpacingM: number): readonly PropScatter[] => [
+  genericStreetlights(42),
+  veniceLamps(26),
+  venicePalms(palmSpacingM, 'near_kerb'),
+  venicePalms(palmSpacingM * 1.7, 'far_walk', 0.55),
+  veniceBarrels(19, 0.6),
+  benches(31, 'far_walk', 0.45),
+];
+
+/**
+ * Venice (§3.6): Pacific Avenue, facing the sea, 1.5 km from the I-10 end in the south
+ * to Rose Avenue and Santa Monica in the north.
+ *
+ * The districts follow the real Ocean Front Walk south to north, and most of them build
+ * *nothing*: the frontage is the beach, and every landmark on it is authored in the area
+ * skeleton, so the generator's job there is the furniture along the walk. Only the Rose
+ * Avenue end, where the beach gives way to houses, generates buildings.
+ */
 const LOSANGELES_VENICE: GenerationProfile = {
   id: 'losangeles_venice',
   districts: [
+    { id: 'south_beach', untilM: 118, building: OPEN_FRONTAGE, props: beachfrontProps(15), surfaces: BOARDWALK },
+    { id: 'muscle_beach', untilM: 330, building: OPEN_FRONTAGE, props: beachfrontProps(13), surfaces: BOARDWALK },
+    { id: 'recreation', untilM: 640, building: OPEN_FRONTAGE, props: beachfrontProps(12), surfaces: BOARDWALK },
+    { id: 'windward', untilM: 1060, building: OPEN_FRONTAGE, props: beachfrontProps(14), surfaces: BOARDWALK },
+    { id: 'north_walk', untilM: 1320, building: OPEN_FRONTAGE, props: beachfrontProps(13), surfaces: BOARDWALK },
     {
-      id: 'venice',
+      id: 'rose',
       untilM: Number.POSITIVE_INFINITY,
       building: {
-        styleWeights: { stucco: 0.6, brick: 0.4 },
-        heightM: { min: 3, max: 7 },
-        frontageM: { min: 6, max: 16 },
-        gapM: { min: 0, max: 2 },
+        styleWeights: { stucco: 0.75, moderne: 0.25 },
+        heightM: { min: 5, max: 7.5 },
+        frontageM: { min: 10, max: 16 },
+        gapM: { min: 2, max: 6 },
       },
-      props: [genericStreetlights(20), regionPalms(25)],
+      props: [genericStreetlights(38), venicePalms(17, 'near_kerb'), utilityPoles(44), benches(40, 'far_walk', 0.3)],
+      surfaces: { pavingAssetId: 'road_sidewalk_concrete_01' },
     },
   ],
 };

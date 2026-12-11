@@ -131,16 +131,16 @@
       ],
       "links": [
         {
-          "arrivalM": 620,
+          "arrivalM": 492,
           "atM": 0,
           "kind": "boulevard",
-          "toAreaId": "sunset_strip"
+          "toAreaId": "santa_monica"
         },
         {
           "arrivalM": 20,
           "atM": 768,
           "kind": "boulevard",
-          "toAreaId": "santa_monica"
+          "toAreaId": "sunset_strip"
         }
       ],
       "regionId": "losangeles",

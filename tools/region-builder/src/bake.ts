@@ -32,6 +32,8 @@ import {
   buildingPieceIds,
   buildingStyleFromAssetId,
   getGenerationProfile,
+  glowAssetId,
+  isSpriteBuildingAsset,
   profileAssetIds,
   profileBuildingStyles,
 } from '@carstasy/game-data';
@@ -146,6 +148,12 @@ function collectAreaAssetIds(
    * and the client papered over with its own style-to-piece loop.
    */
   for (const building of definition.buildings) {
+    if (isSpriteBuildingAsset(building.assetId)) {
+      // One picture, plus the overlay it declares it has.
+      const glow = building.glows === true ? glowAssetId(building.assetId) : null;
+      if (glow !== null) ids.add(glow);
+      continue;
+    }
     const style = buildingStyleFromAssetId(building.assetId);
     if (style === null) continue;
     for (const id of buildingPieceIds(style)) ids.add(id);

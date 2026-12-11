@@ -609,9 +609,10 @@ export function drawStarDecal(): PixelCanvas {
  * time it did not get re-encoded it was simply scaled, which is how the sign came to be
  * a row of blocks twice as coarse as everything around it.
  *
- * Only the six letters HOLLYWOOD needs. The sign is the only consumer and always will
- * be: legible text anywhere else in this world is a runtime font (`ui/pixel-font.ts`),
- * not baked pixels.
+ * Only the letters landmark signage needs: HOLLYWOOD, and Venice's VENICE, MUSCLE BEACH
+ * and HOSTEL. Landmark lettering is part of what the landmark *is*, so it is drawn; any
+ * other legible text in this world is a runtime font (`ui/pixel-font.ts`), not baked
+ * pixels.
  */
 export interface SignLetterMetrics {
   /** Cell width. */
@@ -669,13 +670,19 @@ function ellipticalRing(
   radiusY: number,
   thickness: number,
   colourId: string,
-  side: 'both' | 'right' = 'both',
+  side: 'both' | 'right' | 'lower' | 'open_right' | 'upper_s' | 'lower_s' = 'both',
 ): void {
   const innerX = Math.max(0.5, radiusX - thickness);
   const innerY = Math.max(0.5, radiusY - thickness);
   for (let y = Math.round(centreY - radiusY); y <= Math.round(centreY + radiusY); y++) {
     for (let x = Math.round(centreX - radiusX); x <= Math.round(centreX + radiusX); x++) {
       if (side === 'right' && x < centreX) continue;
+      if (side === 'lower' && y < centreY) continue;
+      // A `C`'s mouth: everything within about forty degrees of due right.
+      if (side === 'open_right' && x > centreX && Math.abs(y - centreY) < (x - centreX) * (radiusY / radiusX) * 0.9) continue;
+      // An `S`: the top bowl loses its lower right, the bottom bowl its upper left.
+      if (side === 'upper_s' && x > centreX && y > centreY - radiusY * 0.2) continue;
+      if (side === 'lower_s' && x < centreX && y < centreY + radiusY * 0.2) continue;
       const nx = (x - centreX) / radiusX;
       const ny = (y - centreY) / radiusY;
       if (nx * nx + ny * ny > 1) continue;
@@ -774,6 +781,96 @@ export function drawSignLetter(
       return;
     }
 
+    case 'V': {
+      const foot = y + h - 1 - (t - 1) / 2;
+      rakedStroke(canvas, x + (t - 1) / 2, y + (t - 1) / 2, centreX, foot, t, colourId);
+      rakedStroke(canvas, x + w - 1 - (t - 1) / 2, y + (t - 1) / 2, centreX, foot, t, colourId);
+      return;
+    }
+
+    case 'A': {
+      // The mirror of a `V`, with its bar a little below the middle.
+      const apex = y + (t - 1) / 2;
+      rakedStroke(canvas, x + (t - 1) / 2, y + h - 1 - (t - 1) / 2, centreX, apex, t, colourId);
+      rakedStroke(canvas, x + w - 1 - (t - 1) / 2, y + h - 1 - (t - 1) / 2, centreX, apex, t, colourId);
+      canvas.fillRect(x + Math.round(w * 0.22), y + Math.round(h * 0.6), Math.round(w * 0.56), t, colourId);
+      return;
+    }
+
+    case 'E': {
+      canvas.fillRect(x, y, t, h, colourId);
+      canvas.fillRect(x, y, w, t, colourId);
+      canvas.fillRect(x, Math.round(centreY - (t - 1) / 2), Math.round(w * 0.82), t, colourId);
+      canvas.fillRect(x, bottom, w, t, colourId);
+      return;
+    }
+
+    case 'T':
+      canvas.fillRect(x, y, w, t, colourId);
+      canvas.fillRect(Math.round(centreX - (t - 1) / 2), y, t, h, colourId);
+      return;
+
+    case 'I':
+      // Its cell is only a stroke and a little wide (`signLetterWidth`).
+      canvas.fillRect(Math.round(centreX - (t - 1) / 2), y, t, h, colourId);
+      return;
+
+    case 'N':
+      canvas.fillRect(x, y, t, h, colourId);
+      canvas.fillRect(right, y, t, h, colourId);
+      rakedStroke(canvas, x + (t - 1) / 2, y + (t - 1) / 2, right + (t - 1) / 2, y + h - 1 - (t - 1) / 2, t, colourId);
+      return;
+
+    case 'M': {
+      // Uprights, and a V between them whose point stops a little over half way down.
+      const valley = y + Math.round(h * 0.62);
+      canvas.fillRect(x, y, t, h, colourId);
+      canvas.fillRect(right, y, t, h, colourId);
+      rakedStroke(canvas, x + (t - 1) / 2, y + (t - 1) / 2, centreX, valley, t, colourId);
+      rakedStroke(canvas, right + (t - 1) / 2, y + (t - 1) / 2, centreX, valley, t, colourId);
+      return;
+    }
+
+    case 'U': {
+      // Straight uprights down to where the bowl takes over, then half an ellipse.
+      const turn = y + Math.round(h * 0.55);
+      canvas.fillRect(x, y, t, turn - y, colourId);
+      canvas.fillRect(right, y, t, turn - y, colourId);
+      ellipticalRing(canvas, centreX, turn, w / 2, y + h - turn, t, colourId, 'lower');
+      return;
+    }
+
+    case 'C':
+      ellipticalRing(canvas, centreX, centreY, w / 2, h / 2, t, colourId, 'open_right');
+      return;
+
+    case 'S': {
+      /*
+       * Two stacked bowls, each cut open on the side the other one continues from. The
+       * upper is a touch smaller than the lower, which is what every sans `S` does and
+       * what stops it reading as a `5` or a `2` at a distance.
+       */
+      const split = y + Math.round(h * 0.47);
+      const upperR = (split - y + t) / 2;
+      const lowerR = (y + h - split + t / 2) / 2;
+      ellipticalRing(canvas, centreX, y + upperR - 0.5, w / 2, upperR, t, colourId, 'upper_s');
+      ellipticalRing(canvas, centreX, y + h - lowerR - 0.5, w / 2, lowerR, t, colourId, 'lower_s');
+      return;
+    }
+
+    case 'B': {
+      const split = y + Math.round(h * 0.47);
+      canvas.fillRect(x, y, t, h, colourId);
+      const upperR = (split - y + t) / 2;
+      const lowerR = (y + h - split + t / 2) / 2;
+      ellipticalRing(canvas, x + t - 1, y + upperR - 0.5, (w - t) * 0.92, upperR, t, colourId, 'right');
+      ellipticalRing(canvas, x + t - 1, y + h - lowerR - 0.5, w - t, lowerR, t, colourId, 'right');
+      return;
+    }
+
+    case ' ':
+      return;
+
     default:
       throw new Error(`drawSignLetter: no letterform for "${letter}"`);
   }
@@ -800,7 +897,13 @@ export function signWordWidth(word: string, metrics: SignLetterMetrics): number 
  * passes all agree without any of them knowing why.
  */
 export function signLetterWidth(letter: string, metrics: SignLetterMetrics): number {
-  return letter === 'W' ? Math.round(metrics.width * 1.5) : metrics.width;
+  if (letter === 'W') return Math.round(metrics.width * 1.5);
+  // An `M` has two diagonals and two uprights in it; an `I` has one upright.
+  if (letter === 'M') return Math.round(metrics.width * 1.2);
+  if (letter === 'I') return Math.max(metrics.stroke, Math.round(metrics.stroke * 1.6));
+  // A space is a gap, not a letter: the width of a narrow cell.
+  if (letter === ' ') return Math.round(metrics.width * 0.6);
+  return metrics.width;
 }
 
 /** `metrics` as the given letter wants them — the same object unless the cell differs. */

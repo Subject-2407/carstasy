@@ -84,6 +84,13 @@ export interface Building {
   /** Sprite or composed-kit asset id. Art is swapped by changing this, never code. */
   assetId: string;
   /**
+   * Whether a sprite building (`isSpriteBuildingAsset`) has an emissive companion,
+   * `glowAssetId(assetId)`, drawn additively over it after dark. Declared rather than
+   * probed so the manifest can list it without guessing. Ignored on kit buildings,
+   * whose lit windows come from the kit's own glow pieces.
+   */
+  glows?: boolean;
+  /**
    * Parallax layer this draws on. Absent means the gameplay layer.
    *
    * Purely a rendering choice — a building on a background layer still occupies the

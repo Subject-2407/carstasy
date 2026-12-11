@@ -21,6 +21,8 @@ import { forgeBuildingKit } from './buildings/building-kit.js';
 import { forgeHollywoodParallax } from './environment/hollywood-parallax.js';
 import { forgeHollywoodProps } from './environment/hollywood-props.js';
 import { forgeLosAngelesParallax } from './environment/losangeles-parallax.js';
+import { forgeVeniceLandmarks } from './environment/venice-landmarks.js';
+import { forgeVeniceParallax } from './environment/venice-parallax.js';
 import { forgePartIcons } from './ui/part-icons.js';
 import { forgePickupSet } from './props/pickup.js';
 import { forgeAvatarSet } from './avatars/avatar-shadow.js';
@@ -43,6 +45,8 @@ const SHARED_GENERATORS: readonly [string, () => Map<string, PixelCanvas>][] = [
   ['environment', forgeLosAngelesParallax],
   ['environment', forgeHollywoodParallax],
   ['environment', forgeHollywoodProps],
+  ['environment', forgeVeniceParallax],
+  ['environment', forgeVeniceLandmarks],
   // Inventory and shop icons: one per catalogue entry, so a part authored today has a
   // picture in the bag today.
   ['UI', forgePartIcons],

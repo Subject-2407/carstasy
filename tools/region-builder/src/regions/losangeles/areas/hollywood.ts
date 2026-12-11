@@ -220,8 +220,8 @@ const AREA: Area = {
   ],
   // The Sunset Boulevard chain: DTLA behind, Sunset Strip ahead (P2A-T14).
   links: [
-    { toAreaId: 'dtla', kind: 'boulevard', atM: 0, arrivalM: 748 },
-    { toAreaId: 'sunset_strip', kind: 'boulevard', atM: WIDTH_M, arrivalM: 20 },
+    { toAreaId: 'sunset_strip', kind: 'boulevard', atM: 0, arrivalM: 620 },
+    { toAreaId: 'dtla', kind: 'boulevard', atM: WIDTH_M, arrivalM: 20 },
   ],
   weatherModifiers: { fogBias: 0, windShelter: 0 },
   // The Los Angeles layout: Hollywood's profile is `losangeles_boulevard`.

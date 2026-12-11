@@ -115,16 +115,16 @@
       ],
       "links": [
         {
-          "arrivalM": 5100,
+          "arrivalM": 748,
           "atM": 0,
           "kind": "boulevard",
-          "toAreaId": "hollywood"
+          "toAreaId": "beverly_hills"
         },
         {
           "arrivalM": 20,
           "atM": 640,
           "kind": "boulevard",
-          "toAreaId": "beverly_hills"
+          "toAreaId": "hollywood"
         }
       ],
       "regionId": "losangeles",

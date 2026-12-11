@@ -14,7 +14,7 @@
  * uses and one only its author knows about — the request was for a menu, and a menu is
  * a thing you can find by looking.
  *
- * The keyboard bindings that do exist are `C`, `I`, `B` and `V` (camera mode), and all are deliberately not
+ * The keyboard bindings that do exist are `C`, `I`, `B`, `T` and `V` (camera mode), and all are deliberately not
  * `InputManager` actions: they are not rebindable player controls, they are the same
  * kind of developer affordance as the time keys, and routing them through the binding
  * system would have put them in the controls menu as though they were driving inputs.
@@ -25,6 +25,7 @@ import { DebugPanel } from './debug-panel.js';
 import { SpawnPanel } from './spawn-panel.js';
 import { InventoryPanel } from './inventory-panel.js';
 import { AvatarPanel } from './avatar-panel.js';
+import { TeleportPanel } from './teleport-panel.js';
 import type { OverlayContext } from './overlay-context.js';
 import { CAMERA_MODES } from '../../game/camera.js';
 import type { CameraMode } from '../../game/camera.js';
@@ -45,13 +46,14 @@ const FREE_LOOK_HINT = 'Free look: the view leans toward the mouse, wheel zooms.
 const CAMERA_KEY = 'KeyV';
 
 /** Keys the overlay claims for itself. Not rebindable, and deliberately so. */
-type PanelName = 'avatar' | 'inventory' | 'spawn' | 'debug';
+type PanelName = 'avatar' | 'inventory' | 'spawn' | 'teleport' | 'debug';
 
 const TOGGLE_KEYS: Readonly<Record<string, PanelName>> = Object.freeze({
   // C for character: what the player looks like.
   KeyC: 'avatar',
   KeyI: 'inventory',
   KeyB: 'spawn',
+  KeyT: 'teleport',
   F2: 'debug',
 });
 
@@ -62,6 +64,7 @@ export class GameOverlay {
   private readonly spawn: SpawnPanel;
   private readonly inventory: InventoryPanel;
   private readonly avatar: AvatarPanel;
+  private readonly teleport: TeleportPanel;
   private readonly buttons: Record<string, HTMLButtonElement>;
   private readonly cameraButton: HTMLButtonElement;
   private readonly freeLookButton: HTMLButtonElement;
@@ -80,11 +83,13 @@ export class GameOverlay {
     this.spawn = new SpawnPanel(this.root, context);
     this.inventory = new InventoryPanel(this.root, context);
     this.avatar = new AvatarPanel(this.root, context);
+    this.teleport = new TeleportPanel(this.root, context);
 
     this.buttons = {
       avatar: toolbarButton(bar, 'Avatar', () => this.toggle('avatar')),
       inventory: toolbarButton(bar, 'Inventory', () => this.toggle('inventory')),
       spawn: toolbarButton(bar, 'Spawn', () => this.toggle('spawn')),
+      teleport: toolbarButton(bar, 'Teleport', () => this.toggle('teleport')),
       debug: toolbarButton(bar, 'Debug', () => this.toggle('debug')),
     };
     // Not a panel toggle, so it reports the mode it is in rather than pressed/unpressed.
@@ -129,7 +134,9 @@ export class GameOverlay {
           ? this.inventory
           : which === 'spawn'
             ? this.spawn
-            : this.debug;
+            : which === 'teleport'
+              ? this.teleport
+              : this.debug;
     const next = !panel.isOpen;
     panel.setOpen(next);
     this.buttons[which]?.setAttribute('aria-pressed', String(next));
@@ -175,6 +182,7 @@ export class GameOverlay {
     this.spawn.destroy();
     this.inventory.destroy();
     this.avatar.destroy();
+    this.teleport.destroy();
     this.toast.destroy();
     // The root and its stylesheet stay: they are page-level and outlive any one scene.
     ensureToolbar(this.root).replaceChildren();

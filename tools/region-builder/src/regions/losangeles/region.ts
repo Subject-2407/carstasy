@@ -78,8 +78,10 @@ const LIGHTING: Readonly<Record<TimeState, LightingProfileEntry>> = {
 };
 
 /**
- * Los Angeles. Seven areas: the six from the Los Angeles layout ring plus
- * `i10`, the thin freeway corridor that closes the Venice-to-DTLA leg (P2A-T14).
+ * Los Angeles. Seven areas, listed in ring order heading +x: the six from
+ * The Los Angeles layout plus `i10`, the thin freeway corridor that closes the
+ * DTLA-to-Venice leg (P2A-T14). Venice faces the sea, so Santa Monica, to its north,
+ * lies to its right.
  * `defaultAreaId` stays `hollywood` — it is the migrated prototype corridor and the
  * area every existing save, test and bookmark already expects to land in.
  */
@@ -94,7 +96,7 @@ export function losAngelesRegion(): Region {
     timezone: 'America/Los_Angeles',
     latitude: 34.0522,
     longitude: -118.2437,
-    areaIds: ['dtla', 'hollywood', 'sunset_strip', 'beverly_hills', 'santa_monica', 'venice', 'i10'],
+    areaIds: ['venice', 'santa_monica', 'beverly_hills', 'sunset_strip', 'hollywood', 'dtla', 'i10'],
     defaultAreaId: 'hollywood',
     audioProfile: {
       ambienceByTimeState: Object.fromEntries(

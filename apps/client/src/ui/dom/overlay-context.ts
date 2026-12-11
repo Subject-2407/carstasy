@@ -17,11 +17,13 @@
  */
 
 import type {
+  AreaId,
   AvatarAppearance,
   FittedParts,
   ItemId,
   PartId,
   PartSlot,
+  RegionId,
   SurfaceType,
   TimeState,
   VehicleModelId,
@@ -63,6 +65,9 @@ export interface WorldSnapshot {
   areaId: string;
   areaName: string;
   regionId: string;
+  regionName: string;
+  /** Every area this region declares (`Region.areaIds`), in its own order — for the teleport menu. */
+  regionAreaIds: readonly AreaId[];
   timeState: TimeState;
   localTimeLabel: string;
   ambientTemperatureC: number;
@@ -96,6 +101,14 @@ export interface OverlayContext {
   spawnPart(partId: PartId): void;
   /** The same for a consumable or a tool. */
   spawnItem(itemId: ItemId): void;
+
+  /**
+   * Jump straight to another area, carrying the ridden vehicle along exactly as
+   * crossing a link on the road would. `areaId` omitted means the destination
+   * region's own default area — the same arrival a fresh boot into it would use.
+   * A no-op on the area already standing in, and refused while inside an interior.
+   */
+  teleportTo(regionId: RegionId, areaId?: AreaId): void;
 
   /**
    * Bolt a part from the bag onto the active car.

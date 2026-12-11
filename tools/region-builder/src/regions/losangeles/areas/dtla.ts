@@ -33,8 +33,8 @@ const AREA: Area = {
   interiorIds: ['interior_dtla_theatre_001'],
   // The east end of the Sunset Boulevard chain, and the DTLA end of the I-10 wrap.
   links: [
-    { toAreaId: 'i10', kind: 'freeway', atM: 0, arrivalM: 236 },
-    { toAreaId: 'hollywood', kind: 'boulevard', atM: WIDTH_M, arrivalM: 20 },
+    { toAreaId: 'hollywood', kind: 'boulevard', atM: 0, arrivalM: 5100 },
+    { toAreaId: 'i10', kind: 'freeway', atM: WIDTH_M, arrivalM: 20 },
   ],
   weatherModifiers: { fogBias: 0, windShelter: 0 },
   // office/highrise weights, tall heights, narrow frontages (§3.1).

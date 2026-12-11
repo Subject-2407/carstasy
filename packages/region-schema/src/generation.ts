@@ -241,6 +241,8 @@ function marchDistrictBuildings(
   const groundY = anchor?.groundY ?? 0;
   const parallaxLayerId = anchor?.parallaxLayerId ?? 'gameplay';
   const { styleWeights, heightM, frontageM, gapM } = district.building;
+  // No styles is an open frontage: a beach, a park, a lot. Nothing is built there.
+  if (Object.keys(styleWeights).length === 0) return [];
 
   const rng = createRng(area.area.generation.seed).fork(`district_${district.id}_buildings`);
   const startM = districtStartM(profile, index);

@@ -36,9 +36,6 @@ import { PIXELS_PER_METER } from '@carstasy/game-data';
 import type { Rng } from '@carstasy/utilities';
 import { PixelCanvas } from '../canvas.js';
 
-/** Metres to whole native pixels. */
-const m = (metres: number): number => Math.round(metres * PIXELS_PER_METER);
-
 export interface PalmOptions {
   widthPx: number;
   heightPx: number;
@@ -65,6 +62,13 @@ export interface PalmOptions {
    * (The architecture invariant — no sub-pixel motion, and nothing interpolated).
    */
   swayPx?: number;
+  /**
+   * How finely the trunk, the leaflets and the crown boot are drawn, as a fraction of
+   * life size. `1` (the default) is a palm standing on the street; below it is the same
+   * palm further away — Venice's beach layers plant rows of them behind the boardwalk,
+   * and a distant palm with a street palm's 45 cm trunk is a telegraph pole.
+   */
+  detailScale?: number;
 }
 
 /**
@@ -78,6 +82,9 @@ export interface PalmOptions {
 export function forgePalmCanvas(rng: Rng, options: PalmOptions): PixelCanvas {
   const { widthPx, heightPx, crownYPx, leanPx, frondCount, reachPx } = options;
   const swayPx = options.swayPx ?? 0;
+  const detail = options.detailScale ?? 1;
+  // Life-size metres to pixels at this palm's own distance; never below one pixel.
+  const m = (metres: number): number => Math.max(1, Math.round(metres * PIXELS_PER_METER * detail));
   const canvas = new PixelCanvas(widthPx, heightPx);
 
   const baseX = Math.floor(widthPx / 2);

@@ -95,16 +95,16 @@
       "interiorIds": [],
       "links": [
         {
-          "arrivalM": 748,
+          "arrivalM": 1516,
           "atM": 0,
-          "kind": "boulevard",
-          "toAreaId": "beverly_hills"
+          "kind": "promenade",
+          "toAreaId": "venice"
         },
         {
           "arrivalM": 20,
           "atM": 512,
-          "kind": "promenade",
-          "toAreaId": "venice"
+          "kind": "boulevard",
+          "toAreaId": "beverly_hills"
         }
       ],
       "regionId": "losangeles",

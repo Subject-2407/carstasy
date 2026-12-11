@@ -33,8 +33,8 @@ const AREA: Area = {
   defaultSpawnM: 20,
   interiorIds: [],
   links: [
-    { toAreaId: 'venice', kind: 'freeway', atM: 0, arrivalM: 492 },
-    { toAreaId: 'dtla', kind: 'freeway', atM: WIDTH_M, arrivalM: 20 },
+    { toAreaId: 'dtla', kind: 'freeway', atM: 0, arrivalM: 748 },
+    { toAreaId: 'venice', kind: 'freeway', atM: WIDTH_M, arrivalM: 20 },
   ],
   weatherModifiers: { fogBias: 0, windShelter: 0.3 },
   generation: { seed: 20260306, profile: 'losangeles_downtown' },

@@ -496,6 +496,39 @@ function forgeConcreteSidewalk(): PixelCanvas {
 }
 
 /**
+ * Venice's Ocean Front Walk: sun-bleached concrete slabs with beach sand blown up
+ * against the frontage edge and worked into the joints. The sand is the whole
+ * difference between a boardwalk and a pavement, so it is drawn rather than tinted.
+ */
+function forgeBoardwalkSidewalk(): PixelCanvas {
+  const canvas = new PixelCanvas(TILE_PX, SIDEWALK_PX);
+  const rng = streamFor('sidewalk_boardwalk');
+
+  canvas.fillRect(0, 0, TILE_PX, SIDEWALK_PX, 'pale_concrete_04');
+  slabGrid(
+    canvas,
+    { light: 'pale_concrete_05', base: 'pale_concrete_04', joint: 'pale_concrete_02', lip: 'pale_concrete_05' },
+    rng,
+  );
+  for (let y = SIDEWALK_PX - m(0.12); y < SIDEWALK_PX; y++) canvas.hLine(0, y, TILE_PX, 'pale_concrete_03');
+
+  // Drifted sand along the frontage edge, thinning toward the kerb.
+  for (let y = 0; y < SIDEWALK_PX; y++) {
+    const through = y / (SIDEWALK_PX - 1);
+    const density = Math.max(0, 0.75 - through * 1.6);
+    for (let x = 0; x < TILE_PX; x++) {
+      if (rng.chance(density)) canvas.plot(x, y, rng.chance(0.3) ? 'beach_sand_03' : 'beach_sand_04');
+    }
+  }
+  // And a little in every joint.
+  for (let x = 0; x < TILE_PX; x += SLAB_ACROSS_PX) {
+    for (let y = 0; y < SIDEWALK_PX; y++) if (rng.chance(0.3)) canvas.plot(x, y, 'beach_sand_03');
+  }
+  speckle(canvas, rng, { x: 0, y: 0, width: TILE_PX, height: SIDEWALK_PX }, ['pale_concrete_02', 'beach_sand_05'], 0.04);
+  return canvas;
+}
+
+/**
  * Unpaved verge: what a pavement becomes once the boulevard climbs into the canyon.
  *
  * No joints at all — the absence of a grid is the whole read, and it is why this cannot
@@ -1097,6 +1130,7 @@ export function forgeRoadSet(): Map<string, PixelCanvas> {
     ['sidewalk/terrazzo_01.png', forgeTerrazzoSidewalk()],
     ['sidewalk/concrete_01.png', forgeConcreteSidewalk()],
     ['sidewalk/dirt_01.png', forgeDirtSidewalk()],
+    ['sidewalk/boardwalk_01.png', forgeBoardwalkSidewalk()],
 
     ['barrier/guardrail_01.png', forgeGuardrail()],
     ['barrier/concrete_01.png', forgeConcreteBarrier()],

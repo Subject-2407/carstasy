@@ -1028,6 +1028,120 @@
         "#63202c",
         "#913546"
       ]
+    },
+    "sea": {
+      "kind": "shade",
+      "description": "The Pacific off Venice, from the reference's deep water at the horizon to the shallow turquoise over the sand bar. `water` is a gutter puddle; this is an ocean.",
+      "colours": [
+        "#0f2d4a",
+        "#15406a",
+        "#1d5a8a",
+        "#2a75a6",
+        "#3f8fbd",
+        "#62aacf",
+        "#8cc5dd"
+      ]
+    },
+    "surf": {
+      "kind": "shade",
+      "description": "Breaking foam and the wash line. Slightly blue even at its brightest, so a wave never reads as a white road marking.",
+      "colours": [
+        "#9fb9c4",
+        "#c8dbe0",
+        "#eaf4f4"
+      ]
+    },
+    "beach_sand": {
+      "kind": "shade",
+      "description": "Venice's pale, fine beach sand, dry. Warmer and lighter than `sand`, which is a building aggregate.",
+      "colours": [
+        "#8f7a5e",
+        "#b09a78",
+        "#c9b391",
+        "#dcc8a6",
+        "#ebdcbe",
+        "#f5ecd6"
+      ]
+    },
+    "cream": {
+      "kind": "shade",
+      "description": "The cream stucco of the Windward arcades and the old Venice colonnades.",
+      "colours": [
+        "#7d6c50",
+        "#a28e6b",
+        "#c4ae88",
+        "#dcc9a3",
+        "#ece0c3",
+        "#f6f0de"
+      ]
+    },
+    "coral": {
+      "kind": "shade",
+      "description": "Boardwalk red: the Muscle Beach block and the painted hostel fronts, brighter and pinker than `brick`.",
+      "colours": [
+        "#5e1714",
+        "#86231c",
+        "#ad3226",
+        "#cf4431",
+        "#e8634a",
+        "#f58a6c"
+      ]
+    },
+    "pale_concrete": {
+      "kind": "shade",
+      "description": "Sun-bleached poured concrete: skate bowls, the beach path, the art walls' plinths. Lighter than `concrete`, which is a city kerb.",
+      "colours": [
+        "#5f5a52",
+        "#7d776d",
+        "#9a948a",
+        "#b5afa4",
+        "#cdc8bd",
+        "#e2ded4"
+      ]
+    },
+    "pastel": {
+      "kind": "semantic",
+      "description": "Lifeguard towers and beach-shack paint: mint, baby blue, pink, lemon, lilac, peach.",
+      "colours": [
+        "#9fd8c4",
+        "#9cc8e8",
+        "#f2a9bf",
+        "#f2e39a",
+        "#c3b0e6",
+        "#f4c29a"
+      ]
+    },
+    "neon": {
+      "kind": "semantic",
+      "description": "Lit neon and bulb colours for emissive overlays only: red, orange, yellow, green, cyan, blue, magenta, warm white. The VENICE letters take one each after dark.",
+      "colours": [
+        "#ff3b3b",
+        "#ff8a2a",
+        "#ffe04a",
+        "#4dff7a",
+        "#3fe6ff",
+        "#4a7bff",
+        "#ff4ad8",
+        "#fff6e0"
+      ]
+    },
+    "mural": {
+      "kind": "semantic",
+      "description": "Aerosol and mural paint, saturated: hot pink, violet, ultramarine, cyan, teal, lime, yellow, orange, red, umber, off-black, off-white.",
+      "colours": [
+        "#e8307a",
+        "#9a2ad1",
+        "#2a3fd1",
+        "#18a8d8",
+        "#16b39a",
+        "#6cd12a",
+        "#f2d21a",
+        "#f2851a",
+        "#e02a2a",
+        "#6e3a1e",
+        "#1c1a26",
+        "#f2f0e6"
+      ]
     }
   }
 }

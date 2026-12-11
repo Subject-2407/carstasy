@@ -150,6 +150,18 @@ export function splitBuildingAssetId(assetId: string): { style: string; piece: s
   return { style: rest.slice(0, boundary).join('_'), piece: rest.slice(boundary).join('_') };
 }
 
+/**
+ * Whether a building is drawn as one whole sprite rather than composed from the kit.
+ *
+ * Any building whose asset id is not a kit piece: a skatepark, an outdoor gym or a sign
+ * strung across a street has no storeys to stack, so it is drawn once, at the size the
+ * artwork is. Its footprint (`widthM`) should match the sprite's width, because that is
+ * the span the renderer and the generator treat as taken.
+ */
+export function isSpriteBuildingAsset(assetId: string): boolean {
+  return splitBuildingAssetId(assetId) === null;
+}
+
 /** A building's style token, or `null` when the id is not a building piece. */
 export function buildingStyleFromAssetId(assetId: string): string | null {
   return splitBuildingAssetId(assetId)?.style ?? null;

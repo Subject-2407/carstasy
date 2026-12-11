@@ -41,6 +41,8 @@ import {
   SIGNAL_HEAD_PX,
   buildingGlowAssetId,
   buildingStyleFromAssetId as canonicalBuildingStyle,
+  glowAssetId,
+  isSpriteBuildingAsset,
   metresToPixels,
 } from '@carstasy/game-data';
 import {
@@ -1213,6 +1215,10 @@ export class StreetView {
    * by each rather than drawn whole by both.
    */
   private drawBuilding(content: ChunkContent, building: Building, clip: PixelSpan): void {
+    if (isSpriteBuildingAsset(building.assetId)) {
+      this.drawSpriteBuilding(content, building, clip);
+      return;
+    }
     const style = buildingStyleFromAssetId(building.assetId);
     const ground = `building_${style}_ground_01`;
     const roof = `building_${style}_roof_01`;
@@ -1306,6 +1312,50 @@ export class StreetView {
     ) {
       this.image(content, door, doorPx, baseY, depth + 1, { x: 0.5, y: 1 });
     }
+  }
+
+  /**
+   * A building that is one whole sprite, standing on its ground line at its own size.
+   *
+   * A tile sprite rather than an image, and clipped to the chunk like a kit frontage,
+   * because a landmark is routinely wider than the part of it one chunk owns. An image
+   * would belong to one chunk, and the cull would hide all of it the moment only its
+   * neighbour was on screen. Its texture is registered to the building's own left edge, so
+   * the two chunks that share it draw the two halves of one picture.
+   */
+  private drawSpriteBuilding(content: ChunkContent, building: Building, clip: PixelSpan): void {
+    const key = building.assetId;
+    if (!this.scene.textures.exists(key)) return;
+    const source = this.scene.textures.get(key).getSourceImage();
+
+    const leftPx = Math.round(metresToPixels(building.xM));
+    const fromPx = Math.max(leftPx, clip.fromPx);
+    const toPx = Math.min(leftPx + source.width, clip.toPx);
+    if (toPx <= fromPx) return;
+
+    const top = Math.round(localY({ lateralM: building.groundY })) - source.height;
+    const depth = depthFor(building.groundY, DEPTH_BIAS.building);
+
+    const place = (textureKey: string, depthAt: number): Phaser.GameObjects.TileSprite | null => {
+      const tile = this.tile(content, textureKey, fromPx, top, toPx - fromPx, source.height, depthAt);
+      if (tile !== null) tile.tilePositionX = fromPx - leftPx;
+      return tile;
+    };
+
+    place(key, depth);
+    if (building.glows !== true) return;
+
+    const glowKey = glowAssetId(key);
+    if (glowKey === null || !this.scene.textures.exists(glowKey)) return;
+    const glow = place(glowKey, depth + 1);
+    if (glow === null) return;
+    // The same treatment as a lit storey: untinted, additive, shown with the lights.
+    glow
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .clearTint()
+      .setAlpha(this.buildingGlowAlpha * this.lighting.artificialLight)
+      .setVisible((content.shownVisible ?? true) && this.lighting.lightsOn);
+    content.glowTiles.push(glow);
   }
 
   /**

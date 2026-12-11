@@ -1,12 +1,12 @@
 {
   "manifest": {
     "areaIds": [
-      "dtla",
-      "hollywood",
-      "sunset_strip",
-      "beverly_hills",
-      "santa_monica",
       "venice",
+      "santa_monica",
+      "beverly_hills",
+      "sunset_strip",
+      "hollywood",
+      "dtla",
       "i10"
     ],
     "assetIds": [
@@ -22,12 +22,12 @@
   },
   "region": {
     "areaIds": [
-      "dtla",
-      "hollywood",
-      "sunset_strip",
-      "beverly_hills",
-      "santa_monica",
       "venice",
+      "santa_monica",
+      "beverly_hills",
+      "sunset_strip",
+      "hollywood",
+      "dtla",
       "i10"
     ],
     "audioProfile": {

@@ -131,16 +131,16 @@
       ],
       "links": [
         {
-          "arrivalM": 236,
+          "arrivalM": 5100,
           "atM": 0,
-          "kind": "freeway",
-          "toAreaId": "i10"
+          "kind": "boulevard",
+          "toAreaId": "hollywood"
         },
         {
           "arrivalM": 20,
           "atM": 768,
-          "kind": "boulevard",
-          "toAreaId": "hollywood"
+          "kind": "freeway",
+          "toAreaId": "i10"
         }
       ],
       "regionId": "losangeles",

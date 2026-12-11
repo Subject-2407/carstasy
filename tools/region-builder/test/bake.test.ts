@@ -622,12 +622,12 @@ describe('baking a region', () => {
 
   it('lists every area that belongs to the region, and the region-level assets', () => {
     expect(regionBake.region!.manifest.areaIds).toEqual([
-      'dtla',
-      'hollywood',
-      'sunset_strip',
-      'beverly_hills',
-      'santa_monica',
       'venice',
+      'santa_monica',
+      'beverly_hills',
+      'sunset_strip',
+      'hollywood',
+      'dtla',
       'i10',
     ]);
     expect(regionBake.region!.manifest.assetIds).toContain('sfx_env_losangeles_ambience_noon');

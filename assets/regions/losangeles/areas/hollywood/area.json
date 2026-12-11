@@ -835,16 +835,16 @@
       ],
       "links": [
         {
-          "arrivalM": 748,
+          "arrivalM": 620,
           "atM": 0,
           "kind": "boulevard",
-          "toAreaId": "dtla"
+          "toAreaId": "sunset_strip"
         },
         {
           "arrivalM": 20,
           "atM": 5120,
           "kind": "boulevard",
-          "toAreaId": "sunset_strip"
+          "toAreaId": "dtla"
         }
       ],
       "regionId": "losangeles",

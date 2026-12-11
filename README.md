@@ -1,0 +1,75 @@
+# Carstasy
+
+A 2D side-view pixel-art open-world driving game built with TypeScript, Phaser 3, and Web Audio. Drive, walk, own and customize modular vehicles, and explore stylized real-world regions running on their real local time and weather — with manual transmission and clutch control as a core skill mechanic.
+
+## Workspace Layout
+
+This repository is a `pnpm` + Turborepo monorepo:
+
+```text
+apps/
+  client/                 Phaser 3 browser client (Vite)            @carstasy/client
+  server/                 Colyseus realtime area servers            @carstasy/server
+  api/                    Fastify REST API & persistence            @carstasy/api
+
+packages/
+  shared-types/           Canonical TS types & schemas              @carstasy/shared-types
+  physics/                Headless deterministic 60 Hz vehicle sim  @carstasy/physics
+  game-data/              Constants, palette, vehicles, 163 parts   @carstasy/game-data
+  region-schema/          Region & area schema + validation         @carstasy/region-schema
+  event-schema/           Data-driven event schema                  @carstasy/event-schema
+  avatar-rig/             Procedural 3D mannequin avatar renderer   @carstasy/avatar-rig
+  utilities/              Math, seeded RNG, fixed-step, time        @carstasy/utilities
+
+tools/
+  asset-forge/            Deterministic procedural pixel-art PNGs
+  audio-forge/            Procedural engine & SFX WAV synthesis
+  asset-validator/        Enforces canvas, origin, palette & naming rules
+  region-builder/         Bakes region/area source definitions to JSON
+  vehicle-forge/          CLI scaffolding for new vehicles & parts
+  sprite-atlas-builder/   Sprite atlas packing
+  version-info/           Build-time version generator
+
+assets/                   Runtime sprites, audio, and baked regions (Git LFS)
+```
+
+## Architecture & Conventions
+
+- **Dependency direction:** `apps/* -> packages/* -> packages/utilities`.
+- **Headless deterministic physics:** `packages/physics` has zero Phaser, DOM, or Node dependencies and avoids wall-clock reads and `Math.random()`, so client prediction and server authority produce bit-identical results.
+- **Canonical constants:** Live in `packages/game-data/src/constants.ts` (1920×1080 virtual canvas, 64 px/m world scale, 60 Hz fixed physics step, 20 Hz server tick, 128 m chunks).
+- **Modular vehicle panels:** Vehicles have no single base body sprite — bodywork is sliced from one master drawing into modular panels sharing a common size-class canvas and ground-contact origin, with wheels on their own axle-centred square canvas.
+- **Data-driven content:** Vehicles, parts, surfaces, lighting ramps, and areas are authored as data; art is palette-locked to `packages/game-data/src/palette.json` and lit at runtime rather than duplicated for day/night.
+
+## Getting Started
+
+Requires **Node.js >= 22** and **pnpm** (`corepack enable`).
+
+```bash
+pnpm install
+pnpm --filter @carstasy/client dev
+```
+
+Open the URL printed by Vite (default `http://localhost:5173`).
+
+## Common Commands
+
+```bash
+pnpm dev                  # Run dev servers across the workspace
+pnpm build                # Build all packages and apps
+pnpm typecheck            # Type-check all packages
+pnpm test                 # Run unit & determinism test suites (Vitest)
+pnpm check:arch           # Verify workspace dependency boundaries
+
+pnpm assets:forge         # Regenerate procedural sprites and audio
+pnpm assets:validate      # Validate canvas, origin, palette, and naming contracts
+pnpm regions:build        # Bake region/area JSON packages
+pnpm vehicle:new          # Scaffold a new vehicle model + prompt pack
+pnpm part:new             # Scaffold a new part catalogue entry
+```
+
+## Default Controls
+
+- **Driving:** `W` / `S` throttle & brake, `A` / `D` steer lanes, `Left Shift` clutch, `E` / `Q` shift up/down, `R` reverse, `Space` handbrake, `Alt + A/D` turnaround, `Left Ctrl` nitrous, `G` ignition/starter, `F` enter/exit vehicle.
+- **On foot:** `WASD` or arrow keys to walk, `Left Shift` sprint, `F` interact/board.
+- **Camera & UI:** `V` camera mode (`Default` / `Dynamic`), right-click + mouse wheel for free look/zoom, `H` toggle HUD, `C` avatar, `I` inventory, `B` spawn menu, `T` teleport, `F2` diagnostics, `F3` telemetry bar, `1–8` time of day (`9` live local clock).

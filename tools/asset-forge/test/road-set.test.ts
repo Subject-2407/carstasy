@@ -56,6 +56,7 @@ describe('the road set', () => {
       'marking/double_01.png',
       'marking/solid_01.png',
       'marking/stop_01.png',
+      'sidewalk/boardwalk_01.png',
       'sidewalk/concrete_01.png',
       'sidewalk/dirt_01.png',
       'sidewalk/paving_01.png',
@@ -77,7 +78,7 @@ describe('the road set', () => {
       expect(tile.width, name).toBe(ROAD_GEOMETRY.tilePx);
       expect(tile.height, name).toBe(ROAD_GEOMETRY.lanePx);
     }
-    for (const name of ['sidewalk/terrazzo_01.png', 'sidewalk/concrete_01.png', 'sidewalk/dirt_01.png']) {
+    for (const name of ['sidewalk/terrazzo_01.png', 'sidewalk/concrete_01.png', 'sidewalk/dirt_01.png', 'sidewalk/boardwalk_01.png']) {
       const tile = set.get(name) as PixelCanvas;
       expect(tile.width, name).toBe(ROAD_GEOMETRY.tilePx);
       expect(tile.height, name).toBe(ROAD_GEOMETRY.sidewalkPx);
@@ -92,7 +93,7 @@ describe('the road set', () => {
       expect((set.get(name) as PixelCanvas).toRgba(), name).not.toEqual(asphalt);
     }
     const paving = (set.get('sidewalk/paving_01.png') as PixelCanvas).toRgba();
-    for (const name of ['sidewalk/terrazzo_01.png', 'sidewalk/concrete_01.png', 'sidewalk/dirt_01.png']) {
+    for (const name of ['sidewalk/terrazzo_01.png', 'sidewalk/concrete_01.png', 'sidewalk/dirt_01.png', 'sidewalk/boardwalk_01.png']) {
       expect((set.get(name) as PixelCanvas).toRgba(), name).not.toEqual(paving);
     }
   });
@@ -107,6 +108,7 @@ describe('the road set', () => {
       'sidewalk/terrazzo_01.png',
       'sidewalk/concrete_01.png',
       'sidewalk/dirt_01.png',
+      'sidewalk/boardwalk_01.png',
     ]) {
       const tile = set.get(name) as PixelCanvas;
       expect(tile.opaqueCount(), name).toBe(tile.width * tile.height);

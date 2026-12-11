@@ -107,6 +107,7 @@ import type {
 } from '@carstasy/region-schema';
 import { Facing, NEUTRAL_INPUT_FRAME, PlayerState, SeatRole, TIME_STATES } from '@carstasy/shared-types';
 import type {
+  AreaId,
   AreaLink,
   AvatarAppearance,
   InputFrame,
@@ -162,7 +163,7 @@ import { nextIntersection, signalAt, signalCountdown } from '@carstasy/region-sc
 import { signalViolations } from '../world/signal-watch.js';
 import type { SignalViolation } from '../world/signal-watch.js';
 import type { ChunkContent } from '../world/street-view.js';
-import { loadBakedArea, loadInterior, spritePathFor } from '../world/region-source.js';
+import { loadBakedArea, loadBakedRegion, loadInterior, spritePathFor } from '../world/region-source.js';
 import { VehicleView, vehicleTextureKeys } from '../world/vehicle-view.js';
 import { wheelTextureKey } from '../world/wheel-motion.js';
 import { WorldItemView, PICKUP_TEXTURE_KEYS } from '../world/world-item-view.js';
@@ -1021,6 +1022,8 @@ export class WorldScene extends Phaser.Scene {
           areaId: this.definition.area.id,
           areaName: this.definition.area.displayName,
           regionId: this.regionId,
+          regionName: this.region?.name ?? this.regionId,
+          regionAreaIds: this.region?.areaIds ?? [this.definition.area.id],
           timeState: this.timeOfDay.resolve(now),
           localTimeLabel: this.timeOfDay.label(now),
           ambientTemperatureC: this.ambientTemperatureC(),
@@ -1036,6 +1039,10 @@ export class WorldScene extends Phaser.Scene {
       spawnVehicle: (modelId: VehicleModelId): string => this.spawnVehicle(modelId),
       spawnPart: (partId: PartId): void => this.dropWorldItem(partId, 1),
       spawnItem: (itemId: ItemId): void => this.dropWorldItem(itemId, 1),
+
+      teleportTo: (regionId: RegionId, areaId?: AreaId): void => {
+        void this.teleportTo(regionId, areaId);
+      },
 
       fitPart: (partId: PartId) => {
         const instance = active();
@@ -1507,9 +1514,16 @@ export class WorldScene extends Phaser.Scene {
       this.definition.spawnPoints.find((point) => point.kind === 'player_default') ??
       this.definition.spawnPoints[0];
     const lateralM = spawn?.yM ?? 0;
+    // `?at=780` starts the avatar that many metres along the area, the companion of
+    // `?area=` for reaching one stretch of a long area without walking there.
+    const requestedAt = Number(new URLSearchParams(globalThis.location?.search ?? '').get('at') ?? '');
+    const atM =
+      Number.isFinite(requestedAt) && requestedAt > 0 && requestedAt < this.definition.area.widthM
+        ? requestedAt
+        : null;
 
     this.avatar = createAvatarSimState({
-      positionM: spawn?.xM ?? this.definition.area.defaultSpawnM,
+      positionM: atM ?? spawn?.xM ?? this.definition.area.defaultSpawnM,
       lateralM,
       targetLateralM: lateralM,
       facing: spawn?.facing ?? Facing.Right,
@@ -2308,6 +2322,80 @@ export class WorldScene extends Phaser.Scene {
     ridden.owned.state.lateralM = lateralM;
     ridden.owned.state.targetLateralM = lateralM;
     return ridden.owned;
+  }
+
+  /**
+   * Jump straight to another area — of this region or a different one entirely —
+   * bypassing the link or the border crossing that would normally lead there (a
+   * debug/dev convenience; the real travel system, with region and arrival choice
+   * presented to the player, is P7-T9, well after multiplayer). Shares
+   * `crossAreaLink`'s restart mechanism, the only difference being the arrival point:
+   * a link supplies `arrivalM`, here it is the destination area's own `defaultSpawnM`
+   * — the same arrival a fresh boot into it would use. `areaId` omitted means "that
+   * region's own default area," for jumping to a region with no area of it in hand.
+   */
+  private async teleportTo(regionId: RegionId, areaId?: AreaId): Promise<void> {
+    if (this.pendingAreaTransition) return;
+    if (regionId === this.regionId && areaId === this.definition.area.id) {
+      this.overlay?.say(`Already in ${this.definition.area.displayName}.`);
+      return;
+    }
+    if (this.activeInterior !== null) {
+      this.overlay?.say('Leave the interior first.');
+      return;
+    }
+
+    this.pendingAreaTransition = true;
+
+    const driving = isRiding(this.avatar.state);
+    const ridden = driving ? this.riddenVehicle() : null;
+    const crossingRegion = regionId !== this.regionId;
+
+    let region = this.region;
+    let baked: BakedArea;
+    try {
+      if (crossingRegion) region = (await loadBakedRegion(regionId)).region;
+      const targetAreaId = areaId ?? region?.defaultAreaId;
+      if (targetAreaId === undefined) {
+        throw new Error(`region "${regionId}" declares no default area`);
+      }
+      baked = await loadBakedArea(regionId, targetAreaId);
+    } catch (cause) {
+      // Stay put rather than getting stuck on a load that will never finish — the
+      // usual cause is the destination not having been baked yet.
+      console.error(`could not load "${regionId}"/"${areaId ?? '(default)'}"`, cause);
+      this.overlay?.say(`Could not load "${regionId}" — has it been built?`);
+      this.pendingAreaTransition = false;
+      return;
+    }
+
+    const arrivalM = baked.definition.area.defaultSpawnM;
+    const lateralM =
+      ridden === null
+        ? this.remapWalkingLateralM(baked.definition)
+        : this.remapDrivingLateralM(ridden.owned.state.lateralM, baked.definition, arrivalM);
+
+    const arrival: AreaArrival = {
+      positionM: arrivalM,
+      lateralM,
+      facing: this.avatar.facing,
+      ...(ridden === null
+        ? {}
+        : {
+            vehicle: {
+              id: WorldScene.CARRIED_VEHICLE_ID,
+              owned: this.relocateCarried(ridden, arrivalM, lateralM),
+            },
+          }),
+    };
+
+    const data: WorldSceneData = {
+      regionId,
+      baked,
+      arrival,
+      ...(region === null ? {} : { region }),
+    };
+    this.scene.restart(data);
   }
 
   /**

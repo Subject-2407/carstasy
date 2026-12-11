@@ -32,8 +32,8 @@ const AREA: Area = {
      * 1,280 m width — and the number has to move with that width or crossing west out of
      * the Strip drops the player 64 km from the link they just came through.
      */
-    { toAreaId: 'hollywood', kind: 'boulevard', atM: 0, arrivalM: 5100 },
-    { toAreaId: 'beverly_hills', kind: 'boulevard', atM: WIDTH_M, arrivalM: 20 },
+    { toAreaId: 'beverly_hills', kind: 'boulevard', atM: 0, arrivalM: 748 },
+    { toAreaId: 'hollywood', kind: 'boulevard', atM: WIDTH_M, arrivalM: 20 },
   ],
   weatherModifiers: { fogBias: 0, windShelter: 0 },
   // Low-rise clubs, dense signage, tall skinny palms (§3.3).
