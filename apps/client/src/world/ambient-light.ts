@@ -66,3 +66,20 @@ export function emissiveGlowAlphaFor(ambientTint: number): number {
   const t = Math.max(0, Math.min(1, (luma - GLOW_KNEE) / (1 - GLOW_KNEE)));
   return 1 - t * (1 - GLOW_MIN_ALPHA);
 }
+
+/**
+ * How strongly cast light pools and headlamp cones illuminate the road surface, `0..1`.
+ *
+ * Unlike lens blooms (which still need to read as lit red/white at noon), a beam cast
+ * onto sunlit asphalt should nearly vanish in bright daylight and ramp up smoothly
+ * through golden hour and dusk to full strength at night.
+ */
+export function roadLightAlphaFor(ambientTint: number): number {
+  const luma = ambientLuma(ambientTint);
+  const darkStart = 0.25;
+  const brightEnd = 0.92;
+  const t = Math.max(0, Math.min(1, (luma - darkStart) / (brightEnd - darkStart)));
+  // Quadratic falloff keeps twilight & dusk atmospheric while staying subtle at midday.
+  const darkness = 1 - t;
+  return 0.06 + darkness * darkness * 0.94;
+}

@@ -364,6 +364,12 @@ export class FollowCamera {
   private readonly worldMinM: number | null;
   private readonly worldMaxM: number | null;
   private initialised = false;
+  /** Short decaying screen-shake impulse (collisions, Carstasy shift punch). */
+  private impulseAmplitudePx = 0;
+  private impulseRemainingS = 0;
+  private impulseDurationS = 0;
+  /** When false, suppresses dynamic speed shake and impulse shakes. */
+  shakeEnabled = true;
 
   constructor(options: CameraOptions = {}) {
     this.fixedRestAnchorX = options.restAnchorX ?? null;
@@ -416,6 +422,17 @@ export class FollowCamera {
     if (!this.freeLookOn) return;
     const span = CAMERA_ZOOM_MAX / CAMERA_ZOOM_MIN;
     this.freeLookZoomScale = clamp(this.freeLookZoomScale * MANUAL_ZOOM_RATIO ** steps, 1 / span, span);
+  }
+
+  /** Trigger a short decaying screen-shake impulse (e.g. collision impact or Carstasy shift). */
+  addImpulseShake(amplitudePx: number, durationS: number): void {
+    if (!this.shakeEnabled || amplitudePx <= 0 || durationS <= 0) return;
+    const clamped = Math.min(CAMERA_SHAKE_MAX_PX, amplitudePx);
+    if (clamped >= this.impulseAmplitudePx || this.impulseRemainingS <= 0) {
+      this.impulseAmplitudePx = clamped;
+      this.impulseDurationS = durationS;
+      this.impulseRemainingS = durationS;
+    }
   }
 
   /** Read per call, not cached, so it tracks a resized window. */
@@ -569,11 +586,22 @@ export class FollowCamera {
     let amplitude = 0;
     if (this.cameraMode === 'dynamic') {
       const signals = driveSignals(target, this.accelerationMs2, this.shiftKick);
-      amplitude = shakeAmplitudeFor(signals);
-      this.shakePhase += deltaSeconds * shakeRateFor(signals);
+      if (this.shakeEnabled) {
+        amplitude = shakeAmplitudeFor(signals);
+        this.shakePhase += deltaSeconds * shakeRateFor(signals);
+      }
       wind =
         smoothstep(CAMERA_WIND_ONSET_MS, CAMERA_DYNAMIC_FULL_SPEED_MS, Math.abs(target.velocityMs)) *
         clamp01(target.vehicleWeight ?? 1);
+    }
+
+    if (this.impulseRemainingS > 0) {
+      this.impulseRemainingS = Math.max(0, this.impulseRemainingS - deltaSeconds);
+      if (this.shakeEnabled && this.impulseDurationS > 0) {
+        const decay = this.impulseRemainingS / this.impulseDurationS;
+        amplitude = Math.min(CAMERA_SHAKE_MAX_PX, Math.max(amplitude, this.impulseAmplitudePx * decay));
+        this.shakePhase += deltaSeconds * 28;
+      }
     }
 
     /*

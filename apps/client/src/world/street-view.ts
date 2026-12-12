@@ -41,6 +41,7 @@ import {
   SIGNAL_HEAD_PX,
   buildingGlowAssetId,
   buildingStyleFromAssetId as canonicalBuildingStyle,
+  getPaletteColour,
   glowAssetId,
   isSpriteBuildingAsset,
   metresToPixels,
@@ -86,7 +87,8 @@ import {
 } from './prop-motion.js';
 import type { ObjectPool } from '../game/object-pool.js';
 
-import { emissiveGlowAlphaFor } from './ambient-light.js';
+import { emissiveGlowAlphaFor, roadLightAlphaFor } from './ambient-light.js';
+import { VFX_TEXTURES } from './light-textures.js';
 /** Texture keys the street needs. Loaded as individual images, not from an atlas. */
 export const STREET_TEXTURES = Object.freeze({
   lane: ['road_asphalt_lane_01', 'road_asphalt_lane_02', 'road_asphalt_lane_03'],
@@ -139,6 +141,13 @@ interface GlowingImage {
   shown: number;
 }
 
+/** A tinted additive light pool or cone (streetlamps, traffic signals) gated by dynamic lighting. */
+interface DynamicLightImage {
+  image: Phaser.GameObjects.Image;
+  tint: number;
+  baseAlpha: number;
+}
+
 /** Everything one chunk borrowed, so unloading can give all of it back. */
 export interface ChunkContent {
   index: number;
@@ -173,6 +182,8 @@ export interface ChunkContent {
    * A subset of `images` — the pool still owns them and still gets them all back.
    */
   emissiveImages: Phaser.GameObjects.Image[];
+  /** Tinted additive road/cone illumination sprites gated by `dynamicLightsEnabled`. */
+  dynamicLights: DynamicLightImage[];
   /** Signal heads in this chunk, each told what to show every frame. */
   signals: SignalView[];
   /** Remaining build work, or `null` once the chunk is complete. */
@@ -209,6 +220,8 @@ interface SignalView {
    * switches: a lens burns all day and a bloom only appears when the streetlights do.
    */
   blooms: Partial<Record<SignalAspect, Phaser.GameObjects.Image>>;
+  /** Ground-level coloured reflection pool cast onto the kerb/road below the signal. */
+  roadPool: Phaser.GameObjects.Image | null;
   /** Tens then units. The tens digit hides below ten and the units re-centres. */
   digits: readonly Phaser.GameObjects.Image[];
   /** Where a single centred digit sits, and where the units digit sits in a pair. */
@@ -397,6 +410,13 @@ export class StreetView {
   /** `emissiveGlowAlphaFor(this.lighting.ambient)`, kept alongside it rather than
    *  recomputed per window — the ambient only changes on a time-state edge. */
   private buildingGlowAlpha = emissiveGlowAlphaFor(DAYLIGHT.ambient);
+  private roadLightAlpha = roadLightAlphaFor(DAYLIGHT.ambient);
+  /** Whether streetlamp cones & traffic signal road pools are enabled (Graphics: High). */
+  private dynamicLightsEnabled = true;
+  private readonly colLampWarm: number;
+  private readonly colSignalRed: number;
+  private readonly colSignalAmber: number;
+  private readonly colSignalGreen: number;
 
   constructor(options: StreetViewOptions) {
     this.scene = options.scene;
@@ -405,12 +425,36 @@ export class StreetView {
     this.pools = options.pools;
     this.fill = options.fill;
     this.driveSide = options.driveSide ?? 'right';
+    this.colLampWarm = Number.parseInt(getPaletteColour('light_amber_03').hex.slice(1), 16);
+    this.colSignalRed = Number.parseInt(getPaletteColour('alert_00').hex.slice(1), 16);
+    this.colSignalAmber = Number.parseInt(getPaletteColour('alert_01').hex.slice(1), 16);
+    this.colSignalGreen = Number.parseInt(getPaletteColour('alert_02').hex.slice(1), 16);
     /*
      * `NATIVE_HEIGHT` as the fallback, which clips nothing: a container sitting a full
      * frame down puts every row of every building on screen. A wrong guess here would
      * silently saw the tops off buildings, so the safe default is to draw them all.
      */
     this.groundScreenY = options.groundScreenY ?? NATIVE_HEIGHT;
+  }
+
+  /** Toggle streetlamp cones and traffic-signal ground reflection pools on resident chunks. */
+  setDynamicLightsEnabled(chunks: Iterable<ChunkContent>, enabled: boolean): void {
+    if (this.dynamicLightsEnabled === enabled) return;
+    this.dynamicLightsEnabled = enabled;
+    const active = enabled && this.lighting.lightsOn;
+    for (const content of chunks) {
+      const shown = content.shownVisible ?? true;
+      for (const dl of content.dynamicLights) {
+        dl.image
+          .setTint(dl.tint)
+          .setAlpha(dl.baseAlpha * this.roadLightAlpha * this.lighting.artificialLight)
+          .setVisible(shown && active);
+      }
+      for (const view of content.signals) {
+        view.roadPool?.setVisible(shown && active && view.shownAspect !== null);
+        view.shownAspect = null;
+      }
+    }
   }
 
   /**
@@ -480,6 +524,7 @@ export class StreetView {
     image
       .setTexture(key)
       .setOrigin(origin.x, origin.y)
+      .setScale(1, 1)
       .setPosition(Math.round(x), Math.round(y))
       .setDepth(depth)
       .setTint(this.lighting.ambient)
@@ -499,6 +544,7 @@ export class StreetView {
       images: [],
       glowTiles: [],
       emissiveImages: [],
+      dynamicLights: [],
       shownVisible: null,
       swaying: [],
       glowing: [],
@@ -1188,10 +1234,32 @@ export class StreetView {
       }
       if (digits.length < 2) continue;
 
+      // Ground reflection pool tinted dynamically to the active red/amber/green aspect.
+      let roadPool: Phaser.GameObjects.Image | null = null;
+      if (this.scene.textures.exists(VFX_TEXTURES.roadPool)) {
+        roadPool = this.image(
+          content,
+          VFX_TEXTURES.roadPool,
+          centreX,
+          kerbY + 12,
+          depthFor(kerbY / PIXELS_PER_METER, DEPTH_BIAS.kerb) + 0.5,
+          { x: 0.5, y: 0.5 },
+        );
+        if (roadPool !== null) {
+          roadPool
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setScale(0.75, 0.55)
+            .setTint(this.colSignalGreen)
+            .setAlpha(0.32 * this.roadLightAlpha * this.lighting.artificialLight)
+            .setVisible(false);
+        }
+      }
+
       content.signals.push({
         signal,
         lenses,
         blooms,
+        roadPool,
         digits,
         unitsPairedX: Math.round(cells[1] as number),
         unitsCentredX: Math.round(cellLeft(digitX + step / 2)),
@@ -1506,6 +1574,47 @@ export class StreetView {
         content.emissiveImages.push(glow);
         content.glowing.push({ image: glow, phase: phaseOf(prop.id, 4), shown: -1 });
       }
+
+      // Streetlights cast a warm downward cone and illuminated pool onto the pavement/road.
+      const isStreetLamp =
+        prop.assetId.includes('streetlight') || prop.assetId.includes('lamp');
+      if (isStreetLamp && this.scene.textures.exists(VFX_TEXTURES.lampCone)) {
+        const lampHeight = Math.max(96, image.displayHeight || 224);
+        const coneY = y - Math.round(lampHeight * 0.86);
+        const cone = this.image(content, VFX_TEXTURES.lampCone, x, coneY, depth + 0.5, {
+          x: 0.5,
+          y: 0,
+        });
+        const active = (content.shownVisible ?? true) && this.lighting.lightsOn && this.dynamicLightsEnabled;
+        if (cone !== null) {
+          const coneScaleY = Math.max(0.6, (lampHeight * 0.96) / 224);
+          cone
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setScale(1.05, coneScaleY)
+            .setTint(this.colLampWarm)
+            .setAlpha(0.24 * this.roadLightAlpha * this.lighting.artificialLight)
+            .setVisible(active);
+          content.dynamicLights.push({ image: cone, tint: this.colLampWarm, baseAlpha: 0.24 });
+        }
+
+        const pool = this.image(
+          content,
+          VFX_TEXTURES.roadPool,
+          x,
+          y + 16,
+          depthFor(prop.yM, DEPTH_BIAS.kerb) + 0.4,
+          { x: 0.5, y: 0.5 },
+        );
+        if (pool !== null) {
+          pool
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setScale(1.15, 0.72)
+            .setTint(this.colLampWarm)
+            .setAlpha(0.38 * this.roadLightAlpha * this.lighting.artificialLight)
+            .setVisible(active);
+          content.dynamicLights.push({ image: pool, tint: this.colLampWarm, baseAlpha: 0.38 });
+        }
+      }
     }
   }
 
@@ -1573,6 +1682,18 @@ export class StreetView {
       for (const [aspect, bloom] of Object.entries(view.blooms)) {
         bloom?.setVisible(aspect === reading.aspect && this.lighting.lightsOn);
       }
+      if (view.roadPool !== null) {
+        const tint =
+          reading.aspect === 'red'
+            ? this.colSignalRed
+            : reading.aspect === 'amber'
+              ? this.colSignalAmber
+              : this.colSignalGreen;
+        view.roadPool
+          .setTint(tint)
+          .setAlpha(0.32 * this.roadLightAlpha * this.lighting.artificialLight)
+          .setVisible(this.lighting.lightsOn && this.dynamicLightsEnabled);
+      }
       view.shownAspect = reading.aspect;
     }
 
@@ -1613,15 +1734,20 @@ export class StreetView {
     // `emissiveGlowAlphaFor` for why a bright "lights on" ambient (dawn, sunset) still
     // needs the glow turned down and a dark one does not.
     this.buildingGlowAlpha = emissiveGlowAlphaFor(lighting.ambient);
+    this.roadLightAlpha = roadLightAlphaFor(lighting.ambient);
     for (const content of chunks) {
       const emissive = new Set<Phaser.GameObjects.Image>(content.emissiveImages);
+      const dynamicSet = new Set<Phaser.GameObjects.Image>(content.dynamicLights.map((d) => d.image));
+      for (const view of content.signals) {
+        if (view.roadPool !== null) dynamicSet.add(view.roadPool);
+      }
       const glowTiles = new Set(content.glowTiles);
       for (const tile of content.tiles) {
         if (glowTiles.has(tile)) continue;
         tile.setTint(lighting.ambient);
       }
       for (const image of content.images) {
-        if (emissive.has(image)) continue;
+        if (emissive.has(image) || dynamicSet.has(image)) continue;
         image.setTint(lighting.ambient);
       }
       /*
@@ -1633,6 +1759,13 @@ export class StreetView {
       // `&& shown`: a time-state change reaches every resident chunk, including the ones
       // the cull has parked off screen, and must not switch their lamps on.
       const shown = content.shownVisible ?? true;
+      const dynamicLit = shown && lighting.lightsOn && this.dynamicLightsEnabled;
+      for (const dl of content.dynamicLights) {
+        dl.image
+          .setTint(dl.tint)
+          .setAlpha(dl.baseAlpha * this.roadLightAlpha * lighting.artificialLight)
+          .setVisible(dynamicLit);
+      }
       for (const tile of content.glowTiles) {
         tile
           .clearTint()
@@ -1672,6 +1805,7 @@ export class StreetView {
     // would animate or re-light a sprite that now belongs to a different chunk.
     content.glowTiles.length = 0;
     content.emissiveImages.length = 0;
+    content.dynamicLights.length = 0;
     content.swaying.length = 0;
     content.glowing.length = 0;
     content.signals.length = 0;
@@ -1713,8 +1847,10 @@ export class StreetView {
     for (const image of content.images) image.setVisible(visible);
 
     const lit = visible && this.lighting.lightsOn;
+    const dynamicLit = lit && this.dynamicLightsEnabled;
     for (const tile of content.glowTiles) tile.setVisible(lit);
     for (const glowing of content.glowing) glowing.image.setVisible(lit);
+    for (const dl of content.dynamicLights) dl.image.setVisible(dynamicLit);
 
     /*
      * A signal's lenses and digits are the exception to `lit`: they burn at noon. What
@@ -1731,6 +1867,7 @@ export class StreetView {
       for (const [aspect, bloom] of Object.entries(view.blooms)) {
         bloom?.setVisible(lit && aspect === view.shownAspect);
       }
+      view.roadPool?.setVisible(dynamicLit && view.shownAspect !== null);
       view.digits[0]?.setVisible(visible && view.shownCount >= 10);
       view.digits[1]?.setVisible(visible && view.shownCount >= 0);
     }
