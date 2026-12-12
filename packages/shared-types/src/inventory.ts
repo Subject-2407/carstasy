@@ -22,8 +22,8 @@
  * the answer travels in.
  */
 
-import type { AreaId, ItemId, Tick, WorldItemId } from './ids.js';
-import type { ItemKind } from './enums.js';
+import type { AreaId, ItemId, PartId, Tick, VehicleModelId, WorldItemId } from './ids.js';
+import type { ItemKind, PartTier } from './enums.js';
 
 /**
  * What one kind of item *is*.
@@ -52,6 +52,29 @@ export interface ItemDefinition {
   priceCredits: number;
 }
 
+/** One part line contained inside an openable parts kit. */
+export interface PartKitEntry {
+  partId: PartId;
+  /** Number of this part unpacked from the kit (defaults to 1). */
+  quantity?: number;
+}
+
+/**
+ * An openable bundle of parts (e.g. a Street, Track, or Race Engine Performance Kit).
+ *
+ * Carried and dropped like any other item, then unpacked from inventory into its
+ * constituent parts. Any parts that exceed bag weight capacity overflow onto the ground.
+ */
+export interface PartKitDefinition extends ItemDefinition {
+  kind: typeof ItemKind.Kit;
+  /** Kit tier (`1..5`), used for UI badges and world-crate tinting. */
+  tier: PartTier;
+  /** Logical kit family (e.g. `'performance'`, `'body'`, `'suspension'`). */
+  kitCategory: string;
+  /** Parts unpacked when this kit is opened. */
+  contents: readonly PartKitEntry[];
+}
+
 /** One line in a player's bag. */
 export interface InventoryEntry {
   itemId: ItemId;
@@ -64,6 +87,11 @@ export interface InventoryEntry {
    */
   kind: ItemKind;
   quantity: number;
+  /**
+   * Origin vehicle model for factory/OEM parts removed from a specific car (e.g.
+   * `'vehicle_sedan_001'` so a removed stock bumper keeps its `"Touya Seiran"` identity).
+   */
+  sourceVehicleModelId?: VehicleModelId;
 }
 
 /**
@@ -87,6 +115,8 @@ export interface WorldItem {
   lateralM: number;
   /** The tick it was dropped, for despawn ordering. Never a wall clock. */
   droppedAtTick: Tick;
+  /** Origin vehicle model for dropped factory/OEM parts, preserving car identity on pickup. */
+  sourceVehicleModelId?: VehicleModelId;
 }
 
 /**

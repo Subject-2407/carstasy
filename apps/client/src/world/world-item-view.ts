@@ -23,8 +23,15 @@
  */
 
 import Phaser from 'phaser';
-import { getItem, getPart, hasPart } from '@carstasy/game-data';
-import { getPaletteColour } from '@carstasy/game-data';
+import {
+  getItem,
+  getPaletteColour,
+  getPart,
+  getPartKit,
+  hasPart,
+  isPartKit,
+  resolvePartDisplayName,
+} from '@carstasy/game-data';
 import type { ItemId, WorldItem } from '@carstasy/shared-types';
 
 /** Texture ids the view needs. Queued by the scene's `preload` like everything else. */
@@ -93,8 +100,8 @@ export class WorldItemView {
   }
 
   private create(item: WorldItem): Drawn {
-    const isPart = hasPart(item.itemId);
-    const key = isPart ? 'prop_pickup_part_01' : 'prop_pickup_item_01';
+    const isCrate = hasPart(item.itemId) || isPartKit(item.itemId);
+    const key = isCrate ? 'prop_pickup_part_01' : 'prop_pickup_item_01';
 
     const glow = this.scene.add
       .image(0, 0, 'prop_pickup_glow_01')
@@ -109,8 +116,10 @@ export class WorldItemView {
   }
 
   private tierColourFor(itemId: ItemId): string {
-    if (!hasPart(itemId)) return 'ui_accent_02';
-    return TIER_TINT[getPart(itemId).tier] ?? 'neutral_03';
+    if (hasPart(itemId)) return TIER_TINT[getPart(itemId).tier] ?? 'neutral_03';
+    const kit = getPartKit(itemId);
+    if (kit !== null) return TIER_TINT[kit.tier] ?? 'ui_accent_02';
+    return 'ui_accent_02';
   }
 
   /** Advance the bob. Render-clock, because nothing about it affects the simulation. */
@@ -145,8 +154,9 @@ export class WorldItemView {
 
   /** A label for the interaction prompt: what the player is standing over. */
   static describe(item: WorldItem): string {
-    const definition = getItem(item.itemId);
-    const name = definition?.displayName ?? item.itemId;
+    const name = hasPart(item.itemId)
+      ? resolvePartDisplayName(getPart(item.itemId), item.sourceVehicleModelId)
+      : (getItem(item.itemId)?.displayName ?? item.itemId);
     return item.quantity > 1 ? `${name} ×${item.quantity}` : name;
   }
 

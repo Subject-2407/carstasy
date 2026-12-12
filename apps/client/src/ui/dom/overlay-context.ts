@@ -117,14 +117,19 @@ export interface OverlayContext {
    * off goes back into the bag — that is the caller's job here rather than the panel's,
    * because a part with nowhere to go must not simply vanish.
    */
-  fitPart(partId: PartId): { ok: boolean; reasons: readonly string[] };
+  fitPart(
+    partId: PartId,
+    sourceVehicleModelId?: VehicleModelId,
+  ): { ok: boolean; reasons: readonly string[] };
   /** Take a part off and put it in the bag. `null` when the slot refuses. */
   unfitPart(slot: PartSlot): PartId | null;
 
   /** Use a consumable. Returns a message for the player, or `null` if nothing happened. */
   useItem(itemId: ItemId): string | null;
+  /** Open a parts kit from the bag, unpacking its parts (dropping any overflow). */
+  openKit(kitId: ItemId): string | null;
   /** Put something on the ground at the player's feet. */
-  dropItem(itemId: ItemId, quantity?: number): void;
+  dropItem(itemId: ItemId, quantity?: number, sourceVehicleModelId?: VehicleModelId): void;
 
   /** Change a tuning value on the active car. Clamped to what the hardware allows. */
   tune(setup: Partial<VehicleSetup>): void;
