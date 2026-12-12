@@ -8,8 +8,16 @@
 
 export type SpeedUnit = 'kph' | 'mph';
 export type LightingQuality = 'off' | 'low' | 'high';
+export type TransmissionMode = 'manual' | 'auto';
+export type DrivingLayout = 'pedals' | 'side_view';
 
 export interface PlayerSettings {
+  // Driving
+  /** `manual` drives the vehicle's physical gearbox; `auto` shifts and clutches for you. */
+  transmissionMode: TransmissionMode;
+  /** `pedals`: W/S gas/brake, A/D lanes; `side_view`: D/A drive/brake by facing, W/S lanes. */
+  drivingLayout: DrivingLayout;
+
   // Graphics & VFX
   /** Dynamic lamp illumination: `high` (cars + streetlights/signals), `low` (cars only), `off`. */
   dynamicLighting: LightingQuality;
@@ -23,12 +31,12 @@ export interface PlayerSettings {
   // HUD
   /** Displayed speed unit in the driving HUD. */
   speedUnit: SpeedUnit;
-  /** Show Carstasy shift prompts and miss-reason coaching on the driving bar. */
+  /** Show shift-grade feedback & coaching on the driving bar (Manual mode). */
   shiftCoaching: boolean;
+  /** Show compact on-screen quick controls hint strip. */
+  showControlsHint: boolean;
   /** Show F3 left/right developer telemetry columns on the bottom bar. */
   debugTelemetry: boolean;
-  /** Temporary demo toggle: automatically executes Carstasy upshifts at the exact window. */
-  autoCarstasy: boolean;
 
   // Audio
   /** Master mute toggle. */
@@ -42,14 +50,16 @@ export interface PlayerSettings {
 }
 
 export const DEFAULT_PLAYER_SETTINGS: Readonly<PlayerSettings> = Object.freeze({
+  transmissionMode: 'manual',
+  drivingLayout: 'pedals',
   dynamicLighting: 'high',
   particles: true,
   cameraEffects: true,
   speedStreaks: true,
   speedUnit: 'kph',
   shiftCoaching: true,
+  showControlsHint: true,
   debugTelemetry: false,
-  autoCarstasy: false,
   muted: false,
   masterVolume: 0.85,
   engineVolume: 0.85,
@@ -58,6 +68,8 @@ export const DEFAULT_PLAYER_SETTINGS: Readonly<PlayerSettings> = Object.freeze({
 
 const STORAGE_KEY = 'carstasy.settings.v1';
 
+const TRANSMISSION_MODES: readonly TransmissionMode[] = ['manual', 'auto'];
+const DRIVING_LAYOUTS: readonly DrivingLayout[] = ['pedals', 'side_view'];
 const LIGHTING_QUALITIES: readonly LightingQuality[] = ['off', 'low', 'high'];
 const SPEED_UNITS: readonly SpeedUnit[] = ['kph', 'mph'];
 
@@ -76,17 +88,21 @@ function bool(value: unknown, fallback: boolean): boolean {
 }
 
 function sanitise(raw: Partial<Record<keyof PlayerSettings, unknown>>): PlayerSettings {
+  const txMode = TRANSMISSION_MODES.find((m) => m === raw.transmissionMode);
+  const layout = DRIVING_LAYOUTS.find((l) => l === raw.drivingLayout);
   const lighting = LIGHTING_QUALITIES.find((q) => q === raw.dynamicLighting);
   const unit = SPEED_UNITS.find((u) => u === raw.speedUnit);
   return {
+    transmissionMode: txMode ?? DEFAULT_PLAYER_SETTINGS.transmissionMode,
+    drivingLayout: layout ?? DEFAULT_PLAYER_SETTINGS.drivingLayout,
     dynamicLighting: lighting ?? DEFAULT_PLAYER_SETTINGS.dynamicLighting,
     particles: bool(raw.particles, DEFAULT_PLAYER_SETTINGS.particles),
     cameraEffects: bool(raw.cameraEffects, DEFAULT_PLAYER_SETTINGS.cameraEffects),
     speedStreaks: bool(raw.speedStreaks, DEFAULT_PLAYER_SETTINGS.speedStreaks),
     speedUnit: unit ?? DEFAULT_PLAYER_SETTINGS.speedUnit,
     shiftCoaching: bool(raw.shiftCoaching, DEFAULT_PLAYER_SETTINGS.shiftCoaching),
+    showControlsHint: bool(raw.showControlsHint, DEFAULT_PLAYER_SETTINGS.showControlsHint),
     debugTelemetry: bool(raw.debugTelemetry, DEFAULT_PLAYER_SETTINGS.debugTelemetry),
-    autoCarstasy: bool(raw.autoCarstasy, DEFAULT_PLAYER_SETTINGS.autoCarstasy),
     muted: bool(raw.muted, DEFAULT_PLAYER_SETTINGS.muted),
     masterVolume: clamp01(raw.masterVolume, DEFAULT_PLAYER_SETTINGS.masterVolume),
     engineVolume: clamp01(raw.engineVolume, DEFAULT_PLAYER_SETTINGS.engineVolume),

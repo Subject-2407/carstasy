@@ -19,8 +19,22 @@ describe('player-settings', () => {
   it('starts with safe defaults', () => {
     const s = getPlayerSettings();
     expect(s).toEqual(DEFAULT_PLAYER_SETTINGS);
+    expect(s.transmissionMode).toBe('manual');
+    expect(s.drivingLayout).toBe('pedals');
+    expect(s.showControlsHint).toBe(true);
     expect(s.debugTelemetry).toBe(false);
     expect(s.dynamicLighting).toBe('high');
+  });
+
+  it('persists driving assist preferences cleanly', () => {
+    const updated = updatePlayerSettings({
+      transmissionMode: 'auto',
+      drivingLayout: 'side_view',
+      showControlsHint: false,
+    });
+    expect(updated.transmissionMode).toBe('auto');
+    expect(updated.drivingLayout).toBe('side_view');
+    expect(updated.showControlsHint).toBe(false);
   });
 
   it('clamps volumes and notifies subscribers on update', () => {
