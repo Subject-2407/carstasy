@@ -7,6 +7,173 @@
  */
 
 import Phaser from 'phaser';
+import { extractHeadlightAperture } from './headlight-aperture.js';
+export type { HeadlightAperture, HeadlightContourRow } from './headlight-aperture.js';
+export { extractHeadlightAperture } from './headlight-aperture.js';
+
+export interface HeadlightBeamProfile {
+  textureKey: string;
+  /** Local offset from vehicle ground-contact origin (right-facing, native px). */
+  anchorOffsetPx: { x: number; y: number };
+  /** Normalized Phaser sprite origin (0..1) for right-facing placement. */
+  originX: number;
+  originY: number;
+  /** Horizontal distance ahead of the lens where the road pool centres, native px. */
+  roadPoolAheadPx: number;
+}
+
+const HEADLIGHT_BEAM_CACHE = new WeakMap<
+  Phaser.Textures.TextureManager,
+  Map<string, HeadlightBeamProfile>
+>();
+
+/**
+ * Build (or return cached) a procedural headlight beam texture tailored to a specific
+ * headlight sprite texture's lens shape, mounting height, and front contour.
+ */
+export function ensureHeadlightBeamForTexture(
+  scene: Phaser.Scene,
+  headlightTextureKey: string | null,
+  vehicleOrigin: { x: number; y: number },
+  fallbackOffsetPx: { x: number; y: number },
+): HeadlightBeamProfile {
+  const fallback: HeadlightBeamProfile = {
+    textureKey: VFX_TEXTURES.headlightBeam,
+    anchorOffsetPx: fallbackOffsetPx,
+    originX: 0,
+    originY: 0.36,
+    roadPoolAheadPx: 155,
+  };
+
+  if (headlightTextureKey === null || !scene.textures.exists(headlightTextureKey)) {
+    return fallback;
+  }
+
+  let cache = HEADLIGHT_BEAM_CACHE.get(scene.textures);
+  if (cache === undefined) {
+    cache = new Map();
+    HEADLIGHT_BEAM_CACHE.set(scene.textures, cache);
+  }
+  const cacheKey = `${headlightTextureKey}@${vehicleOrigin.x},${vehicleOrigin.y}`;
+  const cached = cache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
+  const source = scene.textures.get(headlightTextureKey).getSourceImage() as
+    | HTMLImageElement
+    | HTMLCanvasElement
+    | ImageBitmap
+    | undefined;
+  const srcW = source && 'width' in source ? source.width : 0;
+  const srcH = source && 'height' in source ? source.height : 0;
+  if (source === undefined || srcW <= 0 || srcH <= 0 || typeof document === 'undefined') {
+    return fallback;
+  }
+
+  const probe = document.createElement('canvas');
+  probe.width = srcW;
+  probe.height = srcH;
+  const probeCtx = probe.getContext('2d');
+  if (probeCtx === null) return fallback;
+  probeCtx.drawImage(source, 0, 0);
+  const rgba = probeCtx.getImageData(0, 0, srcW, srcH).data;
+
+  const aperture = extractHeadlightAperture(rgba, srcW, srcH);
+  if (aperture === null) {
+    cache.set(cacheKey, fallback);
+    return fallback;
+  }
+
+  const beamKey = `${VFX_TEXTURES.headlightBeam}_${headlightTextureKey}`;
+  const mountHeightPx = Math.max(16, vehicleOrigin.y - aperture.centerY);
+  const contourPadPx = Math.min(28, Math.max(2, Math.ceil(aperture.frontX - aperture.minFrontX) + 2));
+  const beamReachPx = Math.round(Math.min(440, Math.max(320, 290 + mountHeightPx * 1.8)));
+  const topScatterPx = Math.round(14 + aperture.heightPx * 0.45);
+  const bottomDropPx = Math.round(mountHeightPx + 12);
+
+  const canvasW = contourPadPx + beamReachPx;
+  const canvasH = topScatterPx + Math.ceil(aperture.heightPx / 2) + bottomDropPx;
+  const lensCenterY = topScatterPx + aperture.heightPx / 2;
+  const farTopY = Math.max(2, lensCenterY - aperture.heightPx * 0.65 - 12);
+  const farBottomY = canvasH - 2;
+
+  if (!scene.textures.exists(beamKey)) {
+    const canvasTex = scene.textures.createCanvas(beamKey, canvasW, canvasH);
+    if (canvasTex !== null) {
+      const ctx = canvasTex.getContext();
+      ctx.save();
+      ctx.beginPath();
+
+      // Trace down the exact front contour of the car's headlight lens.
+      const firstRow = aperture.contour[0]!;
+      const startX = Math.max(0, contourPadPx + (firstRow.frontX - aperture.frontX));
+      const startY = lensCenterY + (firstRow.y - aperture.centerY);
+      ctx.moveTo(startX, startY);
+      for (let i = 1; i < aperture.contour.length; i++) {
+        const row = aperture.contour[i]!;
+        const rx = Math.max(0, contourPadPx + (row.frontX - aperture.frontX));
+        const ry = lensCenterY + (row.y - aperture.centerY);
+        ctx.lineTo(rx, ry);
+      }
+
+      // Fan outward to the road surface (bottom) and low-beam cutoff (top).
+      ctx.lineTo(canvasW, farBottomY);
+      ctx.lineTo(canvasW, farTopY);
+      ctx.closePath();
+      ctx.clip();
+
+      // Primary smooth low-beam cone radiating from the lens aperture.
+      const grad = ctx.createRadialGradient(
+        contourPadPx + 4,
+        lensCenterY,
+        Math.max(2, aperture.heightPx * 0.25),
+        contourPadPx + 18,
+        lensCenterY + mountHeightPx * 0.22,
+        beamReachPx,
+      );
+      grad.addColorStop(0, 'rgba(255,255,255,0.92)');
+      grad.addColorStop(0.18, 'rgba(255,255,255,0.52)');
+      grad.addColorStop(0.55, 'rgba(255,255,255,0.18)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, canvasW, canvasH);
+
+      // Near-field aperture shaping: subtle rays emitted from each lit row of the lens
+      // so narrow, tall, swept, or split-stack headlights visibly carry their own shape.
+      const nearReach = Math.round(beamReachPx * 0.42);
+      for (const row of aperture.contour) {
+        const rx = Math.max(0, contourPadPx + (row.frontX - aperture.frontX));
+        const ry = lensCenterY + (row.y - aperture.centerY);
+        const rayGrad = ctx.createLinearGradient(rx, ry, rx + nearReach, ry + mountHeightPx * 0.12);
+        const alpha = 0.22 * Math.max(0.35, row.intensity);
+        rayGrad.addColorStop(0, `rgba(255,255,255,${alpha.toFixed(3)})`);
+        rayGrad.addColorStop(0.55, `rgba(255,255,255,${(alpha * 0.3).toFixed(3)})`);
+        rayGrad.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.strokeStyle = rayGrad;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx + nearReach, ry + mountHeightPx * 0.14);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+      canvasTex.refresh();
+    }
+  }
+
+  const profile: HeadlightBeamProfile = {
+    textureKey: beamKey,
+    anchorOffsetPx: {
+      x: aperture.frontX - vehicleOrigin.x,
+      y: aperture.centerY - vehicleOrigin.y,
+    },
+    originX: contourPadPx / canvasW,
+    originY: lensCenterY / canvasH,
+    roadPoolAheadPx: Math.round(beamReachPx * 0.42),
+  };
+  cache.set(cacheKey, profile);
+  return profile;
+}
 
 export const VFX_TEXTURES = Object.freeze({
   headlightBeam: 'vfx_headlight_beam',

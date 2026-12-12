@@ -14,10 +14,19 @@ import { getPaletteColour } from '@carstasy/game-data';
 import type { Facing } from '@carstasy/shared-types';
 import { roadLightAlphaFor } from './ambient-light.js';
 import { VFX_TEXTURES } from './light-textures.js';
+import type { HeadlightBeamProfile } from './light-textures.js';
 import type { VehicleLightState } from './vehicle-view.js';
 
 function paletteHexInt(id: string): number {
   return Number.parseInt(getPaletteColour(id).hex.slice(1), 16);
+}
+
+/** Multiply two packed 0xRRGGBB tints channel by channel. */
+function multiplyTint(a: number, b: number): number {
+  const r = (((a >> 16) & 0xff) * ((b >> 16) & 0xff)) / 255;
+  const g = (((a >> 8) & 0xff) * ((b >> 8) & 0xff)) / 255;
+  const bl = ((a & 0xff) * (b & 0xff)) / 255;
+  return (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(bl);
 }
 
 interface Particle {
@@ -37,6 +46,10 @@ export interface AfterimageLayerSpec {
   textureKey: string;
   originX: number;
   originY: number;
+  /** Resolved layer tint (paint/glass × ambient lighting × soot), 0xRRGGBB. */
+  tint: number;
+  /** Layer opacity (e.g. glazing film alpha). */
+  alpha: number;
 }
 
 interface AfterimageGhost {
@@ -54,8 +67,6 @@ interface VehicleLightRig {
   tailGlow: Phaser.GameObjects.Image;
   tailPool: Phaser.GameObjects.Image;
   underglowPool: Phaser.GameObjects.Image;
-  exhaustFlash: Phaser.GameObjects.Image;
-  exhaustFlashRemainingS: number;
 }
 
 export interface VehicleLightInput {
@@ -66,9 +77,8 @@ export interface VehicleLightInput {
   carDepth: number;
   groundDepth: number;
   facing: Facing;
-  headlightOffsetPx: { x: number; y: number };
+  headlightBeam: HeadlightBeamProfile;
   taillightOffsetPx: { x: number; y: number };
-  exhaustOffsetPx: { x: number; y: number };
   lights: Readonly<VehicleLightState>;
   hasUnderglow: boolean;
   ambientTint: number;
@@ -77,10 +87,9 @@ export interface VehicleLightInput {
 }
 
 const PARTICLE_POOL_SIZE = 72;
-const AFTERIMAGE_POOL_SIZE = 6;
-const AFTERIMAGE_INTERVAL_S = 0.045;
-const AFTERIMAGE_LIFE_S = 0.26;
-const EXHAUST_FLASH_DURATION_S = 0.14;
+const AFTERIMAGE_POOL_SIZE = 4;
+const AFTERIMAGE_INTERVAL_S = 0.032;
+const AFTERIMAGE_LIFE_S = 0.1;
 
 export class DrivingVfx {
   private readonly particles: Particle[] = [];
@@ -147,21 +156,9 @@ export class DrivingVfx {
     }
   }
 
-  /** Advance active particles and exhaust flash timers by `deltaSeconds`. */
+  /** Advance active particles and afterimage timers by `deltaSeconds`. */
   update(deltaSeconds: number, particlesEnabled: boolean): void {
     const dt = Math.max(0, deltaSeconds);
-
-    for (const rig of this.rigs.values()) {
-      if (rig.exhaustFlashRemainingS > 0) {
-        rig.exhaustFlashRemainingS = Math.max(0, rig.exhaustFlashRemainingS - dt);
-        if (rig.exhaustFlashRemainingS <= 0 || !particlesEnabled) {
-          rig.exhaustFlash.setVisible(false);
-        } else {
-          const t = rig.exhaustFlashRemainingS / EXHAUST_FLASH_DURATION_S;
-          rig.exhaustFlash.setAlpha(t * 0.95);
-        }
-      }
-    }
 
     for (const p of this.particles) {
       if (!p.active) continue;
@@ -203,10 +200,11 @@ export class DrivingVfx {
   }
 
   /**
-   * Stamp golden pixel-art afterimage ghosts behind the car while a Carstasy surge is live.
+   * Stamp brief pixel-art afterimage ghosts behind the car while a Carstasy surge is live.
    *
-   * Each ghost stays pinned to the road position where it was stamped and fades out as
-   * the car pulls ahead, matching the player's exact fitted panels and body kit.
+   * Each ghost stays pinned to the road position where it was stamped and fades out quickly
+   * using the car's own lit panel tints (no artificial glow), so it matches both the car's
+   * paint and the current ambient lighting — dark at night, bright in daylight.
    */
   emitCarstasyAfterimage(
     x: number,
@@ -231,8 +229,7 @@ export class DrivingVfx {
     while (slot.sprites.length < layers.length) {
       const img = this.scene.add
         .image(0, 0, layers[0]!.textureKey)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setTint(this.colFlash);
+        .setBlendMode(Phaser.BlendModes.NORMAL);
       slot.container.add(img);
       slot.sprites.push(img);
     }
@@ -248,15 +245,16 @@ export class DrivingVfx {
         .setTexture(spec.textureKey)
         .setOrigin(spec.originX, spec.originY)
         .setFlipX(flipped)
-        .setTint(this.colFlash)
-        .setBlendMode(Phaser.BlendModes.ADD)
+        .setTint(spec.tint)
+        .setAlpha(spec.alpha)
+        .setBlendMode(Phaser.BlendModes.NORMAL)
         .setVisible(true);
     }
 
     slot.active = true;
     slot.ageS = 0;
     slot.lifeS = AFTERIMAGE_LIFE_S;
-    slot.startAlpha = 0.52;
+    slot.startAlpha = 0.42;
     slot.container
       .setPosition(Math.round(x), Math.round(y))
       .setDepth(carDepth - 0.15)
@@ -264,23 +262,11 @@ export class DrivingVfx {
       .setVisible(true);
   }
 
-  /** Sync a vehicle's headlamp beam, road illumination pools, brake glow, and exhaust flash anchor. */
+  /** Sync a vehicle's headlamp beam, road illumination pools, and brake glow. */
   syncVehicleLight(input: VehicleLightInput): void {
     const rig = this.ensureRig(input.id);
     const dir = input.facing === -1 ? -1 : 1;
     const flipped = dir < 0;
-
-    // Exhaust flash sits at the tailpipe tip regardless of dynamic lighting toggle.
-    const exX = Math.round(input.x + input.exhaustOffsetPx.x * dir);
-    const exY = Math.round(input.y + input.exhaustOffsetPx.y);
-    rig.exhaustFlash
-      .setPosition(exX, exY)
-      .setDepth(input.carDepth + 1)
-      .setFlipX(flipped)
-      .setOrigin(flipped ? 0 : 1, 0.5);
-    if (!input.particlesEnabled || rig.exhaustFlashRemainingS <= 0) {
-      rig.exhaustFlash.setVisible(false);
-    }
 
     if (!input.lightingEnabled) {
       rig.headBeam.setVisible(false);
@@ -293,19 +279,23 @@ export class DrivingVfx {
 
     const strength = roadLightAlphaFor(input.ambientTint);
 
-    // Headlights: forward beam cone + illuminated road patch ahead of the bumper.
+    // Headlights: sprite-shaped forward beam cone + illuminated road patch ahead of the bumper.
     if (input.lights.headlights) {
-      const hlX = Math.round(input.x + input.headlightOffsetPx.x * dir);
-      const hlY = Math.round(input.y + input.headlightOffsetPx.y);
+      const beam = input.headlightBeam;
+      if (rig.headBeam.texture.key !== beam.textureKey) {
+        rig.headBeam.setTexture(beam.textureKey);
+      }
+      const hlX = Math.round(input.x + beam.anchorOffsetPx.x * dir);
+      const hlY = Math.round(input.y + beam.anchorOffsetPx.y);
       rig.headBeam
         .setPosition(hlX, hlY)
-        .setOrigin(flipped ? 1 : 0, 0.36)
+        .setOrigin(flipped ? 1 - beam.originX : beam.originX, beam.originY)
         .setFlipX(flipped)
         .setDepth(input.carDepth + 2)
         .setAlpha(0.46 * strength)
         .setVisible(true);
 
-      const poolX = Math.round(hlX + dir * 155);
+      const poolX = Math.round(hlX + dir * beam.roadPoolAheadPx);
       rig.headPool
         .setPosition(poolX, Math.round(input.groundY + 2))
         .setScale(1.35, 0.72)
@@ -367,7 +357,9 @@ export class DrivingVfx {
     depth: number,
     intensity: number,
     deltaSeconds: number,
+    ambientTint = 0xffffff,
   ): void {
+    const litSmoke = multiplyTint(this.colSmoke, ambientTint);
     this.smokeAccumS += Math.max(0, deltaSeconds) * (14 + intensity * 26);
     while (this.smokeAccumS >= 1) {
       this.smokeAccumS -= 1;
@@ -376,7 +368,7 @@ export class DrivingVfx {
         x: x + (Math.random() - 0.5) * 10,
         y: groundY - 3 - Math.random() * 4,
         depth,
-        tint: this.colSmoke,
+        tint: litSmoke,
         blend: Phaser.BlendModes.NORMAL,
         vx: -velocityPxS * 0.14 + (Math.random() - 0.5) * 24,
         vy: -18 - Math.random() * 22,
@@ -397,7 +389,10 @@ export class DrivingVfx {
     depth: number,
     severity: number,
     deltaSeconds: number,
+    ambientTint = 0xffffff,
   ): void {
+    const baseTint = severity > 0.65 ? this.colSmoke : this.colSteam;
+    const litTint = multiplyTint(baseTint, ambientTint);
     this.steamAccumS += Math.max(0, deltaSeconds) * (5 + severity * 14);
     while (this.steamAccumS >= 1) {
       this.steamAccumS -= 1;
@@ -406,7 +401,7 @@ export class DrivingVfx {
         x: x + (Math.random() - 0.5) * 12,
         y: y + (Math.random() - 0.5) * 4,
         depth,
-        tint: severity > 0.65 ? this.colSmoke : this.colSteam,
+        tint: litTint,
         blend: Phaser.BlendModes.NORMAL,
         vx: -velocityPxS * 0.2 + (Math.random() - 0.5) * 14,
         vy: -34 - Math.random() * 26,
@@ -415,40 +410,6 @@ export class DrivingVfx {
         startAlpha: 0.35 + severity * 0.3,
         lifeS: 0.55 + Math.random() * 0.35,
         gravityY: -16,
-      });
-    }
-  }
-
-  /** Trigger a crisp exhaust backfire flame + spark burst on a landed Carstasy shift. */
-  triggerCarstasyFlash(
-    vehicleId: string,
-    exhaustX: number,
-    exhaustY: number,
-    facing: Facing,
-    depth: number,
-    particlesEnabled: boolean,
-  ): void {
-    if (!particlesEnabled) return;
-    const rig = this.ensureRig(vehicleId);
-    rig.exhaustFlashRemainingS = EXHAUST_FLASH_DURATION_S;
-    rig.exhaustFlash.setVisible(true).setAlpha(0.95);
-
-    const dir = facing === -1 ? -1 : 1;
-    for (let i = 0; i < 6; i++) {
-      this.spawnParticle({
-        texture: VFX_TEXTURES.spark,
-        x: exhaustX - dir * (4 + Math.random() * 8),
-        y: exhaustY + (Math.random() - 0.5) * 6,
-        depth: depth + 2,
-        tint: i % 2 === 0 ? this.colFlash : this.colSpark,
-        blend: Phaser.BlendModes.ADD,
-        vx: -dir * (110 + Math.random() * 140),
-        vy: (Math.random() - 0.5) * 65 - 15,
-        startScale: 1.2,
-        endScale: 0.4,
-        startAlpha: 0.95,
-        lifeS: 0.16 + Math.random() * 0.14,
-        gravityY: 160,
       });
     }
   }
@@ -493,7 +454,6 @@ export class DrivingVfx {
     rig.tailGlow.destroy();
     rig.tailPool.destroy();
     rig.underglowPool.destroy();
-    rig.exhaustFlash.destroy();
     this.rigs.delete(id);
   }
 
@@ -525,8 +485,6 @@ export class DrivingVfx {
       tailGlow: makeLight(VFX_TEXTURES.roadPool, this.colTail),
       tailPool: makeLight(VFX_TEXTURES.roadPool, this.colTail),
       underglowPool: makeLight(VFX_TEXTURES.roadPool, this.colUnderglow),
-      exhaustFlash: makeLight(VFX_TEXTURES.exhaustFlash, this.colFlash),
-      exhaustFlashRemainingS: 0,
     };
     this.rigs.set(id, rig);
     return rig;
