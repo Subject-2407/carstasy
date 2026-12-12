@@ -292,4 +292,28 @@ describe('gamepad', () => {
     const input = new InputManager({ bindings, gamepadIndex: 0 });
     expect(input.buildFrame(0, false).handbrake).toBe(true);
   });
+
+  it('edge-detects gamepad button presses for shifts without repeating while held', () => {
+    const buttons = Array.from({ length: 16 }, () => ({ pressed: false }));
+    vi.stubGlobal('navigator', {
+      getGamepads: () => [{ axes: [], buttons, connected: true }],
+    });
+    const input = new InputManager({ bindings: [...DEFAULT_BINDINGS], gamepadIndex: 0 });
+
+    // Press RB (button 5 = default ShiftUp)
+    buttons[5] = { pressed: true };
+    input.update(DT);
+    expect(input.buildFrame(0, true).shiftUp).toBe(true);
+
+    // Still held on next frame -> does not fire again.
+    input.update(DT);
+    expect(input.buildFrame(1, true).shiftUp).toBe(false);
+
+    // Release and press again -> fires once more.
+    buttons[5] = { pressed: false };
+    input.update(DT);
+    buttons[5] = { pressed: true };
+    input.update(DT);
+    expect(input.buildFrame(2, true).shiftUp).toBe(true);
+  });
 });
