@@ -42,6 +42,10 @@ export class InputManager {
   private readonly heldKeys = new Set<string>();
   /** Presses seen since the last tick consumed them. */
   private readonly latchedPresses = new Set<string>();
+  /** Gamepad button indices held on the previous `update()`, for rising-edge detection. */
+  private readonly heldGamepadButtons = new Set<number>();
+  /** Gamepad button rising edges seen since the last tick consumed them. */
+  private readonly latchedGamepadButtons = new Set<number>();
 
   private throttleAxis = 0;
   private brakeAxis = 0;
@@ -176,11 +180,31 @@ export class InputManager {
     return moveTowards(current, target, deltaSeconds / seconds);
   }
 
+  /** Poll gamepad buttons for rising edges so shift/reverse buttons latch cleanly. */
+  private pollGamepadEdges(): void {
+    const pad = this.readGamepad();
+    if (pad === null || this.suspended) {
+      this.heldGamepadButtons.clear();
+      return;
+    }
+
+    for (let i = 0; i < pad.buttons.length; i++) {
+      const pressed = pad.buttons[i]?.pressed === true;
+      if (pressed) {
+        if (!this.heldGamepadButtons.has(i)) this.latchedGamepadButtons.add(i);
+        this.heldGamepadButtons.add(i);
+      } else {
+        this.heldGamepadButtons.delete(i);
+      }
+    }
+  }
+
   /**
    * Advance the analog axes. Called once per *render* frame with real elapsed time,
    * because pedal travel is a property of the player's hands, not of the sim clock.
    */
   update(deltaSeconds: number): void {
+    this.pollGamepadEdges();
     const rates = this.axisRates;
 
     const analogThrottle = this.readAnalog(InputAction.Throttle);
@@ -271,6 +295,7 @@ export class InputManager {
   private wasPressed(action: InputAction): boolean {
     for (const source of sourcesFor(this.bindings, action)) {
       if (source.kind === 'key' && this.latchedPresses.has(source.code)) return true;
+      if (source.kind === 'gamepadButton' && this.latchedGamepadButtons.has(source.index)) return true;
     }
     return false;
   }
@@ -309,7 +334,10 @@ export class InputManager {
       startEngine: this.isActionHeld(InputAction.StartEngine),
     };
 
-    if (consumeEdges) this.latchedPresses.clear();
+    if (consumeEdges) {
+      this.latchedPresses.clear();
+      this.latchedGamepadButtons.clear();
+    }
     return frame;
   }
 
@@ -344,6 +372,8 @@ export class InputManager {
   reset(): void {
     this.heldKeys.clear();
     this.latchedPresses.clear();
+    this.heldGamepadButtons.clear();
+    this.latchedGamepadButtons.clear();
     this.throttleAxis = 0;
     this.brakeAxis = 0;
     this.clutchAxis = 0;

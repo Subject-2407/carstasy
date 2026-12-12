@@ -5,7 +5,8 @@
  * formatters can be unit-tested in Node without loading Phaser.
  */
 
-import { SeatRole } from '@carstasy/shared-types';
+import { NEUTRAL_GEAR, SeatRole, type GearIndex } from '@carstasy/shared-types';
+import type { TransmissionMode } from '../game/player-settings.js';
 
 /** How long `[F] GET OUT CAR` stays visible after boarding or coming to a stop, seconds. */
 export const VEHICLE_EXIT_PROMPT_IDLE_S = 3.5;
@@ -64,6 +65,26 @@ export function entrancePrompt(
 /** The prompt for getting out of whatever the player is in. */
 export function exitPrompt(binding: string, subject: string): PromptContent {
   return { kind: 'vehicle', binding, action: 'GET OUT', subject };
+}
+
+/**
+ * The urgent prompt shown when the player is seated in a car whose engine is off/stalled.
+ * Explains the manual neutral/clutch rule when relevant so new players are never stuck.
+ */
+export function engineStartPrompt(
+  binding: string,
+  gear: GearIndex,
+  transmissionMode: TransmissionMode,
+  canStall: boolean,
+): PromptContent {
+  if (transmissionMode === 'auto' || !canStall) {
+    return { kind: 'vehicle', binding, action: 'START', subject: 'ENGINE', urgent: true };
+  }
+  const subject =
+    gear === NEUTRAL_GEAR
+      ? 'ENGINE (HOLD)'
+      : 'ENGINE - SHIFT TO N OR HOLD SHIFT';
+  return { kind: 'vehicle', binding, action: 'START', subject, urgent: true };
 }
 
 /** Render a prompt to its single line of text. */

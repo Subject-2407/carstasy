@@ -39,7 +39,7 @@ export interface VehicleHudSources {
   getAvatarState: () => PlayerState;
   getAvatarPositionM: () => number;
   getAvatarSpeedMs: () => number;
-  /** `0..1` pedal positions sent to the car (includes Auto-Carstasy when active). */
+  /** `0..1` pedal positions sent to the car (includes Auto transmission assist when active). */
   getThrottleAxis: () => number;
   getClutchAxis: () => number;
   /** Remaining flash time (s) for shift-up / shift-down HUD indicators. */
@@ -87,8 +87,8 @@ function computeSnapshot(sources: VehicleHudSources): DrivingHudSnapshot | null 
     overheatStartC: model.thermal.engineDerateStartC,
     brakeTemperatureC: state.brakeTemperatureC,
     brakeFadeStartC: model.thermal.brakeFadeStartC,
-    heldFeedback,
-    coachingEnabled: settings.shiftCoaching,
+    heldFeedback: settings.transmissionMode === 'manual' ? heldFeedback : null,
+    coachingEnabled: settings.shiftCoaching && settings.transmissionMode === 'manual',
   });
 
   return {
@@ -160,11 +160,14 @@ function buildLines(sources: VehicleHudSources): string[] {
       );
     }
 
+    const isAuto = settings.transmissionMode === 'auto';
+    const gearText = isAuto && state.gear >= 1 ? `D${state.gear}` : gearLabel(state.gear);
+
     return [
-      `${brand.displayName.toUpperCase()} ${model.displayName.toUpperCase()}`,
+      `${brand.displayName.toUpperCase()} ${model.displayName.toUpperCase()}  |  ${isAuto ? 'AUTO' : 'MANUAL'}`,
       `${labelled('SPEED', formatSpeed(state.velocityMs, settings.speedUnit), 8)}  ${labelled(
         'GEAR',
-        `${gearLabel(state.gear)} ${state.engineRunning ? state.drivelineState.toUpperCase() : 'STALLED'}`,
+        `${gearText} ${state.engineRunning ? state.drivelineState.toUpperCase() : 'STALLED'}`,
         6,
       )}`,
       vitals.join('  '),

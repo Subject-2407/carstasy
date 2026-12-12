@@ -373,11 +373,28 @@ export const DriveType = {
 } as const;
 export type DriveType = (typeof DriveType)[keyof typeof DriveType];
 
+/**
+ * Physical transmission hardware fitted to a vehicle.
+ *
+ * Distinct from the player's Auto/Manual assist setting: this describes what the car
+ * actually has bolted behind its engine (clutch pedal, stall behaviour, shift style).
+ */
 export const TransmissionType = {
+  /** 3-pedal H-pattern manual: clutch pedal required, stallable, full Carstasy skill ceiling. */
   Manual: 'manual',
+  /** Torque-converter automatic (with manual +/- select): no clutch pedal, cannot stall. */
   Automatic: 'automatic',
+  /** Dual-clutch (DCT / DSG / PDK): rapid clutchless paddle shifts, cannot stall. */
+  DualClutch: 'dual_clutch',
+  /** Race dog-box sequential: clutchless shifts in motion, clutch used for launch/standstill. */
+  Sequential: 'sequential',
+  /** Continuously variable transmission: stepless ratio control, no discrete shifts. */
+  Cvt: 'cvt',
+  /** Single-speed reduction drive (electric vehicles): one forward ratio, no shifting. */
+  SingleSpeed: 'single_speed',
 } as const;
 export type TransmissionType = (typeof TransmissionType)[keyof typeof TransmissionType];
+export const TRANSMISSION_TYPES = values(TransmissionType);
 
 /**
  * Which way the vehicle *faces*. Never assume `Right`.

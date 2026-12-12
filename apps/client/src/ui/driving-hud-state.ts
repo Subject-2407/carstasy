@@ -41,9 +41,9 @@ export interface DrivingHudSnapshot {
   brakeTemperatureC: number;
   brakeFadeStartC: number;
   tyreTemperatureC: number;
-  /** Effective `0..1` throttle input sent to the car (includes Auto-Carstasy lift). */
+  /** Effective `0..1` throttle input sent to the car (includes Auto transmission lift). */
   throttleInput: number;
-  /** Effective `0..1` clutch pedal input sent to the car (includes Auto-Carstasy press). */
+  /** Effective `0..1` clutch pedal input sent to the car (includes Auto transmission clutch). */
   clutchInput: number;
   /** Actual `0..1` mechanical clutch engagement (`0` = fully open, `1` = locked). */
   clutchEngagement: number;

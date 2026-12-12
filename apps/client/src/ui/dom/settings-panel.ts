@@ -10,9 +10,11 @@ import {
   onPlayerSettingsChange,
   resetPlayerSettings,
   updatePlayerSettings,
+  type DrivingLayout,
   type LightingQuality,
   type PlayerSettings,
   type SpeedUnit,
+  type TransmissionMode,
 } from '../../game/player-settings.js';
 import { el, Panel, Section } from './overlay.js';
 
@@ -28,6 +30,31 @@ export class SettingsPanel {
 
   constructor(parent: HTMLElement, onResetNotice?: (message: string) => void) {
     this.panel = new Panel(parent, { title: 'Settings' });
+
+    const driving = new Section(this.panel.body, 'Driving', true);
+    const drivingRows = driving.root.querySelector('.cst-section__rows') as HTMLElement;
+    this.addChoices<TransmissionMode>(
+      drivingRows,
+      'Transmission',
+      'Manual drives the car gearbox; Auto shifts & clutches for you',
+      [
+        { value: 'manual', label: 'Manual' },
+        { value: 'auto', label: 'Auto' },
+      ],
+      (s) => s.transmissionMode,
+      (value) => updatePlayerSettings({ transmissionMode: value }),
+    );
+    this.addChoices<DrivingLayout>(
+      drivingRows,
+      'Driving Layout',
+      'Pedals: W/S gas/brake, A/D lanes · Side-View: D/A drive, W/S lanes',
+      [
+        { value: 'pedals', label: 'Pedals' },
+        { value: 'side_view', label: 'Side-View' },
+      ],
+      (s) => s.drivingLayout,
+      (value) => updatePlayerSettings({ drivingLayout: value }),
+    );
 
     const gfx = new Section(this.panel.body, 'Graphics & VFX', true);
     this.addChoices<LightingQuality>(
@@ -80,9 +107,16 @@ export class SettingsPanel {
     this.addToggle(
       hudRows,
       'Shift Coaching',
-      'Carstasy prompts & miss reasons on HUD',
+      'Shift grades & miss reasons on HUD (Manual)',
       (s) => s.shiftCoaching,
       (value) => updatePlayerSettings({ shiftCoaching: value }),
+    );
+    this.addToggle(
+      hudRows,
+      'Controls Hint',
+      'Compact keybind strip at top-left (H / ? for full list)',
+      (s) => s.showControlsHint,
+      (value) => updatePlayerSettings({ showControlsHint: value }),
     );
     this.addToggle(
       hudRows,
@@ -90,13 +124,6 @@ export class SettingsPanel {
       'Left & right telemetry columns on bar',
       (s) => s.debugTelemetry,
       (value) => updatePlayerSettings({ debugTelemetry: value }),
-    );
-    this.addToggle(
-      hudRows,
-      'Auto-Carstasy (Demo)',
-      'Auto clutch + upshift at the exact Carstasy window',
-      (s) => s.autoCarstasy,
-      (value) => updatePlayerSettings({ autoCarstasy: value }),
     );
 
     const audio = new Section(this.panel.body, 'Audio', true);

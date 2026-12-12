@@ -21,9 +21,32 @@
  * - When locked, `engineOmega === wheelOmega * totalRatio` exactly.
  */
 
-import { NEUTRAL_GEAR, REVERSE_GEAR, DrivelineState } from '@carstasy/shared-types';
+import { NEUTRAL_GEAR, REVERSE_GEAR, DrivelineState, TransmissionType } from '@carstasy/shared-types';
 import type { GearIndex, TransmissionSpec } from '@carstasy/shared-types';
 import { clamp01, moveTowards } from '@carstasy/utilities';
+
+/**
+ * Whether this transmission exposes a physical clutch pedal for launches and stops.
+ * Torque-converter automatics, dual-clutch boxes, CVTs, and single-speed EV drives
+ * handle launch coupling internally and never stall.
+ */
+export function transmissionHasClutchPedal(type: TransmissionType): boolean {
+  return type === TransmissionType.Manual || type === TransmissionType.Sequential;
+}
+
+/**
+ * Whether changing gears while rolling requires depressing the clutch to avoid crunching.
+ * A dog-box sequential shifts clutchlessly once moving; only a synchromesh manual demands
+ * the pedal between gears.
+ */
+export function transmissionNeedsClutchToShift(type: TransmissionType): boolean {
+  return type === TransmissionType.Manual;
+}
+
+/** Whether dumping the clutch or stopping in gear can stall the engine. */
+export function transmissionCanStall(type: TransmissionType): boolean {
+  return type === TransmissionType.Manual || type === TransmissionType.Sequential;
+}
 
 const RAD_PER_SECOND_PER_RPM = Math.PI / 30;
 const RPM_PER_RAD_PER_SECOND = 30 / Math.PI;

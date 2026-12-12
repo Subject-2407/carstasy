@@ -27,6 +27,7 @@ import { InventoryPanel } from './inventory-panel.js';
 import { AvatarPanel } from './avatar-panel.js';
 import { TeleportPanel } from './teleport-panel.js';
 import { SettingsPanel } from './settings-panel.js';
+import { ControlsHintBar, ControlsPanel } from './controls-panel.js';
 import type { OverlayContext } from './overlay-context.js';
 import { CAMERA_MODES } from '../../game/camera.js';
 import type { CameraMode } from '../../game/camera.js';
@@ -48,7 +49,7 @@ const FREE_LOOK_HINT = 'Free look: the view leans toward the mouse, wheel zooms.
 const CAMERA_KEY = 'KeyV';
 
 /** Keys the overlay claims for itself. Not rebindable, and deliberately so. */
-type PanelName = 'avatar' | 'inventory' | 'spawn' | 'teleport' | 'settings' | 'debug';
+type PanelName = 'avatar' | 'inventory' | 'spawn' | 'teleport' | 'settings' | 'controls' | 'debug';
 
 const TOGGLE_KEYS: Readonly<Record<string, PanelName>> = Object.freeze({
   // C for character: what the player looks like.
@@ -57,6 +58,7 @@ const TOGGLE_KEYS: Readonly<Record<string, PanelName>> = Object.freeze({
   KeyB: 'spawn',
   KeyT: 'teleport',
   KeyO: 'settings',
+  KeyH: 'controls',
   F2: 'debug',
 });
 
@@ -69,6 +71,8 @@ export class GameOverlay {
   private readonly avatar: AvatarPanel;
   private readonly teleport: TeleportPanel;
   private readonly settings: SettingsPanel;
+  private readonly controls: ControlsPanel;
+  private readonly controlsHint: ControlsHintBar;
   private readonly buttons: Record<string, HTMLButtonElement>;
   private readonly cameraButton: HTMLButtonElement;
   private readonly freeLookButton: HTMLButtonElement;
@@ -90,6 +94,8 @@ export class GameOverlay {
     this.avatar = new AvatarPanel(this.root, context);
     this.teleport = new TeleportPanel(this.root, context);
     this.settings = new SettingsPanel(this.root, (message) => this.toast.show(message));
+    this.controls = new ControlsPanel(this.root);
+    this.controlsHint = new ControlsHintBar(this.root, () => this.toggle('controls'));
 
     this.buttons = {
       avatar: toolbarButton(bar, 'Avatar', () => this.toggle('avatar')),
@@ -97,6 +103,7 @@ export class GameOverlay {
       spawn: toolbarButton(bar, 'Spawn', () => this.toggle('spawn')),
       teleport: toolbarButton(bar, 'Teleport', () => this.toggle('teleport')),
       settings: toolbarButton(bar, 'Settings', () => this.toggle('settings')),
+      controls: toolbarButton(bar, 'Controls', () => this.toggle('controls')),
       debug: toolbarButton(bar, 'Debug', () => this.toggle('debug')),
     };
     // Not a panel toggle, so it reports the mode it is in rather than pressed/unpressed.
@@ -118,7 +125,7 @@ export class GameOverlay {
         this.cycleCameraMode();
         return;
       }
-      const which = TOGGLE_KEYS[event.code];
+      const which = event.key === '?' ? 'controls' : TOGGLE_KEYS[event.code];
       if (which === undefined) return;
       if (this.root.hidden) return;
       event.preventDefault();
@@ -146,10 +153,15 @@ export class GameOverlay {
               ? this.teleport
               : which === 'settings'
                 ? this.settings
-                : this.debug;
+                : which === 'controls'
+                  ? this.controls
+                  : this.debug;
     const next = !panel.isOpen;
     panel.setOpen(next);
     this.buttons[which]?.setAttribute('aria-pressed', String(next));
+    if (which === 'debug') {
+      this.controlsHint.setContext(this.context.activeVehicle()?.driving ?? false, this.debug.isOpen);
+    }
   }
 
   /** Latch free look on, or let it go back to the right mouse button alone. */
@@ -190,6 +202,11 @@ export class GameOverlay {
     this.inventory.refresh();
   }
 
+  /** Keep the compact top-left controls hint synced with on-foot vs. driving state. */
+  setDrivingContext(driving: boolean): void {
+    this.controlsHint.setContext(driving, this.debug.isOpen);
+  }
+
   destroy(): void {
     window.removeEventListener('keydown', this.onKeyDown);
     this.detachTyping();
@@ -199,6 +216,8 @@ export class GameOverlay {
     this.avatar.destroy();
     this.teleport.destroy();
     this.settings.destroy();
+    this.controls.destroy();
+    this.controlsHint.destroy();
     this.toast.destroy();
     // The root and its stylesheet stay: they are page-level and outlive any one scene.
     ensureToolbar(this.root).replaceChildren();

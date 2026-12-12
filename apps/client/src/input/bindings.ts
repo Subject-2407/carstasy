@@ -46,37 +46,83 @@ export const DEFAULT_BINDINGS: readonly ActionBinding[] = Object.freeze([
    * free on foot, so depth gets the natural keys — and the two modes are never active
    * at once, which is what makes sharing them safe (see `conflictsFor`).
    */
-  { action: InputAction.Throttle, sources: [{ kind: 'key', code: 'KeyW' }] },
-  { action: InputAction.Brake, sources: [{ kind: 'key', code: 'KeyS' }] },
-  { action: InputAction.Clutch, sources: [{ kind: 'key', code: 'ShiftLeft' }] },
-  { action: InputAction.SteerLeft, sources: [{ kind: 'key', code: 'ArrowLeft' }, { kind: 'key', code: 'KeyA' }] },
-  { action: InputAction.SteerRight, sources: [{ kind: 'key', code: 'ArrowRight' }, { kind: 'key', code: 'KeyD' }] },
+  { action: InputAction.Throttle, sources: [{ kind: 'key', code: 'KeyW' }, { kind: 'gamepadButton', index: 7 }] },
+  { action: InputAction.Brake, sources: [{ kind: 'key', code: 'KeyS' }, { kind: 'gamepadButton', index: 6 }] },
+  { action: InputAction.Clutch, sources: [{ kind: 'key', code: 'ShiftLeft' }, { kind: 'gamepadButton', index: 4 }] },
+  {
+    action: InputAction.SteerLeft,
+    sources: [
+      { kind: 'key', code: 'ArrowLeft' },
+      { kind: 'key', code: 'KeyA' },
+      { kind: 'gamepadButton', index: 14 },
+    ],
+  },
+  {
+    action: InputAction.SteerRight,
+    sources: [
+      { kind: 'key', code: 'ArrowRight' },
+      { kind: 'key', code: 'KeyD' },
+      { kind: 'gamepadButton', index: 15 },
+    ],
+  },
   {
     action: InputAction.TurnaroundModifier,
-    sources: [{ kind: 'key', code: 'AltLeft' }, { kind: 'key', code: 'AltRight' }],
+    sources: [
+      { kind: 'key', code: 'AltLeft' },
+      { kind: 'key', code: 'AltRight' },
+      { kind: 'gamepadButton', index: 10 },
+    ],
   },
-  { action: InputAction.Handbrake, sources: [{ kind: 'key', code: 'Space' }] },
+  { action: InputAction.Handbrake, sources: [{ kind: 'key', code: 'Space' }, { kind: 'gamepadButton', index: 1 }] },
   /*
    * Nitrous on Left Ctrl: a modifier key you can hold with the same hand that is
    * already on the clutch, because the moment worth spending a bottle on is usually the
    * moment straight after a shift.
    */
-  { action: InputAction.Nitrous, sources: [{ kind: 'key', code: 'ControlLeft' }] },
-  { action: InputAction.ShiftUp, sources: [{ kind: 'key', code: 'KeyE' }] },
-  { action: InputAction.ShiftDown, sources: [{ kind: 'key', code: 'KeyQ' }] },
-  { action: InputAction.ToggleReverse, sources: [{ kind: 'key', code: 'KeyR' }] },
-  { action: InputAction.Interact, sources: [{ kind: 'key', code: 'KeyF' }] },
-  { action: InputAction.StartEngine, sources: [{ kind: 'key', code: 'KeyG' }] },
-  { action: InputAction.WalkLeft, sources: [{ kind: 'key', code: 'KeyA' }, { kind: 'key', code: 'ArrowLeft' }] },
-  { action: InputAction.WalkRight, sources: [{ kind: 'key', code: 'KeyD' }, { kind: 'key', code: 'ArrowRight' }] },
-  { action: InputAction.WalkUp, sources: [{ kind: 'key', code: 'KeyW' }, { kind: 'key', code: 'ArrowUp' }] },
-  { action: InputAction.WalkDown, sources: [{ kind: 'key', code: 'KeyS' }, { kind: 'key', code: 'ArrowDown' }] },
+  { action: InputAction.Nitrous, sources: [{ kind: 'key', code: 'ControlLeft' }, { kind: 'gamepadButton', index: 0 }] },
+  { action: InputAction.ShiftUp, sources: [{ kind: 'key', code: 'KeyE' }, { kind: 'gamepadButton', index: 5 }] },
+  { action: InputAction.ShiftDown, sources: [{ kind: 'key', code: 'KeyQ' }, { kind: 'gamepadButton', index: 2 }] },
+  { action: InputAction.ToggleReverse, sources: [{ kind: 'key', code: 'KeyR' }, { kind: 'gamepadButton', index: 13 }] },
+  { action: InputAction.Interact, sources: [{ kind: 'key', code: 'KeyF' }, { kind: 'gamepadButton', index: 3 }] },
+  { action: InputAction.StartEngine, sources: [{ kind: 'key', code: 'KeyG' }, { kind: 'gamepadButton', index: 9 }] },
+  {
+    action: InputAction.WalkLeft,
+    sources: [
+      { kind: 'key', code: 'KeyA' },
+      { kind: 'key', code: 'ArrowLeft' },
+      { kind: 'gamepadButton', index: 14 },
+    ],
+  },
+  {
+    action: InputAction.WalkRight,
+    sources: [
+      { kind: 'key', code: 'KeyD' },
+      { kind: 'key', code: 'ArrowRight' },
+      { kind: 'gamepadButton', index: 15 },
+    ],
+  },
+  {
+    action: InputAction.WalkUp,
+    sources: [
+      { kind: 'key', code: 'KeyW' },
+      { kind: 'key', code: 'ArrowUp' },
+      { kind: 'gamepadButton', index: 12 },
+    ],
+  },
+  {
+    action: InputAction.WalkDown,
+    sources: [
+      { kind: 'key', code: 'KeyS' },
+      { kind: 'key', code: 'ArrowDown' },
+      { kind: 'gamepadButton', index: 13 },
+    ],
+  },
   /*
    * Jogging on Left Shift, the key every game with a sprint puts it on. It is also the
    * clutch, and that is safe for the same reason WASD is: the two modes are never live at
    * once, and the simulation ignores each while in the other.
    */
-  { action: InputAction.Sprint, sources: [{ kind: 'key', code: 'ShiftLeft' }] },
+  { action: InputAction.Sprint, sources: [{ kind: 'key', code: 'ShiftLeft' }, { kind: 'gamepadButton', index: 4 }] },
   { action: InputAction.ToggleDebugHud, sources: [{ kind: 'key', code: 'F3' }] },
 ]);
 
@@ -130,7 +176,10 @@ export const DEFAULT_AXIS_RATES: Readonly<DigitalAxisRates> = Object.freeze({
  * And v4 for the sprint, for the same reason: a stored v3 set has no binding for it, and
  * a returning player would have found Shift did nothing on foot.
  */
-const STORAGE_KEY = 'carstasy.bindings.v4';
+/*
+ * Bumped to v5 when default standard gamepad button bindings were added.
+ */
+const STORAGE_KEY = 'carstasy.bindings.v5';
 
 /** Look up the sources bound to an action. */
 export function sourcesFor(
@@ -178,13 +227,32 @@ export function sameSource(a: BindingSource, b: BindingSource): boolean {
   return false;
 }
 
+const STANDARD_GAMEPAD_LABELS: Readonly<Record<number, string>> = Object.freeze({
+  0: 'A',
+  1: 'B',
+  2: 'X',
+  3: 'Y',
+  4: 'LB',
+  5: 'RB',
+  6: 'LT',
+  7: 'RT',
+  8: 'BACK',
+  9: 'START',
+  10: 'L3',
+  11: 'R3',
+  12: 'D-UP',
+  13: 'D-DOWN',
+  14: 'D-LEFT',
+  15: 'D-RIGHT',
+});
+
 /** Human-readable label for a binding, for the controls screen. */
 export function describeSource(source: BindingSource): string {
   switch (source.kind) {
     case 'key':
       return source.code.replace(/^(Key|Digit|Arrow)/, '');
     case 'gamepadButton':
-      return `PAD ${source.index}`;
+      return STANDARD_GAMEPAD_LABELS[source.index] ?? `PAD ${source.index}`;
     case 'gamepadAxis':
       return `AXIS ${source.index}${source.invert === true ? '-' : '+'}`;
   }

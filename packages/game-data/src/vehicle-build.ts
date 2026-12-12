@@ -698,6 +698,25 @@ function resolveDifferential(
   };
 }
 
+/** Human-readable gearbox label for vehicle cards and HUD spec lines. */
+export function formatTransmissionLabel(transmission: TransmissionSpec): string {
+  const speeds = transmission.forwardRatios.length;
+  switch (transmission.type) {
+    case 'manual':
+      return `${speeds}-Speed Manual`;
+    case 'automatic':
+      return `${speeds}-Speed Auto`;
+    case 'dual_clutch':
+      return `${speeds}-Speed DCT`;
+    case 'sequential':
+      return `${speeds}-Speed Sequential`;
+    case 'cvt':
+      return 'CVT';
+    case 'single_speed':
+      return 'Single-Speed';
+  }
+}
+
 /**
  * Fold a fitted configuration into the vehicle it actually is.
  *
@@ -826,7 +845,7 @@ export function resolveVehicleBuild(
     specLine: [
       identity,
       DRIVE_TYPE_LABEL[driveType],
-      `${transmission.forwardRatios.length}-Speed ${transmission.type === 'manual' ? 'Manual' : 'Auto'}`,
+      formatTransmissionLabel(transmission),
     ].join(' · '),
     fitted,
     parts,

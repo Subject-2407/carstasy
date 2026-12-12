@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { DrivelineState, NEUTRAL_GEAR, REVERSE_GEAR } from '@carstasy/shared-types';
+import {
+  DrivelineState,
+  NEUTRAL_GEAR,
+  NEUTRAL_INPUT_FRAME,
+  REVERSE_GEAR,
+  TransmissionType,
+} from '@carstasy/shared-types';
 import { FIXED_TIMESTEP_SECONDS, VEHICLE_SEDAN_001 } from '@carstasy/game-data';
 import {
   REVERSE_ENGAGE_MAX_SPEED_MS,
@@ -11,8 +17,14 @@ import {
   projectShiftRpm,
   resolveTotalRatio,
   solveDriveline,
+  transmissionCanStall,
+  transmissionHasClutchPedal,
+  transmissionNeedsClutchToShift,
   wheelOmegaForEngineRpm,
 } from '../src/driveline.js';
+import { createVehicleSimState } from '../src/state.js';
+import { DRY_ASPHALT_ENVIRONMENT } from '../src/surface.js';
+import { stepVehicle } from '../src/step.js';
 
 const model = VEHICLE_SEDAN_001;
 const tx = model.transmission;
@@ -459,5 +471,65 @@ describe('determinism', () => {
     const a = solve({ engineRpm: 3333.33, clutchEngagement: 0.37, engineTorqueNm: 213.5 });
     const b = solve({ engineRpm: 3333.33, clutchEngagement: 0.37, engineTorqueNm: 213.5 });
     expect(a).toEqual(b);
+  });
+});
+
+describe('transmission hardware capabilities', () => {
+  it('distinguishes manual, sequential, and clutchless automatic/DCT/CVT/EV hardware', () => {
+    expect(transmissionHasClutchPedal(TransmissionType.Manual)).toBe(true);
+    expect(transmissionNeedsClutchToShift(TransmissionType.Manual)).toBe(true);
+    expect(transmissionCanStall(TransmissionType.Manual)).toBe(true);
+
+    expect(transmissionHasClutchPedal(TransmissionType.Sequential)).toBe(true);
+    expect(transmissionNeedsClutchToShift(TransmissionType.Sequential)).toBe(false);
+    expect(transmissionCanStall(TransmissionType.Sequential)).toBe(true);
+
+    for (const type of [
+      TransmissionType.Automatic,
+      TransmissionType.DualClutch,
+      TransmissionType.Cvt,
+      TransmissionType.SingleSpeed,
+    ]) {
+      expect(transmissionHasClutchPedal(type)).toBe(false);
+      expect(transmissionNeedsClutchToShift(type)).toBe(false);
+      expect(transmissionCanStall(type)).toBe(false);
+    }
+  });
+
+  it('allows sequential and DCT gearboxes to upshift without crunching', () => {
+    for (const type of [TransmissionType.Sequential, TransmissionType.DualClutch]) {
+      const customModel = {
+        ...model,
+        transmission: { ...model.transmission, type },
+      };
+      const base = createVehicleSimState(customModel, { gear: 1, engineRpm: 4500, velocityMs: 12 });
+      const res = stepVehicle(
+        base,
+        { ...NEUTRAL_INPUT_FRAME, seq: 1, tick: 1, throttle: 0.5, clutch: 0, shiftUp: true },
+        customModel,
+        DRY_ASPHALT_ENVIRONMENT,
+      );
+      expect(res.state.gear).toBe(2);
+      expect(res.telemetry.gearChanged).toBe(true);
+      expect(res.telemetry.gearChangeCrunched).toBe(false);
+    }
+  });
+
+  it('prevents automatic and DCT transmissions from stalling at rest in gear', () => {
+    const autoModel = {
+      ...model,
+      transmission: { ...model.transmission, type: TransmissionType.Automatic },
+    };
+    let state = createVehicleSimState(autoModel, { gear: 1, engineRpm: 750, velocityMs: 0 });
+    for (let tick = 1; tick <= 120; tick++) {
+      state = stepVehicle(
+        state,
+        { ...NEUTRAL_INPUT_FRAME, seq: tick, tick, throttle: 0, brake: 1, clutch: 0 },
+        autoModel,
+        DRY_ASPHALT_ENVIRONMENT,
+      ).state;
+    }
+    expect(state.engineRunning).toBe(true);
+    expect(state.engineRpm).toBeGreaterThanOrEqual(autoModel.engine.stallRpm);
   });
 });
