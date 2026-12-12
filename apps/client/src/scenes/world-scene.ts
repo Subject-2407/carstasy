@@ -34,6 +34,7 @@ import {
   NATIVE_HEIGHT,
   FIXED_TIMESTEP_SECONDS,
   LANE_SPACING_M,
+  PIXELS_PER_METER,
   VEHICLE_SEDAN_001,
   COOLANT_BOTTLE_DROP_C,
   PART_CATALOGUE,
@@ -54,6 +55,7 @@ import {
   districtAt,
   getGenerationProfile,
   getPaletteColour,
+  metresToPixels,
   appearanceProblems,
 } from '@carstasy/game-data';
 import type { GenerationProfile, LightingProfile } from '@carstasy/game-data';
@@ -156,6 +158,11 @@ import {
   registerVehicleHudSection,
   registerVehicleTelemetrySection,
 } from '../ui/vehicle-hud-section.js';
+import { ShiftCoachingTracker } from '../ui/driving-hud-state.js';
+import { getPlayerSettings, onPlayerSettingsChange } from '../game/player-settings.js';
+import { AutoCarstasyDriver } from '../game/auto-carstasy.js';
+import { ensureLightTextures } from '../world/light-textures.js';
+import { DrivingVfx } from '../world/driving-vfx.js';
 import { AVATAR_SHADOW_TEXTURE_KEY, AvatarView } from '../world/avatar-view.js';
 import { AvatarArt, opaqueMask } from '../world/avatar-art.js';
 import { loadAppearance, saveAppearance } from '../game/appearance-store.js';
@@ -172,7 +179,7 @@ import { WorldItemView, PICKUP_TEXTURE_KEYS } from '../world/world-item-view.js'
 import { OwnedVehicle } from '../game/owned-vehicle.js';
 import { PlayerInventory } from '../game/player-inventory.js';
 import { GameOverlay } from '../ui/dom/game-overlay.js';
-import { VehicleAudio } from '../audio/vehicle-audio.js';
+import { VehicleAudio, type VehicleAudioEvents } from '../audio/vehicle-audio.js';
 import engineManifest from '../../../../assets/vehicles/touya/vehicle_sedan_001/metadata/audio.json';
 import type { EngineAudioManifest } from '@carstasy/audio-forge';
 import type { ActiveVehicleView, OverlayContext, WorldSnapshot } from '../ui/dom/overlay-context.js';
@@ -559,6 +566,18 @@ export class WorldScene extends Phaser.Scene {
   private interiorView!: InteriorView;
   private prompt!: InteractionPrompt;
   private readonly vehiclePrompt = new VehiclePromptTracker();
+  private readonly shiftCoaching = new ShiftCoachingTracker();
+  private readonly autoCarstasy = new AutoCarstasyDriver();
+  private drivingVfx!: DrivingVfx;
+  private disposeSettings: (() => void) | null = null;
+  private pendingCarstasyVehicleId: string | null = null;
+  private pendingImpacts: Array<{ xM: number; lateralM: number; altitudeM: number; severity: number }> = [];
+  private pendingAudioEvents: VehicleAudioEvents = {};
+  private lastHandbrakeHeld = false;
+  private lastAppliedThrottle = 0;
+  private lastAppliedClutch = 0;
+  private shiftUpFlashS = 0;
+  private shiftDownFlashS = 0;
   /**
    * The ambient multiply the street is currently painted with.
    *
@@ -760,6 +779,9 @@ export class WorldScene extends Phaser.Scene {
     const profile = getGenerationProfile(this.definition.area.generation.profile);
     this.generationProfile = profile;
 
+    // Procedural light cones, road pools, and particle puffs must exist before chunks load.
+    ensureLightTextures(this);
+
     this.street = new StreetView({
       scene: this,
       definition: this.definition,
@@ -900,6 +922,21 @@ export class WorldScene extends Phaser.Scene {
 
     this.prompt = new InteractionPrompt(this);
     this.streaks = new SpeedStreaks(this);
+    this.drivingVfx = new DrivingVfx(this, gameplay.container);
+
+    const initialSettings = getPlayerSettings();
+    this.camera.shakeEnabled = initialSettings.cameraEffects;
+    this.street.setDynamicLightsEnabled(
+      this.streamer.residentContents,
+      initialSettings.dynamicLighting === 'high',
+    );
+    this.disposeSettings = onPlayerSettingsChange((next) => {
+      this.camera.shakeEnabled = next.cameraEffects;
+      this.street.setDynamicLightsEnabled(
+        this.streamer.residentContents,
+        next.dynamicLighting === 'high',
+      );
+    });
 
     this.worldItems = new WorldItemView(this, gameplay.container);
     this.items = AREA_WORLD_ITEMS.get(this.definition.area.id) ?? [];
@@ -945,12 +982,15 @@ export class WorldScene extends Phaser.Scene {
       this.detachCameraInput = null;
       this.disposeDebug?.();
       this.disposeDebug = null;
+      this.disposeSettings?.();
+      this.disposeSettings = null;
       this.streamer.clear();
       this.outdoorAvatar.destroy();
       this.indoorAvatar.destroy();
       this.interiorView.destroy();
       this.prompt.destroy();
       this.streaks.destroy();
+      this.drivingVfx.destroy();
       this.parallax.destroy();
       this.worldItems.destroy();
       this.vehicleAudio?.destroy();
@@ -2119,9 +2159,17 @@ export class WorldScene extends Phaser.Scene {
        * to avoid.
        */
       const previousPositionM = vehicle.owned.state.positionM;
+      const vehicleFrame = driven
+        ? this.autoCarstasy.apply(
+            frame,
+            vehicle.owned.state,
+            vehicle.owned.simModel,
+            getPlayerSettings().autoCarstasy,
+          )
+        : PARKED_INPUT_FRAME;
       const result = stepVehicle(
         vehicle.owned.state,
-        driven ? frame : PARKED_INPUT_FRAME,
+        vehicleFrame,
         vehicle.owned.simModel,
         this.vehicleEnvironment(vehicle),
       );
@@ -2133,7 +2181,33 @@ export class WorldScene extends Phaser.Scene {
        */
       vehicle.owned.wear(result.telemetry.wear, FIXED_TIMESTEP_SECONDS);
       vehicle.owned.addMileage(Math.abs(result.state.positionM - previousPositionM));
-      if (driven) this.vehicleTelemetry = result.telemetry;
+      if (driven) {
+        this.lastHandbrakeHeld = vehicleFrame.handbrake;
+        this.lastAppliedThrottle = vehicleFrame.throttle;
+        this.lastAppliedClutch = vehicleFrame.clutch;
+        if (vehicleFrame.shiftUp) this.shiftUpFlashS = 0.2;
+        else this.shiftUpFlashS = Math.max(0, this.shiftUpFlashS - FIXED_TIMESTEP_SECONDS);
+        if (vehicleFrame.shiftDown) this.shiftDownFlashS = 0.2;
+        else this.shiftDownFlashS = Math.max(0, this.shiftDownFlashS - FIXED_TIMESTEP_SECONDS);
+        this.vehicleTelemetry = result.telemetry;
+        this.shiftCoaching.update(
+          result.telemetry.perfectShift.grade,
+          result.telemetry.perfectShift.missReason,
+          result.state.perfectShiftRewardSeconds,
+          FIXED_TIMESTEP_SECONDS,
+        );
+        if (result.telemetry.perfectShift.awarded) {
+          this.pendingCarstasyVehicleId = vehicle.id;
+          this.pendingAudioEvents.carstasyLanded = true;
+          this.camera.addImpulseShake(8, 0.28);
+        }
+        if (result.telemetry.gearChanged) {
+          this.pendingAudioEvents.gearChanged = true;
+          if (result.telemetry.gearChangeCrunched) this.pendingAudioEvents.gearCrunched = true;
+        }
+        if (result.telemetry.blowOff) this.pendingAudioEvents.blowOff = true;
+        if (result.telemetry.stalled) this.pendingAudioEvents.stalled = true;
+      }
     }
 
     if (isDriving && ridden !== null) {
@@ -2511,6 +2585,21 @@ export class WorldScene extends Phaser.Scene {
         // into another at walking pace should not cost anybody a gearbox.
         if (result.impactA !== null) a.owned.impact(result.impactA);
         if (result.impactB !== null) b.owned.impact(result.impactB);
+        const severity = Math.max(result.impactA?.severity ?? 0, result.impactB?.severity ?? 0);
+        if (severity > 0.05) {
+          const midX = (a.owned.state.positionM + b.owned.state.positionM) / 2;
+          const midLat = (a.owned.state.lateralM + b.owned.state.lateralM) / 2;
+          const midAlt = (a.owned.state.altitudeM + b.owned.state.altitudeM) / 2;
+          this.pendingImpacts.push({ xM: midX, lateralM: midLat, altitudeM: midAlt, severity });
+          const riddenId = this.avatar.vehicleId;
+          if (a.id === riddenId || b.id === riddenId) {
+            this.camera.addImpulseShake(Math.max(3, severity * 10), 0.22);
+            this.pendingAudioEvents.collisionSeverity = Math.max(
+              this.pendingAudioEvents.collisionSeverity ?? 0,
+              severity,
+            );
+          }
+        }
       }
     }
   }
@@ -2961,9 +3050,10 @@ export class WorldScene extends Phaser.Scene {
      * step at the end.
      */
     this.applyCameraView(inside ? null : view);
-    this.streaks.setVisible(!inside);
+    const streaksEnabled = !inside && getPlayerSettings().speedStreaks;
+    this.streaks.setVisible(streaksEnabled);
     this.streaks.update(
-      inside ? 0 : view.wind,
+      streaksEnabled ? view.wind : 0,
       target.velocityMs,
       inside ? { zoom: 1, viewX: 0, viewY: 0 } : view,
       hudTopPx(),
@@ -3049,7 +3139,7 @@ export class WorldScene extends Phaser.Scene {
       this.outdoorAvatar.update(renderAvatar, entityCamera, deltaSeconds);
       this.indoorAvatar.update({ ...renderAvatar, state: PlayerState.Driving }, entityCamera);
       this.seatOccupants();
-      this.renderCars(entityCamera);
+      this.renderCars(entityCamera, deltaSeconds);
       /*
        * Last, and every frame. Depth *is* lateral position here, so a car changing lane
        * changes its depth continuously — and the container ignores depth entirely until
@@ -3098,12 +3188,17 @@ export class WorldScene extends Phaser.Scene {
     }
 
     const skid = ridden.view.skidding;
+    const events = this.pendingAudioEvents;
+    this.pendingAudioEvents = {};
     this.vehicleAudio?.update(
       {
         state: ridden.owned.state,
         telemetry: this.vehicleTelemetry,
+        revLimiterLatched: ridden.owned.state.revLimiterLatched,
+        ignitionCranking: ridden.owned.state.ignitionCranking,
         skidding: skid.front || skid.rear,
         local: true,
+        events,
       },
       deltaSeconds,
     );
@@ -3248,8 +3343,33 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
-  private renderCars(camera: CameraSnapshot): void {
+  private renderCars(camera: CameraSnapshot, deltaSeconds: number): void {
     this.applyVehicleLighting();
+    const settings = getPlayerSettings();
+    const lightingEnabled = settings.dynamicLighting !== 'off';
+    const particlesEnabled = settings.particles;
+    const cameraFx = settings.cameraEffects;
+    const riddenId = isRiding(this.avatar.state) ? this.avatar.vehicleId : null;
+
+    this.drivingVfx.update(deltaSeconds, particlesEnabled);
+
+    if (this.pendingImpacts.length > 0) {
+      for (const impact of this.pendingImpacts) {
+        const pt = localPositionOnCamera(
+          { xM: impact.xM, lateralM: impact.lateralM, altitudeM: impact.altitudeM },
+          camera,
+        );
+        this.drivingVfx.triggerCollisionSparks(
+          pt.x,
+          pt.y - 24,
+          impact.severity,
+          depthFor(impact.lateralM, DEPTH_BIAS.effect),
+          particlesEnabled,
+        );
+      }
+      this.pendingImpacts.length = 0;
+    }
+
     for (const vehicle of this.vehicles) {
       // Blended between the last two ticks, same reasoning as the avatar above: a
       // car's own position steps at 60 Hz, and drawing it straight holds the car (and
@@ -3267,6 +3387,28 @@ export class WorldScene extends Phaser.Scene {
         { xM: pose.positionM, lateralM: pose.lateralM, altitudeM: 0 },
         camera,
       );
+
+      // Subtle chassis squat/dive & rev-limiter jitter on the active vehicle.
+      const isRiddenCar = vehicle.id === riddenId;
+      let renderX = at.x;
+      let renderY = at.y;
+      if (cameraFx && isRiddenCar) {
+        const accelMs2 =
+          Math.abs(vehicle.owned.state.velocityMs) > 0.5
+            ? (this.vehicleTelemetry?.accelerationMs2 ?? 0)
+            : 0;
+        const divePx = Math.round(Math.min(2, Math.abs(accelMs2) * 0.16));
+        const jitterPx = vehicle.owned.state.revLimiterLatched
+          ? Math.round((Math.random() - 0.5) * 2)
+          : 0;
+        renderX += jitterPx;
+        renderY += divePx;
+      }
+
+      const carDepth = depthFor(vehicle.owned.state.lateralM, DEPTH_BIAS.entity);
+      const groundDepth = depthFor(vehicle.owned.state.lateralM, DEPTH_BIAS.shadow);
+      const effectDepth = depthFor(vehicle.owned.state.lateralM, DEPTH_BIAS.effect);
+
       /*
        * One call, one depth. Every layer of the car lives in the car's own container, so
        * the ten-deep budget between an entity and the effects above it is spent once
@@ -3274,12 +3416,113 @@ export class WorldScene extends Phaser.Scene {
        * rather than by competing for integers with the car in the next lane.
        */
       vehicle.view.render(
-        at.x,
-        at.y,
-        depthFor(vehicle.owned.state.lateralM, DEPTH_BIAS.entity),
+        renderX,
+        renderY,
+        carDepth,
         vehicle.owned.state.facing,
-        { y: ground.y, depth: depthFor(vehicle.owned.state.lateralM, DEPTH_BIAS.shadow) },
+        { y: ground.y, depth: groundDepth },
       );
+
+      // Dynamic headlamp cone, road illumination, brake glow, and exhaust flash anchor.
+      this.drivingVfx.syncVehicleLight({
+        id: vehicle.id,
+        x: renderX,
+        y: renderY,
+        groundY: ground.y,
+        carDepth,
+        groundDepth,
+        facing: vehicle.owned.state.facing,
+        headlightOffsetPx: vehicle.view.headlightOffsetPx,
+        taillightOffsetPx: vehicle.view.taillightOffsetPx,
+        exhaustOffsetPx: vehicle.view.exhaustOffsetPx,
+        lights: vehicle.view.lightState,
+        hasUnderglow: vehicle.view.hasUnderglow,
+        ambientTint: this.ambientVehicleTint,
+        lightingEnabled,
+        particlesEnabled,
+      });
+
+      if (this.pendingCarstasyVehicleId === vehicle.id) {
+        const dir = vehicle.owned.state.facing === -1 ? -1 : 1;
+        const ex = vehicle.view.exhaustOffsetPx;
+        this.drivingVfx.triggerCarstasyFlash(
+          vehicle.id,
+          renderX + ex.x * dir,
+          renderY + ex.y,
+          vehicle.owned.state.facing,
+          effectDepth,
+          particlesEnabled,
+        );
+        this.pendingCarstasyVehicleId = null;
+      }
+
+      if (particlesEnabled) {
+        const state = vehicle.owned.state;
+        const dir = state.facing === -1 ? -1 : 1;
+
+        // Golden pixel-art car afterimages while a hidden Carstasy surge is active.
+        if (
+          isRiddenCar &&
+          this.shiftCoaching.isCarstasyActive(state.perfectShiftRewardSeconds) &&
+          Math.abs(state.velocityMs) > 3
+        ) {
+          this.drivingVfx.emitCarstasyAfterimage(
+            renderX,
+            renderY,
+            state.facing,
+            carDepth,
+            vehicle.view.afterimageLayers,
+            deltaSeconds,
+          );
+        }
+
+        const wheelHalfSpanPx = metresToPixels(vehicle.owned.simModel.chassis.bodyLengthM / 3);
+        const speedPxS = state.velocityMs * PIXELS_PER_METER;
+        const skid = vehicle.view.skidding;
+        const drivenSlip = Math.abs(state.slipRatio) > 0.15 && Math.abs(state.wheelAngularVelocity) > 2;
+        const handbrakeSlide = isRiddenCar && this.lastHandbrakeHeld && Math.abs(state.velocityMs) > 2;
+
+        if (skid.front || (drivenSlip && vehicle.owned.simModel.driveType !== 'rwd')) {
+          this.drivingVfx.emitTyreSmoke(
+            renderX + wheelHalfSpanPx * dir,
+            ground.y,
+            speedPxS,
+            effectDepth,
+            Math.min(1, Math.abs(state.slipRatio) + 0.3),
+            deltaSeconds,
+          );
+        }
+        if (skid.rear || handbrakeSlide || (drivenSlip && vehicle.owned.simModel.driveType !== 'fwd')) {
+          this.drivingVfx.emitTyreSmoke(
+            renderX - wheelHalfSpanPx * dir,
+            ground.y,
+            speedPxS,
+            effectDepth,
+            handbrakeSlide ? 0.85 : Math.min(1, Math.abs(state.slipRatio) + 0.3),
+            deltaSeconds,
+          );
+        }
+
+        const overheatStart = vehicle.owned.simModel.thermal.engineDerateStartC;
+        const overheatSeverity = Math.max(
+          0,
+          (state.engineTemperatureC - overheatStart) / 25,
+          vehicle.owned.vehicle.damage.engine > 0.65
+            ? (vehicle.owned.vehicle.damage.engine - 0.65) / 0.35
+            : 0,
+        );
+        if (overheatSeverity > 0.05) {
+          const bonnet = vehicle.view.bonnetOffsetPx;
+          this.drivingVfx.emitBonnetSteam(
+            renderX + bonnet.x * dir,
+            renderY + bonnet.y,
+            speedPxS,
+            effectDepth,
+            Math.min(1, overheatSeverity),
+            deltaSeconds,
+          );
+        }
+      }
     }
   }
 
@@ -3374,14 +3617,22 @@ export class WorldScene extends Phaser.Scene {
     // avatar is actually in rather than on the F3 toggle.
     const disposeVehicleHud = registerVehicleHudSection({
       getState: () => this.describedVehicle()?.owned.state ?? null,
+      getTelemetry: () => this.vehicleTelemetry,
       getModel: () => this.describedVehicle()?.owned.simModel ?? VEHICLE_SEDAN_001,
       getVehicleId: () => this.describedVehicle()?.id ?? null,
       getRiddenVehicleId: () => this.avatar.vehicleId,
       getAvatarState: () => this.avatar.state,
       getAvatarPositionM: () => this.avatar.positionM,
       getAvatarSpeedMs: () => this.avatar.velocityMs,
-      getThrottleAxis: () => this.controls.axes.throttle,
-      getClutchAxis: () => this.controls.axes.clutch,
+      getThrottleAxis: () => this.lastAppliedThrottle,
+      getClutchAxis: () => this.lastAppliedClutch,
+      getShiftUpFlashS: () => this.shiftUpFlashS,
+      getShiftDownFlashS: () => this.shiftDownFlashS,
+      getHeldShiftFeedback: () => this.shiftCoaching.currentFeedback,
+      isCarstasyActive: () =>
+        this.shiftCoaching.isCarstasyActive(
+          this.describedVehicle()?.owned.state.perfectShiftRewardSeconds ?? 0,
+        ),
     });
 
     // Right column: tyre and steering detail, the same "which vehicle" gate as centre.

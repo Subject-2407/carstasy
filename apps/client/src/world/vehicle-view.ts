@@ -122,6 +122,7 @@ export interface VehicleGroundPose {
 
 interface Layer {
   slot: PartSlot | null;
+  textureKey: string;
   image: Phaser.GameObjects.Image;
   tintable: boolean;
   emissive: boolean;
@@ -420,6 +421,7 @@ export class VehicleView {
 
       this.layers.push({
         slot: spec.slot,
+        textureKey: spec.assetId,
         image,
         tintable: spec.tintable,
         emissive: spec.emissive,
@@ -666,6 +668,58 @@ export class VehicleView {
     const hood = sprite.attachmentPoints.hood;
     if (hood === undefined) return { x: 0, y: -sprite.canvasHeight / 4 };
     return { x: hood.x - sprite.origin.x, y: hood.y - sprite.origin.y };
+  }
+
+  /** Right-facing local offset of the headlight lens from the ground-contact origin, native px. */
+  get headlightOffsetPx(): { x: number; y: number } {
+    const { sprite } = this.build.model;
+    const pt = sprite.attachmentPoints.headlight ?? sprite.attachmentPoints.front_bumper;
+    if (pt !== undefined) return { x: pt.x - sprite.origin.x, y: pt.y - sprite.origin.y };
+    return { x: Math.round(sprite.canvasWidth * 0.3), y: -Math.round(sprite.canvasHeight * 0.24) };
+  }
+
+  /** Right-facing local offset of the taillight lens from the ground-contact origin, native px. */
+  get taillightOffsetPx(): { x: number; y: number } {
+    const { sprite } = this.build.model;
+    const pt = sprite.attachmentPoints.taillight ?? sprite.attachmentPoints.rear_bumper;
+    if (pt !== undefined) return { x: pt.x - sprite.origin.x, y: pt.y - sprite.origin.y };
+    return { x: -Math.round(sprite.canvasWidth * 0.3), y: -Math.round(sprite.canvasHeight * 0.26) };
+  }
+
+  /** Right-facing local offset of the tailpipe tip from the ground-contact origin, native px. */
+  get exhaustOffsetPx(): { x: number; y: number } {
+    const { sprite } = this.build.model;
+    const pt = sprite.attachmentPoints.exhaust ?? sprite.attachmentPoints.rear_bumper;
+    if (pt !== undefined) return { x: pt.x - sprite.origin.x, y: Math.min(-10, pt.y - sprite.origin.y) };
+    return { x: -Math.round(sprite.canvasWidth * 0.31), y: -14 };
+  }
+
+  /** Current lamp state, read by `DrivingVfx` to drive headlamp cones and brake road glow. */
+  get lightState(): Readonly<VehicleLightState> {
+    return this.lights;
+  }
+
+  /** Whether the current build carries an aftermarket underglow layer. */
+  get hasUnderglow(): boolean {
+    return this.layers.some((layer) => layer.emissive && layer.glow === null);
+  }
+
+  /**
+   * Texture keys and origins of the vehicle's current bodywork silhouette, for stamping
+   * golden Carstasy afterimage ghosts that match the player's exact fitted body kit.
+   */
+  get afterimageLayers(): readonly { textureKey: string; originX: number; originY: number }[] {
+    const out: { textureKey: string; originX: number; originY: number }[] = [];
+    for (const layer of this.layers) {
+      if (layer.emissive) continue;
+      if (!layer.image.visible) continue;
+      out.push({
+        textureKey: layer.textureKey,
+        originX: layer.image.originX,
+        originY: layer.image.originY,
+      });
+    }
+    return out;
   }
 
   get model(): VehicleModel {

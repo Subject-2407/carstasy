@@ -532,4 +532,30 @@ describe('dynamic mode', () => {
       expect(screenY).toBeLessThan(NATIVE_HEIGHT);
     }
   });
+
+  it('applies decaying impulse shake and respects shakeEnabled', () => {
+    const camera = new FollowCamera();
+    camera.snapTo(car(0));
+    camera.addImpulseShake(8, 0.2);
+
+    let maxShake = 0;
+    for (let i = 0; i < 12; i++) {
+      const view = camera.update(car(0), frame);
+      maxShake = Math.max(maxShake, Math.abs(view.shakeX), Math.abs(view.shakeY));
+    }
+    expect(maxShake).toBeGreaterThan(0);
+
+    // After duration elapses, shake decays cleanly back to zero.
+    for (let i = 0; i < 20; i++) camera.update(car(0), frame);
+    const settled = camera.update(car(0), frame);
+    expect(settled.shakeX).toBe(0);
+    expect(settled.shakeY).toBe(0);
+
+    // When disabled via settings, impulse shake is suppressed.
+    camera.shakeEnabled = false;
+    camera.addImpulseShake(10, 0.3);
+    const muted = camera.update(car(0), frame);
+    expect(muted.shakeX).toBe(0);
+    expect(muted.shakeY).toBe(0);
+  });
 });

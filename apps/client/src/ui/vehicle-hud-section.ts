@@ -2,27 +2,35 @@
  * The centre of the bottom bar: the always-on driving HUD.
  *
  * Car identity plus the handful of numbers a driver actually glances at while driving:
- * speed, RPM (with a small bar so a glance beats reading digits), gear. The bar's other
- * two columns carry the rest — world state to the left, tyre and steering detail to the
- * right (`vehicle-telemetry` in this same file) — but this one is never gated behind F3:
- * it is the permanent HUD, not a debug readout, and it stays centred between them.
+ * speed, gear, RPM, fuel, boost/nitrous (when fitted), coolant temperature, pedals, and
+ * Carstasy shift coaching. The bar's other two columns carry the nerdier telemetry —
+ * world state to the left, tyre and steering detail to the right (`vehicle-telemetry`)
+ * — and are gated behind F3 / Settings.
  *
  * Never claims a car the avatar isn't in: it compares the avatar's own `vehicleId`
  * against the vehicle these sources describe, and falls back to the avatar's own state
- * — on foot, or riding some other vehicle once more than one exists — rather than
- * showing whichever car happens to be wired into the scene.
+ * rather than showing whichever car happens to be wired into the scene.
  */
 
 import { getVehicleBrand } from '@carstasy/game-data';
 import type { PlayerState, VehicleId, VehicleModel } from '@carstasy/shared-types';
-import { perfectShiftWindow, type VehicleSimState } from '@carstasy/physics';
-import { metresPerSecondToKph } from '@carstasy/utilities';
+import { powerbandShiftWindow, type StepTelemetry, type VehicleSimState } from '@carstasy/physics';
+import { metresPerSecondToKph, metresPerSecondToMph } from '@carstasy/utilities';
+import { getPlayerSettings, type SpeedUnit } from '../game/player-settings.js';
 import { labelled, registerDebugSection } from './debug-hud.js';
+import {
+  registerDrivingHudProvider,
+  resolveDrivingBanner,
+  type DrivingHudSnapshot,
+  type HeldShiftFeedback,
+  type HudBanner,
+} from './driving-hud-state.js';
 import { gauge, gearLabel, signed } from './vehicle-debug-section.js';
 
 export interface VehicleHudSources {
   /** `null` when there is no vehicle to describe at all — an area with none parked. */
   getState: () => VehicleSimState | null;
+  getTelemetry?: () => StepTelemetry | null;
   getModel: () => VehicleModel;
   /** The specific vehicle this HUD describes, or `null` alongside a `null` state. */
   getVehicleId: () => VehicleId | null;
@@ -31,81 +39,138 @@ export interface VehicleHudSources {
   getAvatarState: () => PlayerState;
   getAvatarPositionM: () => number;
   getAvatarSpeedMs: () => number;
-  /** `0..1` pedal positions, un-quantized — for display, not for the sim. */
+  /** `0..1` pedal positions sent to the car (includes Auto-Carstasy when active). */
   getThrottleAxis: () => number;
   getClutchAxis: () => number;
+  /** Remaining flash time (s) for shift-up / shift-down HUD indicators. */
+  getShiftUpFlashS?: () => number;
+  getShiftDownFlashS?: () => number;
+  /** Latest held shift grade feedback from `ShiftCoachingTracker`, or `null`. */
+  getHeldShiftFeedback?: () => HeldShiftFeedback | null;
+  /** True only while a true hidden Carstasy surge is active. */
+  isCarstasyActive?: () => boolean;
+}
+
+function formatSpeed(speedMs: number, unit: SpeedUnit): string {
+  const abs = Math.abs(speedMs);
+  if (unit === 'mph') return `${metresPerSecondToMph(abs).toFixed(1)} MPH`;
+  return `${metresPerSecondToKph(abs).toFixed(1)} KPH`;
+}
+
+function computeSnapshot(sources: VehicleHudSources): DrivingHudSnapshot | null {
+  const state = sources.getState();
+  if (state === null || sources.getRiddenVehicleId() !== sources.getVehicleId()) return null;
+
+  const model = sources.getModel();
+  const telemetry = sources.getTelemetry?.() ?? null;
+  // The green HUD band shows the everyday powerband (Good/Perfect), keeping Carstasy hidden.
+  const shiftWindow = powerbandShiftWindow(model);
+  const canUpshift = state.gear >= 1 && state.gear < model.transmission.forwardRatios.length;
+  const hasFuelTank = model.energy.capacityMj > 0;
+  const fuelFraction = hasFuelTank ? Math.max(0, Math.min(1, state.energyMj / model.energy.capacityMj)) : 1;
+  const settings = getPlayerSettings();
+  const heldFeedback = sources.getHeldShiftFeedback?.() ?? null;
+  const carstasyActive = sources.isCarstasyActive?.() ?? false;
+
+  const banner: HudBanner = resolveDrivingBanner({
+    rpm: state.engineRpm,
+    shiftLowRpm: shiftWindow.lowRpm,
+    shiftHighRpm: shiftWindow.highRpm,
+    canUpshift,
+    revLimiterLatched: state.revLimiterLatched,
+    carstasyActive,
+    engineRunning: state.engineRunning,
+    velocityMs: state.velocityMs,
+    fuelFraction,
+    hasFuelTank,
+    engineTemperatureC: state.engineTemperatureC,
+    overheatStartC: model.thermal.engineDerateStartC,
+    brakeTemperatureC: state.brakeTemperatureC,
+    brakeFadeStartC: model.thermal.brakeFadeStartC,
+    heldFeedback,
+    coachingEnabled: settings.shiftCoaching,
+  });
+
+  return {
+    rpm: state.engineRpm,
+    maxRpm: model.engine.maxRpm,
+    redlineRpm: model.engine.redlineRpm,
+    shiftLowRpm: shiftWindow.lowRpm,
+    shiftHighRpm: shiftWindow.highRpm,
+    canUpshift,
+    revLimiterLatched: state.revLimiterLatched,
+    carstasyActive,
+    perfectShiftRewardSeconds: state.perfectShiftRewardSeconds,
+    perfectShiftArmed: telemetry?.perfectShift.armed ?? false,
+    engineRunning: state.engineRunning,
+    fuelFraction,
+    hasFuelTank,
+    boostBar: state.boostBar,
+    peakBoostBar: model.induction.peakBoostBar,
+    nitrousCharge: state.nitrousCharge,
+    nitrousActive: state.nitrousActive,
+    hasNitrous: model.nitrous !== null,
+    engineTemperatureC: state.engineTemperatureC,
+    overheatStartC: model.thermal.engineDerateStartC,
+    brakeTemperatureC: state.brakeTemperatureC,
+    brakeFadeStartC: model.thermal.brakeFadeStartC,
+    tyreTemperatureC: state.tyreTemperatureC,
+    throttleInput: sources.getThrottleAxis(),
+    clutchInput: sources.getClutchAxis(),
+    clutchEngagement: state.clutchEngagement,
+    shiftUpFlashS: sources.getShiftUpFlashS?.() ?? 0,
+    shiftDownFlashS: sources.getShiftDownFlashS?.() ?? 0,
+    banner,
+  };
 }
 
 /**
- * The throttle and clutch, as two short horizontal bars, throttle stacked above clutch.
- *
- * Reuses `gauge`'s horizontal bar (the same one the tachometer draws) rather than a
- * vertical meter: a wide, short bar reads at a glance in a HUD row, where a vertical one
- * cramped into a handful of narrow columns did not. One line per pedal, so the pair
- * costs two lines instead of `PEDAL_BAR_ROWS`.
- */
-function pedalBarLines(throttle01: number, clutch01: number): string[] {
-  return [
-    labelled('THR', gauge(throttle01, 1), 6),
-    labelled('CLU', gauge(clutch01, 1), 6),
-  ];
-}
-
-/**
- * Register the centre driving HUD. Returns a disposer, so a scene restart cannot leave
- * a stale closure reading a destroyed entity.
+ * Register the centre driving HUD and the 60 Hz graphical shift-light snapshot provider.
+ * Returns a disposer so a scene restart cannot leave a stale closure reading a destroyed entity.
  */
 export function registerVehicleHudSection(sources: VehicleHudSources): () => void {
-  return registerDebugSection('vehicle-hud', () => buildLines(sources), 10, 'center');
+  const disposeText = registerDebugSection('vehicle-hud', () => buildLines(sources), 10, 'center');
+  const disposeLive = registerDrivingHudProvider(() => computeSnapshot(sources));
+  return () => {
+    disposeText();
+    disposeLive();
+  };
 }
 
 function buildLines(sources: VehicleHudSources): string[] {
+  const settings = getPlayerSettings();
   const state = sources.getState();
-  if (state !== null && sources.getRiddenVehicleId() === sources.getVehicleId()) {
+  const snapshot = computeSnapshot(sources);
+
+  if (state !== null && snapshot !== null) {
     const model = sources.getModel();
     const brand = getVehicleBrand(model.manufacturer);
-    const shiftWindow = perfectShiftWindow(model);
 
-    /*
-     * Speed and gear share one line rather than two: the pedal bars need the room, and
-     * the bottom bar's height is fixed by the world's near pavement, not by how much the
-     * centre column has to say.
-     */
-
-    /*
-     * Coaching line: shows when to shift and celebrates a landed perfect shift.
-     *
-     * Uses `perfectShiftRewardSeconds` as a natural flash timer — no frame-time
-     * tracking needed, and it is already authoritative sim state rather than a
-     * client-side estimate.
-     */
-    const canUpshift =
-      state.gear >= 1 && state.gear < model.transmission.forwardRatios.length;
-    const inWindow =
-      canUpshift &&
-      state.engineRpm >= shiftWindow.lowRpm &&
-      state.engineRpm <= shiftWindow.highRpm;
-
-    let coachingText = '';
-    if (state.perfectShiftRewardSeconds > 0) {
-      coachingText = '* CARSTASY! *';
-    } else if (inWindow) {
-      coachingText = '>> SHIFT <<';
+    const vitals: string[] = [
+      `RPM ${Math.round(state.engineRpm).toString().padStart(4, ' ')}`,
+      `FUEL ${Math.round(snapshot.fuelFraction * 100).toString().padStart(3, ' ')}%`,
+      `TEMP ${Math.round(state.engineTemperatureC).toString().padStart(3, ' ')}C`,
+    ];
+    if (snapshot.peakBoostBar > 0) {
+      vitals.push(`BST ${state.boostBar >= 0 ? '+' : ''}${state.boostBar.toFixed(2)}B`);
+    }
+    if (snapshot.hasNitrous) {
+      vitals.push(
+        `NOS ${Math.round(snapshot.nitrousCharge * 100).toString().padStart(3, ' ')}%${snapshot.nitrousActive ? '*' : ''}`,
+      );
     }
 
     return [
       `${brand.displayName.toUpperCase()} ${model.displayName.toUpperCase()}`,
-      `${labelled('SPEED', `${metresPerSecondToKph(Math.abs(state.velocityMs)).toFixed(1)} KPH`, 8)}  ${labelled(
+      `${labelled('SPEED', formatSpeed(state.velocityMs, settings.speedUnit), 8)}  ${labelled(
         'GEAR',
         `${gearLabel(state.gear)} ${state.engineRunning ? state.drivelineState.toUpperCase() : 'STALLED'}`,
         6,
       )}`,
-      `${labelled('RPM', state.engineRpm.toFixed(0), 8)} ${gauge(state.engineRpm, model.engine.maxRpm, {
-        bandFrom: shiftWindow.lowRpm,
-        bandTo: shiftWindow.highRpm,
-      })}`,
-      ...pedalBarLines(sources.getThrottleAxis(), sources.getClutchAxis()),
-      coachingText,
+      vitals.join('  '),
+      labelled('THR', gauge(sources.getThrottleAxis(), 1), 6),
+      labelled('CLU', gauge(sources.getClutchAxis(), 1), 6),
+      snapshot.banner.text,
     ];
   }
 
@@ -113,21 +178,13 @@ function buildLines(sources: VehicleHudSources): string[] {
     'ON FOOT',
     labelled('STATE', sources.getAvatarState().toUpperCase(), 8),
     labelled('POS', `${sources.getAvatarPositionM().toFixed(1)} M`, 8),
-    labelled(
-      'SPEED',
-      `${metresPerSecondToKph(Math.abs(sources.getAvatarSpeedMs())).toFixed(1)} KPH`,
-      8,
-    ),
+    labelled('SPEED', formatSpeed(sources.getAvatarSpeedMs(), settings.speedUnit), 8),
   ];
 }
 
 /**
  * The bar's right column: tyre and steering detail, gated behind F3 like everything
  * else beside the centre HUD.
- *
- * The same gate as `VehicleHudSources` — nothing shown unless the avatar is actually in
- * this vehicle — but split into its own registration rather than folded into the centre
- * lines, because it belongs to a different column with a different visibility rule.
  */
 export interface VehicleTelemetrySources {
   /** `null` when there is no vehicle to describe at all — an area with none parked. */
@@ -140,11 +197,7 @@ export interface VehicleTelemetrySources {
   getSteerAxis: () => number;
   /** `0..1+` fraction of the tyre's longitudinal grip budget in use this tick. */
   getGripUtilisation: () => number;
-  /**
-   * Lateral (lane-change) speed the sim actually used this tick, m/s — zero when not
-   * crossing. Surfaced so the speed/handling/traction coupling in `laneChangeSpeedMs`
-   * is visible while driving, not just asserted by a unit test.
-   */
+  /** Lateral (lane-change) speed the sim actually used this tick, m/s — zero when not crossing. */
   getLateralSpeedMs: () => number;
 }
 
