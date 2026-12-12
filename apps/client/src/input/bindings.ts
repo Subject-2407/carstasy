@@ -109,8 +109,8 @@ export const DEFAULT_AXIS_RATES: Readonly<DigitalAxisRates> = Object.freeze({
   throttleReleaseSeconds: 0.1,
   brakePressSeconds: 0.1,
   brakeReleaseSeconds: 0.08,
-  clutchPressSeconds: 0.1,
-  clutchReleaseSeconds: 0.22,
+  clutchPressSeconds: 0.08,
+  clutchReleaseSeconds: 0.14,
   steerPressSeconds: 0.08,
   steerReleaseSeconds: 0.12,
 });

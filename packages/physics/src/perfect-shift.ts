@@ -53,7 +53,18 @@ export const CLUTCH_CLOSED_THRESHOLD = 0.85;
  */
 export const SHIFT_CLUTCH_USED_THRESHOLD = 0.35;
 
-/** Reasons a judged shift missed. Surfaced so the player can learn what went wrong. */
+/** Everyday shift quality grades (pure observational feedback) plus hidden Carstasy. */
+export const ShiftGrade = {
+  Bad: 'bad',
+  Normal: 'normal',
+  Good: 'good',
+  Perfect: 'perfect',
+  RevMatch: 'rev_match',
+  Carstasy: 'carstasy',
+} as const;
+export type ShiftGrade = (typeof ShiftGrade)[keyof typeof ShiftGrade];
+
+/** Reasons a judged shift missed Carstasy. Surfaced so the player can learn what went wrong. */
 export const PerfectShiftMiss = {
   NotAnUpshift: 'not_an_upshift',
   RpmOutsideWindow: 'rpm_outside_window',
@@ -85,6 +96,24 @@ export function perfectShiftWindow(model: VehicleModel): PerfectShiftWindow {
   return { centreRpm, lowRpm: centreRpm - tolerance, highRpm: centreRpm + tolerance };
 }
 
+/**
+ * The broader everyday powerband shift zone shown as green on the HUD.
+ *
+ * Covers `Good` and `Perfect` shifts (`2×` the hidden Carstasy RPM tolerance, clamped
+ * below redline) without revealing the exact unmarked Carstasy sweet spot inside it.
+ */
+export function powerbandShiftWindow(model: VehicleModel): PerfectShiftWindow {
+  const { redlineRpm, idleRpm } = model.engine;
+  const { optimalRpmFraction, rpmToleranceFraction } = model.perfectShift;
+  const centreRpm = redlineRpm * optimalRpmFraction;
+  const broadTol = redlineRpm * rpmToleranceFraction * 2;
+  return {
+    centreRpm,
+    lowRpm: Math.max(idleRpm + 200, centreRpm - broadTol),
+    highRpm: Math.min(redlineRpm * 0.998, centreRpm + broadTol),
+  };
+}
+
 export interface PerfectShiftContext {
   /** A gear change was applied this tick. */
   gearChanged: boolean;
@@ -93,12 +122,16 @@ export interface PerfectShiftContext {
   deltaSeconds: number;
   /** Effective combustion torque multiplier (boost, heat derate, air density, limp). */
   engineTorqueScale?: number;
+  /** Engine RPM just before the driveline solve locked the clutch, for rev-match detection. */
+  preLockupEngineRpm?: number;
 }
 
 export interface PerfectShiftOutcome {
-  /** True on the tick a perfect shift landed. */
+  /** True on the tick a hidden Carstasy shift landed. */
   awarded: boolean;
-  /** Set on the tick a shift was judged and missed. */
+  /** Shift quality grade set on the tick an upshift is judged, otherwise `null`. */
+  grade: ShiftGrade | null;
+  /** Set on the tick a shift was judged and missed Carstasy. */
   missReason: PerfectShiftMiss | null;
   /** Seconds of reward remaining, `0` when inactive. */
   rewardSecondsRemaining: number;
@@ -155,10 +188,14 @@ export function evaluatePerfectShift(
   let accumulatedDeficitNms = state.shiftTorqueDeficitNms;
   let totalCount = state.perfectShiftCount;
   let awarded = false;
+  let grade: ShiftGrade | null = null;
   let missReason: PerfectShiftMiss | null = null;
 
   const isUpshift =
     state.shiftFromGear >= 1 && state.gear > state.shiftFromGear;
+  const isDownshift =
+    state.shiftFromGear >= 2 && state.gear >= 1 && state.gear < state.shiftFromGear;
+  const isMoving = state.engineRunning && Math.abs(state.velocityMs) >= 1.0;
   const rpmWasInWindow =
     state.rpmAtShift >= shiftWindow.lowRpm && state.rpmAtShift <= shiftWindow.highRpm;
 
@@ -188,6 +225,7 @@ export function evaluatePerfectShift(
 
     if (crunchedWithClosedClutch) {
       missReason = isUpshift ? PerfectShiftMiss.ClutchNotUsed : PerfectShiftMiss.NotAnUpshift;
+      if (isUpshift && isMoving) grade = ShiftGrade.Bad;
       accumulatedDeficitNms = 0;
     } else {
       if (!clutchJustClosed && state.secondsSinceShift <= maxShiftFlightSeconds) {
@@ -209,10 +247,35 @@ export function evaluatePerfectShift(
 
       if (clutchJustClosed) {
         // Judge it.
+        const absSlip = Math.abs(state.slipRatio);
+        const rpmOffset = Math.abs(state.rpmAtShift - shiftWindow.centreRpm);
+        const baseTol = Math.max(1, shiftWindow.highRpm - shiftWindow.centreRpm);
+        const inPowerband =
+          state.rpmAtShift >= shiftWindow.centreRpm - baseTol * 2 &&
+          state.rpmAtShift <= Math.min(model.engine.redlineRpm, shiftWindow.centreRpm + baseTol * 2);
+        const inTightBand =
+          state.rpmAtShift >= shiftWindow.centreRpm - baseTol * 1.35 &&
+          state.rpmAtShift <= Math.min(model.engine.redlineRpm, shiftWindow.centreRpm + baseTol * 1.35);
+
         if (!isUpshift) {
           missReason = PerfectShiftMiss.NotAnUpshift;
+          // Pure observational rev-match downshift feedback: blipping throttle within ±14%
+          // of the lower gear's true sync RPM avoids driveline shock on engagement.
+          if (isDownshift && state.engineRunning && Math.abs(state.velocityMs) >= 2.0) {
+            if (!state.shiftUsedClutch) {
+              grade = ShiftGrade.Bad;
+            } else {
+              const totalRatio = resolveTotalRatio(model.transmission, state.gear);
+              const syncRpm = Math.abs(state.wheelAngularVelocity * totalRatio * (30 / Math.PI));
+              const preRpm = context.preLockupEngineRpm ?? state.engineRpm;
+              if (syncRpm > model.engine.idleRpm * 1.25 && Math.abs(preRpm - syncRpm) / syncRpm <= 0.14) {
+                grade = ShiftGrade.RevMatch;
+              }
+            }
+          }
         } else if (!state.shiftUsedClutch) {
           missReason = PerfectShiftMiss.ClutchNotUsed;
+          if (isMoving) grade = ShiftGrade.Bad;
         } else if (!rpmWasInWindow) {
           missReason = PerfectShiftMiss.RpmOutsideWindow;
         } else if (
@@ -222,10 +285,12 @@ export function evaluatePerfectShift(
           missReason = PerfectShiftMiss.ClutchTooSlow;
         } else if (input.throttle < spec.minThrottleOnEngage) {
           missReason = PerfectShiftMiss.ThrottleTooLow;
-        } else if (Math.abs(state.slipRatio) > spec.maxSlipRatio) {
+        } else if (absSlip > spec.maxSlipRatio) {
           missReason = PerfectShiftMiss.WheelsSlipping;
         } else {
+          // Hidden Carstasy tier: dead-centre powerband + snappy clutch + full traction + throttle.
           awarded = true;
+          grade = ShiftGrade.Carstasy;
           totalCount += 1;
           rewardSecondsRemaining = spec.rewardDurationSeconds;
           /*
@@ -239,16 +304,50 @@ export function evaluatePerfectShift(
               ? (accumulatedDeficitNms * spec.torqueRecoveryFraction) / spec.rewardDurationSeconds
               : 0;
         }
+
+        // Everyday upshift grades (bad / normal / good / perfect): pure observational
+        // feedback reflecting how cleanly the shift matched the car's powerband and grip,
+        // without altering vehicle physics or adding torque/boost bonuses.
+        if (isUpshift && isMoving && grade === null) {
+          if (
+            absSlip > spec.maxSlipRatio * 1.4 ||
+            (rpmOffset > baseTol * 6 && state.rpmAtShift > model.engine.redlineRpm)
+          ) {
+            grade = ShiftGrade.Bad;
+          } else if (
+            inTightBand &&
+            state.shiftClutchOpenSeconds <= spec.maxClutchOpenSeconds * 1.2 &&
+            state.secondsSinceShift <= maxShiftFlightSeconds * 1.2 &&
+            input.throttle >= spec.minThrottleOnEngage &&
+            absSlip <= spec.maxSlipRatio
+          ) {
+            grade = ShiftGrade.Perfect;
+          } else if (
+            inPowerband &&
+            state.shiftClutchOpenSeconds <= spec.maxClutchOpenSeconds * 1.5 &&
+            state.secondsSinceShift <= maxShiftFlightSeconds * 1.5 &&
+            input.throttle >= spec.minThrottleOnEngage * 0.85 &&
+            absSlip <= spec.maxSlipRatio * 1.2
+          ) {
+            grade = ShiftGrade.Good;
+          } else if (state.shiftClutchOpenSeconds > spec.maxClutchOpenSeconds * 2.5) {
+            grade = ShiftGrade.Bad;
+          } else {
+            grade = ShiftGrade.Normal;
+          }
+        }
         accumulatedDeficitNms = 0;
       } else if (
         (state.shiftClutchOpenSeconds > spec.maxClutchOpenSeconds ||
           state.secondsSinceShift > maxShiftFlightSeconds) &&
         state.gear !== NEUTRAL_GEAR
       ) {
-        // Too slow to ever qualify — disarm immediately so partial clutch riding cannot
-        // bank deficit indefinitely.
+        // Too slow to qualify for Carstasy — stop banking deficit so partial clutch riding
+        // cannot farm it, while leaving everyday grade judgment for when the clutch closes.
         missReason = PerfectShiftMiss.ClutchTooSlow;
-        accumulatedDeficitNms = 0;
+        if (state.secondsSinceShift > maxShiftFlightSeconds) {
+          accumulatedDeficitNms = 0;
+        }
       }
     }
   }
@@ -270,6 +369,7 @@ export function evaluatePerfectShift(
 
   return {
     awarded,
+    grade,
     missReason,
     rewardSecondsRemaining,
     rewardWheelTorqueNm,

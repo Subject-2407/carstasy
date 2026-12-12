@@ -168,7 +168,14 @@ export function advanceClutch(
 ): number {
   const target = clutchTargetForPedal(pedal);
   if (transmission.clutchEngagementSeconds <= 0) return target;
-  return moveTowards(current, target, deltaSeconds / transmission.clutchEngagementSeconds);
+  // Disengaging (pressing the pedal down) lifts clamp pressure immediately; only
+  // re-engaging is cushioned over `clutchEngagementSeconds` so dumping the pedal
+  // gives the engine a chance to catch up instead of snap-stalling.
+  const travelSeconds =
+    target < current
+      ? transmission.clutchEngagementSeconds * 0.35
+      : transmission.clutchEngagementSeconds;
+  return moveTowards(current, target, deltaSeconds / Math.max(0.01, travelSeconds));
 }
 
 // ---------------------------------------------------------------------------

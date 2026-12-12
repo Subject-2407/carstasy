@@ -44,6 +44,7 @@ import {
 import {
   advanceClutch,
   applyGearChange,
+  clutchTargetForPedal,
   engineRpmForWheelOmega,
   resolveTotalRatio,
   solveDriveline,
@@ -112,6 +113,7 @@ import { cloneVehicleSimState } from './state.js';
 import {
   CLUTCH_CLOSED_THRESHOLD,
   SHIFT_CLUTCH_USED_THRESHOLD,
+  PerfectShiftMiss,
   evaluatePerfectShift,
 } from './perfect-shift.js';
 import type { PerfectShiftOutcome } from './perfect-shift.js';
@@ -325,6 +327,7 @@ export function stepVehicle(
   // --- 1. Driver intent ----------------------------------------------------
 
   state.effectiveThrottle = advanceThrottle(state.effectiveThrottle, input.throttle, engine, dt);
+  const previousEngineRpm = state.engineRpm;
   const previousClutchEngagement = state.clutchEngagement;
   /*
    * The clutch is held out for the arc, driven rather than left to the player — the
@@ -337,15 +340,24 @@ export function stepVehicle(
    * clutch is half of what they drive it with — holding it out through the slide would
    * hand them a throttle connected to nothing at the exact moment they need it.
    */
+  const effectiveClutchPedal = turnaroundArcActive ? 1 : input.clutch;
   state.clutchEngagement = advanceClutch(
     state.clutchEngagement,
-    turnaroundArcActive ? 1 : input.clutch,
+    effectiveClutchPedal,
     transmission,
     dt,
   );
 
+  // Measure how long the *driver* holds the clutch open — once the pedal is released,
+  // the car's own hydraulic engagement cushion (`clutchEngagementSeconds`) finishes
+  // closing the plate without penalising slow commuter clutches against `maxClutchOpenSeconds`.
   const clutchIsOpen = state.clutchEngagement < CLUTCH_OPEN_THRESHOLD;
-  state.clutchOpenSeconds = clutchIsOpen ? state.clutchOpenSeconds + dt : 0;
+  const clutchPedalHeldOpen = clutchTargetForPedal(effectiveClutchPedal) < CLUTCH_OPEN_THRESHOLD;
+  if (!clutchIsOpen) {
+    state.clutchOpenSeconds = 0;
+  } else if (clutchPedalHeldOpen) {
+    state.clutchOpenSeconds += dt;
+  }
   // Latched separately: the live counter is zero by the time a shift is judged.
   if (state.clutchOpenSeconds > state.shiftClutchOpenSeconds) {
     state.shiftClutchOpenSeconds = state.clutchOpenSeconds;
@@ -1055,6 +1067,7 @@ export function stepVehicle(
     previousClutchEngagement,
     deltaSeconds: dt,
     engineTorqueScale,
+    preLockupEngineRpm: previousEngineRpm,
   });
   state.perfectShiftRewardSeconds = perfectShift.rewardSecondsRemaining;
   state.perfectShiftRewardTorqueNm = perfectShift.rewardWheelTorqueNm;
@@ -1068,8 +1081,14 @@ export function stepVehicle(
     state.boostBar = Math.max(state.boostBar, syncBoost * 0.8);
   }
 
-  // Disarm once judged, so a landed or missed shift is not re-judged next tick.
-  if (perfectShift.awarded || perfectShift.missReason !== null) {
+  // Disarm once the shift is actually finished (graded on clutch close, crunched, or
+  // downshifted). Do not disarm mid-flight while the clutch is still open so everyday
+  // shifts (`normal` / `good` / `perfect` / `bad`) always receive a grade on release.
+  if (
+    perfectShift.awarded ||
+    perfectShift.grade !== null ||
+    perfectShift.missReason === PerfectShiftMiss.NotAnUpshift
+  ) {
     state.shiftFromGear = NEUTRAL_GEAR;
   }
 

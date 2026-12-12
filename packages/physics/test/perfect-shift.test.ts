@@ -13,9 +13,11 @@ import {
 import {
   PerfectShiftMiss,
   SHIFT_CLUTCH_USED_THRESHOLD,
+  ShiftGrade,
   evaluatePerfectShift,
   isInShiftWindow,
   perfectShiftWindow,
+  powerbandShiftWindow,
   shiftWindowProximity,
 } from '../src/perfect-shift.js';
 import { createVehicleSimState } from '../src/state.js';
@@ -423,6 +425,68 @@ describe('realism and exploit regressions', () => {
       DT,
     );
     expect(step.telemetry.perfectShift.awarded).toBe(true);
+    expect(step.telemetry.perfectShift.grade).toBe(ShiftGrade.Carstasy);
     expect(step.state.boostBar).toBeGreaterThan(turboModel.induction.peakBoostBar * 0.5);
+  });
+
+  it('classifies everyday shift grades (bad, normal, good, perfect, rev_match) as pure feedback without modifying torque', () => {
+    const band = powerbandShiftWindow(model);
+    const tol = win.highRpm - win.centreRpm;
+
+    // Stationary / stalled car produces no everyday shift grade.
+    const parked = judge(midShift({ velocityMs: 0, shiftUsedClutch: false }));
+    expect(parked.grade).toBeNull();
+    const stalled = judge(midShift({ engineRunning: false, shiftUsedClutch: false }));
+    expect(stalled.grade).toBeNull();
+
+    // Bad: crunched without clutch while moving
+    const bad = judge(midShift({ shiftUsedClutch: false }));
+    expect(bad.grade).toBe(ShiftGrade.Bad);
+    expect(bad.rewardWheelTorqueNm).toBe(0);
+
+    // Normal: calm cruising shift well below powerband
+    const normal = judge(midShift({ rpmAtShift: 3200 }));
+    expect(normal.grade).toBe(ShiftGrade.Normal);
+    expect(normal.rewardWheelTorqueNm).toBe(0);
+
+    // Good: inside broader powerband (beyond tight band) — pure feedback, zero extra torque
+    const goodRpm = win.centreRpm - tol * 1.6;
+    expect(goodRpm).toBeGreaterThanOrEqual(band.lowRpm);
+    const good = judge(midShift({ rpmAtShift: goodRpm, shiftTorqueDeficitNms: 400 }));
+    expect(good.awarded).toBe(false);
+    expect(good.grade).toBe(ShiftGrade.Good);
+    expect(good.rewardWheelTorqueNm).toBe(0);
+
+    // Perfect: just outside Carstasy sweet spot, inside tight band — pure feedback, zero extra torque
+    const perfectRpm = win.centreRpm - tol * 1.15;
+    const perfect = judge(midShift({ rpmAtShift: perfectRpm, shiftTorqueDeficitNms: 400 }));
+    expect(perfect.awarded).toBe(false);
+    expect(perfect.grade).toBe(ShiftGrade.Perfect);
+    expect(perfect.rewardWheelTorqueNm).toBe(0);
+
+    // Rev-Match downshift: blipped RPM matches lower gear sync speed — pure feedback
+    const downshiftState = midShift({
+      gear: 2,
+      shiftFromGear: 3,
+      velocityMs: 18,
+      wheelAngularVelocity: 18 / model.tyres.radiusM,
+    });
+    const ratio2 =
+      (model.transmission.forwardRatios[1] as number) * model.transmission.finalDriveRatio;
+    const syncRpm2 = (18 / model.tyres.radiusM) * ratio2 * (30 / Math.PI);
+    const revMatch = evaluatePerfectShift(downshiftState, model, frame({ throttle: 0 }), {
+      gearChanged: false,
+      previousClutchEngagement: 0.2,
+      deltaSeconds: DT,
+      preLockupEngineRpm: syncRpm2 * 1.03,
+    });
+    expect(revMatch.grade).toBe(ShiftGrade.RevMatch);
+    expect(revMatch.rewardWheelTorqueNm).toBe(0);
+
+    // Carstasy: dead-centre sweet spot still carries the Carstasy recovery mechanic
+    const carstasy = judge(midShift({ rpmAtShift: win.centreRpm, shiftTorqueDeficitNms: 400 }));
+    expect(carstasy.awarded).toBe(true);
+    expect(carstasy.grade).toBe(ShiftGrade.Carstasy);
+    expect(carstasy.rewardWheelTorqueNm).toBeGreaterThan(0);
   });
 });
