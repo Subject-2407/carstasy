@@ -27,6 +27,7 @@ export {
   VEHICLE_STOP_SETTLE_S,
   VehiclePromptTracker,
   boardingPrompt,
+  engineStartPrompt,
   entrancePrompt,
   exitPrompt,
   promptText,

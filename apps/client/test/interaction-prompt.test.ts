@@ -5,6 +5,7 @@ import {
   VEHICLE_EXIT_PROMPT_IDLE_S,
   VEHICLE_STOP_SETTLE_S,
   VehiclePromptTracker,
+  engineStartPrompt,
   exitPrompt,
   promptText,
 } from '../src/ui/interaction-prompt-logic.js';
@@ -53,5 +54,14 @@ describe('VehiclePromptTracker', () => {
 describe('promptText', () => {
   it('formats binding, action, and subject', () => {
     expect(promptText(exitPrompt('F', 'CAR'))).toBe('[F] GET OUT CAR');
+  });
+
+  it('guides manual drivers to shift to neutral or hold clutch when stalled in gear', () => {
+    expect(promptText(engineStartPrompt('G', 1, 'manual', true))).toBe(
+      '[G] START ENGINE - SHIFT TO N OR HOLD SHIFT',
+    );
+    expect(promptText(engineStartPrompt('G', 0, 'manual', true))).toBe('[G] START ENGINE (HOLD)');
+    expect(promptText(engineStartPrompt('G', 1, 'auto', true))).toBe('[G] START ENGINE');
+    expect(promptText(engineStartPrompt('G', 1, 'manual', false))).toBe('[G] START ENGINE');
   });
 });

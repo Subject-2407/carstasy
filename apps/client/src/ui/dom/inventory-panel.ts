@@ -21,20 +21,77 @@
  */
 
 import { PART_SLOT_INFO, PART_TIER_NAMES, getItem, getPart, hasPart } from '@carstasy/game-data';
-import type { PartSlot } from '@carstasy/shared-types';
+import type { PartSlot, VehicleSetup } from '@carstasy/shared-types';
 import { Meter, Panel, el } from './overlay.js';
-import type { OverlayContext } from './overlay-context.js';
+import type { ActiveVehicleView, OverlayContext } from './overlay-context.js';
 
-type Tab = 'carrying' | 'fitted';
+type Tab = 'carrying' | 'fitted' | 'tuning';
+
+interface TuneFieldSpec {
+  key: keyof VehicleSetup;
+  label: string;
+  step: number;
+  lockedHint: string;
+  format: (value: number, vehicle: ActiveVehicleView) => string;
+  formatBound: (value: number) => string;
+}
+
+const TUNE_FIELDS: readonly TuneFieldSpec[] = [
+  {
+    key: 'rideHeightM',
+    label: 'Ride Height',
+    step: 0.005,
+    lockedHint: 'Fit adjustable suspension to tune',
+    format: (v) => `${Math.round(v * 1000)} mm`,
+    formatBound: (v) => `${Math.round(v * 1000)} mm`,
+  },
+  {
+    key: 'tyrePressureBar',
+    label: 'Tyre Pressure',
+    step: 0.05,
+    lockedHint: 'Fixed tyre pressure',
+    format: (v) => `${v.toFixed(2)} bar`,
+    formatBound: (v) => `${v.toFixed(1)} bar`,
+  },
+  {
+    key: 'differentialLock',
+    label: 'Differential Lock',
+    step: 0.05,
+    lockedHint: 'Fit an LSD differential to tune',
+    format: (v) => `${Math.round(v * 100)}%`,
+    formatBound: (v) => `${Math.round(v * 100)}%`,
+  },
+  {
+    key: 'aeroBalance',
+    label: 'Aero Balance',
+    step: 0.05,
+    lockedHint: 'Fit adjustable aero parts to tune',
+    format: (v) => `${Math.round((1 - v) * 100)}% F / ${Math.round(v * 100)}% R`,
+    formatBound: (v) => (v <= 0.5 ? `${Math.round((1 - v) * 100)}% Front` : `${Math.round(v * 100)}% Rear`),
+  },
+  {
+    key: 'finalDriveTrim',
+    label: 'Final Drive Trim',
+    step: 0.02,
+    lockedHint: 'Fit an aftermarket gearbox to tune',
+    format: (v, vehicle) => {
+      const ratio = vehicle.build.model.transmission.finalDriveRatio;
+      return `×${v.toFixed(2)} (${ratio.toFixed(2)}:1)`;
+    },
+    formatBound: (v) => `×${v.toFixed(2)}`,
+  },
+];
 
 export class InventoryPanel {
   private readonly panel: Panel;
   private readonly tabsNode: HTMLDivElement;
   private readonly listNode: HTMLUListElement;
+  private readonly tuneNode: HTMLDivElement;
   private readonly weightNote: HTMLDivElement;
   private readonly weightMeter: Meter;
   private readonly unsubscribe: () => void;
   private tab: Tab = 'carrying';
+  private tuningInProgress = false;
 
   constructor(
     parent: HTMLElement,
@@ -51,6 +108,10 @@ export class InventoryPanel {
 
     this.listNode = el('ul', 'cst-list');
     this.panel.body.append(this.listNode);
+
+    this.tuneNode = el('div');
+    this.tuneNode.hidden = true;
+    this.panel.body.append(this.tuneNode);
 
     this.unsubscribe = this.context.inventory.subscribe(() => this.render());
     this.renderTabs();
@@ -76,6 +137,7 @@ export class InventoryPanel {
     for (const [id, label] of [
       ['carrying', 'Carrying'],
       ['fitted', 'Fitted'],
+      ['tuning', 'Tuning'],
     ] as const) {
       const button = el('button', 'cst-tab', label);
       button.type = 'button';
@@ -91,15 +153,28 @@ export class InventoryPanel {
 
   /** Called by the overlay when the car changes under the panel. */
   refresh(): void {
-    if (this.panel.isOpen) this.render();
+    if (this.panel.isOpen && !this.tuningInProgress) this.render();
   }
 
   private render(): void {
     const { inventory } = this.context;
     const mass = inventory.massKg;
     const fraction = mass / inventory.capacityKg;
-    this.weightNote.textContent = `${mass.toFixed(1)} / ${inventory.capacityKg} kg carried`;
-    this.weightMeter.set(fraction, fraction > 0.95 ? 'bad' : fraction > 0.8 ? 'warn' : 'plain');
+    const showBagWeight = this.tab !== 'tuning';
+    this.weightNote.hidden = !showBagWeight;
+    this.weightMeter.root.hidden = !showBagWeight;
+    if (showBagWeight) {
+      this.weightNote.textContent = `${mass.toFixed(1)} / ${inventory.capacityKg} kg carried`;
+      this.weightMeter.set(fraction, fraction > 0.95 ? 'bad' : fraction > 0.8 ? 'warn' : 'plain');
+    }
+
+    this.listNode.hidden = this.tab === 'tuning';
+    this.tuneNode.hidden = this.tab !== 'tuning';
+
+    if (this.tab === 'tuning') {
+      this.renderTuning();
+      return;
+    }
 
     this.listNode.replaceChildren();
     if (this.tab === 'carrying') this.renderCarrying();
@@ -228,6 +303,91 @@ export class InventoryPanel {
       row.append(actions);
       this.listNode.append(row);
     }
+  }
+
+  private renderTuning(): void {
+    this.tuneNode.replaceChildren();
+    const vehicle = this.context.activeVehicle();
+    if (vehicle === null) {
+      this.panel.setTitle('Inventory');
+      this.tuneNode.append(el('div', 'cst-empty', 'Stand next to a car, or get into one.'));
+      return;
+    }
+
+    this.panel.setTitle(`Tuning — ${vehicle.build.displayName}`);
+
+    const summary = el('div', 'cst-tune-summary');
+    const ratingsNode = el('span');
+    const updateRatings = (v: ActiveVehicleView): void => {
+      const r = v.build.model.ratings;
+      ratingsNode.textContent = `Class ${v.build.model.vehicleClass} (${r.total}) · SPD ${r.topSpeed} · ACC ${r.acceleration} · HND ${r.handling}`;
+    };
+    updateRatings(vehicle);
+
+    const resetBtn = el('button', 'cst-btn', 'Reset Stock');
+    resetBtn.type = 'button';
+    resetBtn.addEventListener('click', () => {
+      this.context.tune(vehicle.build.model.defaultSetup);
+      this.context.toast('Setup restored to stock');
+      this.renderTuning();
+    });
+    summary.append(ratingsNode, resetBtn);
+    this.tuneNode.append(summary);
+
+    const specNote = el('div', 'cst-note', vehicle.build.specLine);
+    specNote.style.paddingTop = '6px';
+    this.tuneNode.append(specNote);
+
+    const list = el('div', 'cst-tune-list');
+    for (const field of TUNE_FIELDS) {
+      const range = vehicle.setupLimits[field.key];
+      const locked = range.max - range.min <= 1e-6;
+      const currentValue = vehicle.setup[field.key];
+
+      const row = el('div', 'cst-tune-row');
+      const head = el('div', 'cst-tune-row__head');
+      const label = el('span', 'cst-setting-row__title', field.label);
+      const valNode = el('span', 'cst-tune-row__val', field.format(currentValue, vehicle));
+      head.append(label, valNode);
+      row.append(head);
+
+      const input = el('input', 'cst-tune-row__slider');
+      input.type = 'range';
+      input.min = String(range.min);
+      input.max = String(range.max);
+      input.step = String(field.step);
+      input.value = String(currentValue);
+      input.disabled = locked;
+
+      input.addEventListener('input', () => {
+        const parsed = Number.parseFloat(input.value);
+        if (!Number.isFinite(parsed)) return;
+        this.tuningInProgress = true;
+        this.context.tune({ [field.key]: parsed });
+        this.tuningInProgress = false;
+        const latest = this.context.activeVehicle();
+        if (latest !== null) {
+          valNode.textContent = field.format(latest.setup[field.key], latest);
+          updateRatings(latest);
+        }
+      });
+      row.append(input);
+
+      if (locked) {
+        row.append(el('div', 'cst-tune-row__locked', field.lockedHint));
+      } else {
+        const bounds = el('div', 'cst-tune-row__bounds');
+        bounds.append(
+          el('span', undefined, field.formatBound(range.min)),
+          el('span', undefined, field.formatBound(range.max)),
+        );
+        row.append(bounds);
+      }
+
+      list.append(row);
+    }
+
+    this.tuneNode.append(list);
   }
 
   private action(label: string, onClick: () => void): HTMLButtonElement {
