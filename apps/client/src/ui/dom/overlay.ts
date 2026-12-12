@@ -285,6 +285,32 @@ select.cst-select, input.cst-input {
   transition: opacity 140ms linear;
 }
 .cst-toast[data-shown='true'] { opacity: 1; }
+.cst-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--cst-edge) 40%, transparent);
+}
+.cst-setting-row:last-child { border-bottom: none; }
+.cst-setting-row__info { flex: 1; min-width: 0; }
+.cst-setting-row__title { display: block; color: var(--cst-ink); }
+.cst-setting-row__desc { display: block; color: var(--cst-dim); font-size: 10px; }
+.cst-slider-wrap { display: flex; align-items: center; gap: 6px; min-width: 132px; }
+.cst-slider {
+  flex: 1;
+  accent-color: var(--cst-accent);
+  cursor: pointer;
+  margin: 0;
+}
+.cst-slider__val {
+  min-width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--cst-dim);
+  font-size: 11px;
+}
 `;
 }
 
