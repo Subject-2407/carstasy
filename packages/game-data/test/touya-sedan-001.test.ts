@@ -10,6 +10,8 @@ import {
   computeTopSpeedMs,
   computeVehicleRatings,
 } from '../src/ratings.js';
+import { fitPart, resolveVehicleBuild } from '../src/vehicle-build.js';
+import { getPart } from '../src/parts/index.js';
 import { VEHICLE_MODELS, getVehicleModel, hasVehicleModel } from '../src/vehicles/index.js';
 import { VEHICLE_SEDAN_001 as sedan } from '../src/vehicles/touya/sedan-001.js';
 
@@ -85,17 +87,20 @@ describe('sedan_001 engine limits', () => {
     expect(sedan.engine.maxRpm - sedan.engine.redlineRpm).toBeGreaterThanOrEqual(200);
   });
 
-  it('makes roughly the power a 2.5 litre family sedan makes', () => {
+  it('makes roughly the power a 2.5 litre A25A-FKS family sedan makes (~151 kW / 203 hp)', () => {
     const kw = computePeakPowerW(sedan.engine) / 1000;
-    expect(kw).toBeGreaterThan(120);
-    expect(kw).toBeLessThan(160);
+    expect(kw).toBeGreaterThan(148);
+    expect(kw).toBeLessThan(155);
   });
 });
 
 describe('sedan_001 gearbox', () => {
-  it('has six forward gears in descending ratio order', () => {
+  it('has an 8-speed automatic with sequential mode in descending ratio order', () => {
     const ratios = sedan.transmission.forwardRatios;
-    expect(ratios).toHaveLength(6);
+    expect(sedan.transmission.type).toBe('automatic');
+    expect(sedan.transmission.hasSequentialMode).toBe(true);
+    expect(sedan.transmission.shiftDurationSeconds).toBeGreaterThan(0);
+    expect(ratios).toHaveLength(8);
     for (let i = 1; i < ratios.length; i++) {
       expect(ratios[i]!, `gear ${i + 1}`).toBeLessThan(ratios[i - 1]!);
     }
@@ -107,7 +112,7 @@ describe('sedan_001 gearbox', () => {
      * punishment: leaving the limiter must not drop the engine below its band.
      */
     const ratios = sedan.transmission.forwardRatios;
-    const shiftFrom = sedan.engine.redlineRpm * sedan.perfectShift.optimalRpmFraction;
+    const shiftFrom = sedan.engine.redlineRpm * sedan.carstasy.optimalRpmFraction;
     for (let i = 1; i < ratios.length; i++) {
       const landedRpm = (shiftFrom * ratios[i]!) / ratios[i - 1]!;
       expect(landedRpm, `${i} -> ${i + 1} lands at ${Math.round(landedRpm)}`).toBeGreaterThan(3200);
@@ -136,10 +141,32 @@ describe('sedan_001 gearbox', () => {
 });
 
 describe('sedan_001 performance envelope', () => {
-  it('reaches a plausible top speed', () => {
-    const kph = metresPerSecondToKph(computeTopSpeedMs(sedan).topSpeedMs);
-    expect(kph).toBeGreaterThan(190);
-    expect(kph).toBeLessThan(250);
+  it('reaches its electronically governed top speed stock and exceeds it once tuned', () => {
+    const stockTop = computeTopSpeedMs(sedan);
+    expect(stockTop.limitedBy).toBe('limiter');
+    expect(metresPerSecondToKph(stockTop.topSpeedMs)).toBeCloseTo(225, 4);
+
+    const tuned = resolveVehicleBuild(
+      sedan,
+      fitPart(sedan.stockParts, getPart('part_ecu_street_tune')),
+    );
+    expect(tuned.model.engine.speedLimiterKph).toBeNull();
+    const tunedTop = computeTopSpeedMs(tuned.model);
+    expect(tunedTop.limitedBy).toBe('drag');
+    expect(metresPerSecondToKph(tunedTop.topSpeedMs)).toBeGreaterThan(225);
+  });
+
+  it('declares accurate 2019 Camry LE homage metadata and electronics', () => {
+    expect(sedan.modelYear).toBe(2019);
+    expect(sedan.seats).toEqual({ driver: 1, passenger: 4 });
+    expect(sedan.powertrain.valvetrain).toBe('DOHC 16V VVT-iE');
+    expect(sedan.powertrain.compressionRatio).toBe(13.0);
+    expect(sedan.powertrain.injectionType).toBe('direct_port');
+    expect(sedan.tyres.size).toBe('215/55R17');
+    expect(sedan.chassis.bodyWidthM).toBe(1.84);
+    expect(sedan.suspensionLayout).toEqual({ front: 'MacPherson strut', rear: 'Multi-link' });
+    expect(sedan.electronics).toEqual({ abs: true, tractionControl: true });
+    expect(sedan.energy.peakEfficiency).toBe(0.4);
   });
 
   it('is traction limited off the line, as a front-wheel-drive car should be', () => {

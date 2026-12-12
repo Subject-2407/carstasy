@@ -128,11 +128,11 @@ export function applyDamage(model: VehicleModel, damage: VehicleDamage): Vehicle
       peakEfficiency: model.energy.peakEfficiency * derate(damage.engine, 0.7),
       lightLoadEfficiency: model.energy.lightLoadEfficiency * derate(damage.engine, 0.7),
     },
-    perfectShift: {
-      ...model.perfectShift,
+    carstasy: {
+      ...model.carstasy,
       // A worn synchro will not reward a shift it can no longer make cleanly.
       rpmToleranceFraction:
-        model.perfectShift.rpmToleranceFraction * derate(damage.transmission, 0.55),
+        model.carstasy.rpmToleranceFraction * derate(damage.transmission, 0.55),
     },
   };
 }

@@ -16,9 +16,16 @@ import {
   getItem,
   inventoryCount,
   inventoryMassKg,
+  openPartKit,
   removeFromInventory,
 } from '@carstasy/game-data';
-import type { InventoryEntry, ItemDefinition, ItemId } from '@carstasy/shared-types';
+import type {
+  InventoryEntry,
+  ItemDefinition,
+  ItemId,
+  PartId,
+  VehicleModelId,
+} from '@carstasy/shared-types';
 
 /**
  * What a starting player can carry, kg.
@@ -66,8 +73,18 @@ export class PlayerInventory {
    * Take something in. Reports what would not fit rather than silently dropping it, so
    * the caller can leave the remainder on the ground instead of destroying it.
    */
-  add(itemId: ItemId, quantity = 1): { added: number; overflow: number } {
-    const result = addToInventory(this.entries, itemId, quantity, this.capacityKg);
+  add(
+    itemId: ItemId,
+    quantity = 1,
+    sourceVehicleModelId?: VehicleModelId,
+  ): { added: number; overflow: number } {
+    const result = addToInventory(
+      this.entries,
+      itemId,
+      quantity,
+      this.capacityKg,
+      sourceVehicleModelId,
+    );
     if (result.added > 0) {
       this.entries = result.entries;
       this.emit();
@@ -76,13 +93,30 @@ export class PlayerInventory {
   }
 
   /** Take something out. Returns how many were actually there to take. */
-  remove(itemId: ItemId, quantity = 1): number {
-    const result = removeFromInventory(this.entries, itemId, quantity);
+  remove(itemId: ItemId, quantity = 1, sourceVehicleModelId?: VehicleModelId): number {
+    const result = removeFromInventory(this.entries, itemId, quantity, sourceVehicleModelId);
     if (result.removed > 0) {
       this.entries = result.entries;
       this.emit();
     }
     return result.removed;
+  }
+
+  /**
+   * Open one parts kit in the bag, unpacking its parts into inventory and returning any
+   * overflow parts that exceeded carry capacity so the caller can drop them on the ground.
+   */
+  openKit(kitId: ItemId): {
+    opened: boolean;
+    added: readonly PartId[];
+    overflow: readonly PartId[];
+  } {
+    const result = openPartKit(this.entries, kitId, this.capacityKg);
+    if (result.opened) {
+      this.entries = result.entries;
+      this.emit();
+    }
+    return { opened: result.opened, added: result.added, overflow: result.overflow };
   }
 
   /**

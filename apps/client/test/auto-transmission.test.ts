@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { NEUTRAL_GEAR, NEUTRAL_INPUT_FRAME, REVERSE_GEAR } from '@carstasy/shared-types';
+import {
+  NEUTRAL_GEAR,
+  NEUTRAL_INPUT_FRAME,
+  REVERSE_GEAR,
+  TransmissionType,
+  type VehicleModel,
+} from '@carstasy/shared-types';
 import { FIXED_TIMESTEP_SECONDS, VEHICLE_SEDAN_001 } from '@carstasy/game-data';
 import {
   createVehicleSimState,
@@ -39,8 +45,8 @@ describe('AutoTransmissionDriver', () => {
       state = res.state;
 
       if (state.gear > maxGear) maxGear = state.gear;
-      if (res.telemetry.perfectShift.awarded) carstasyCount++;
-      if (res.telemetry.perfectShift.grade !== null) grades.push(res.telemetry.perfectShift.grade);
+      if (res.telemetry.shift.carstasyAwarded) carstasyCount++;
+      if (res.telemetry.shift.grade !== null) grades.push(res.telemetry.shift.grade);
       if (res.telemetry.gearChangeCrunched) crunches++;
       expect(state.engineRunning).toBe(true);
     }
@@ -117,5 +123,84 @@ describe('AutoTransmissionDriver', () => {
     }
 
     expect(state.engineRunning).toBe(true);
+  });
+
+  it('never stalls a manual-gearbox car during a high-speed turnaround or exit slide', () => {
+    const manualCar: VehicleModel = {
+      ...VEHICLE_SEDAN_001,
+      transmission: {
+        ...VEHICLE_SEDAN_001.transmission,
+        type: TransmissionType.Manual,
+        clutchEngagementSeconds: 0.12,
+      },
+      electronics: { abs: false, tractionControl: false },
+    };
+    const driver = new AutoTransmissionDriver();
+    let state = createVehicleSimState(manualCar, {
+      gear: 3,
+      engineRpm: 4500,
+      velocityMs: 25,
+    });
+
+    // Trigger a turnaround, slide through the exit, then accelerate out in the new direction.
+    let flipped = false;
+    for (let tick = 1; tick <= 60 * 7; tick++) {
+      const turning = tick <= 90;
+      const raw = {
+        ...NEUTRAL_INPUT_FRAME,
+        seq: tick,
+        tick,
+        steer: turning ? 1 : 0,
+        turnaroundModifier: turning,
+        throttle: tick > 90 ? 1 : 0,
+      };
+      const applied = driver.apply(raw, state, manualCar, true, DT);
+      const res = stepVehicle(state, applied, manualCar, DRY_ASPHALT_ENVIRONMENT);
+      state = res.state;
+      if (res.telemetry.facingFlipped) flipped = true;
+      expect(state.engineRunning).toBe(true);
+    }
+
+    expect(flipped).toBe(true);
+    expect(state.velocityMs * state.facing).toBeGreaterThan(5);
+  });
+
+  it('never stalls a manual-gearbox car under full handbrake + non-ABS brake lockup, but still stalls if out of fuel', () => {
+    const manualCar: VehicleModel = {
+      ...VEHICLE_SEDAN_001,
+      transmission: {
+        ...VEHICLE_SEDAN_001.transmission,
+        type: TransmissionType.Manual,
+        clutchEngagementSeconds: 0.1,
+      },
+      electronics: { abs: false, tractionControl: false },
+    };
+    const driver = new AutoTransmissionDriver();
+    let state = createVehicleSimState(manualCar, {
+      gear: 4,
+      engineRpm: 4000,
+      velocityMs: 30,
+    });
+
+    for (let tick = 1; tick <= 60 * 4; tick++) {
+      const raw = { ...NEUTRAL_INPUT_FRAME, seq: tick, tick, brake: 1, handbrake: true };
+      const applied = driver.apply(raw, state, manualCar, true, DT);
+      const res = stepVehicle(state, applied, manualCar, DRY_ASPHALT_ENVIRONMENT);
+      state = res.state;
+      expect(state.engineRunning).toBe(true);
+    }
+
+    // Engine problem (out of fuel) still kills the engine in Auto mode.
+    const dryState = { ...state, energyMj: 0 };
+    const applied = driver.apply(
+      { ...NEUTRAL_INPUT_FRAME, seq: 999, tick: 999, throttle: 0.5 },
+      dryState,
+      manualCar,
+      true,
+      DT,
+    );
+    const res = stepVehicle(dryState, applied, manualCar, DRY_ASPHALT_ENVIRONMENT);
+    expect(res.state.engineRunning).toBe(false);
+    expect(res.telemetry.energyStarved).toBe(true);
   });
 });

@@ -309,7 +309,7 @@ describe('state projection', () => {
       'shiftClutchOpenSeconds',
       'shiftFromGear',
       'shiftUsedClutch',
-      'perfectShiftRewardTorqueNm',
+      'carstasyRewardTorqueNm',
       'shiftTorqueDeficitNms',
       'direction',
       'tick',

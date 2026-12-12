@@ -1,119 +1,148 @@
 import { describe, expect, it } from 'vitest';
-import { PerfectShiftMiss, ShiftGrade } from '@carstasy/physics';
+import { CarstasyMiss, ShiftGrade } from '@carstasy/physics';
 import {
+  CARSTASY_FEEDBACK_HOLD_S,
   SHIFT_FEEDBACK_HOLD_S,
   ShiftCoachingTracker,
+  buildShiftFeedbackPopup,
+  formatHudTransmissionType,
   formatMissReason,
   resolveDrivingBanner,
 } from '../src/ui/driving-hud-state.js';
 
 describe('ShiftCoachingTracker', () => {
-  it('holds everyday shift grades for SHIFT_FEEDBACK_HOLD_S and clears afterward', () => {
+  it('holds shift grades for SHIFT_FEEDBACK_HOLD_S, advances elapsedS, and clears afterward', () => {
     const tracker = new ShiftCoachingTracker();
     expect(tracker.update(ShiftGrade.Good, null, 0.5, 0.016)).toEqual({
       grade: ShiftGrade.Good,
       reason: null,
+      elapsedS: 0,
+      durationS: SHIFT_FEEDBACK_HOLD_S,
     });
     expect(tracker.isCarstasyActive(0.5)).toBe(false);
-    expect(tracker.update(null, null, 0, SHIFT_FEEDBACK_HOLD_S * 0.5)).toEqual({
-      grade: ShiftGrade.Good,
-      reason: null,
-    });
+    const mid = tracker.update(null, null, 0, SHIFT_FEEDBACK_HOLD_S * 0.5);
+    expect(mid?.grade).toBe(ShiftGrade.Good);
+    expect(mid?.elapsedS).toBeCloseTo(SHIFT_FEEDBACK_HOLD_S * 0.5, 5);
     expect(tracker.update(null, null, 0, SHIFT_FEEDBACK_HOLD_S * 0.6)).toBeNull();
   });
 
-  it('tracks true Carstasy separately from Good/Perfect partial rewards', () => {
+  it('tracks true Carstasy separately with extended showcase duration', () => {
     const tracker = new ShiftCoachingTracker();
-    tracker.update(ShiftGrade.Carstasy, null, 1.2, 0.016);
+    const held = tracker.update(ShiftGrade.Carstasy, null, 1.2, 0.016);
+    expect(held?.durationS).toBe(CARSTASY_FEEDBACK_HOLD_S);
     expect(tracker.isCarstasyActive(1.0)).toBe(true);
     expect(tracker.isCarstasyActive(0)).toBe(false);
+  });
+
+  it('stays silent on Normal shifts and clears any prior stale grade', () => {
+    const tracker = new ShiftCoachingTracker();
+    tracker.update(ShiftGrade.Good, null, 0, 0.016);
+    expect(tracker.update(ShiftGrade.Normal, null, 0, 0.016)).toBeNull();
+    expect(tracker.currentFeedback).toBeNull();
   });
 
   it('attaches miss reason only for Bad shifts', () => {
     const tracker = new ShiftCoachingTracker();
     expect(
-      tracker.update(ShiftGrade.Bad, PerfectShiftMiss.ClutchNotUsed, 0, 0.016),
+      tracker.update(ShiftGrade.Bad, CarstasyMiss.ClutchNotUsed, 0, 0.016),
     ).toEqual({
       grade: ShiftGrade.Bad,
-      reason: PerfectShiftMiss.ClutchNotUsed,
+      reason: CarstasyMiss.ClutchNotUsed,
+      elapsedS: 0,
+      durationS: SHIFT_FEEDBACK_HOLD_S,
     });
+  });
+});
+
+describe('buildShiftFeedbackPopup', () => {
+  it('formats each shift grade for the above-HUD popup and hides Normal shifts', () => {
+    expect(
+      buildShiftFeedbackPopup({
+        grade: ShiftGrade.Carstasy,
+        reason: null,
+        elapsedS: 0.5,
+        durationS: 2,
+      }),
+    ).toEqual({
+      grade: ShiftGrade.Carstasy,
+      title: 'CARSTASY!',
+      subtitle: null,
+      elapsedS: 0.5,
+      durationS: 2,
+      progress: 0.25,
+    });
+
+    expect(
+      buildShiftFeedbackPopup({
+        grade: ShiftGrade.Perfect,
+        reason: null,
+        elapsedS: 0,
+        durationS: 1,
+      })?.title,
+    ).toBe('PERFECT SHIFT!');
+
+    expect(
+      buildShiftFeedbackPopup({
+        grade: ShiftGrade.Good,
+        reason: null,
+        elapsedS: 0,
+        durationS: 1,
+      })?.title,
+    ).toBe('GOOD SHIFT');
+
+    expect(
+      buildShiftFeedbackPopup({
+        grade: ShiftGrade.RevMatch,
+        reason: null,
+        elapsedS: 0,
+        durationS: 1,
+      })?.title,
+    ).toBe('REV-MATCH!');
+
+    expect(
+      buildShiftFeedbackPopup({
+        grade: ShiftGrade.Bad,
+        reason: CarstasyMiss.WheelsSlipping,
+        elapsedS: 0,
+        durationS: 1,
+      }),
+    ).toMatchObject({
+      title: 'BAD SHIFT',
+      subtitle: formatMissReason(CarstasyMiss.WheelsSlipping),
+    });
+
+    expect(
+      buildShiftFeedbackPopup({
+        grade: ShiftGrade.Normal,
+        reason: null,
+        elapsedS: 0,
+        durationS: 1,
+      }),
+    ).toBeNull();
   });
 });
 
 describe('resolveDrivingBanner', () => {
   const base = {
-    rpm: 3000,
-    shiftLowRpm: 5800,
-    shiftHighRpm: 6700,
-    canUpshift: true,
     revLimiterLatched: false,
-    carstasyActive: false,
     engineRunning: true,
-    velocityMs: 12,
     fuelFraction: 0.8,
     hasFuelTank: true,
     engineTemperatureC: 90,
     overheatStartC: 112,
     brakeTemperatureC: 120,
     brakeFadeStartC: 420,
-    heldFeedback: null,
-    coachingEnabled: true,
   };
 
-  it('renders bright gold Carstasy banner with top priority', () => {
-    const banner = resolveDrivingBanner({
-      ...base,
-      rpm: 6100,
-      carstasyActive: true,
-    });
-    expect(banner).toEqual({ text: '* CARSTASY! *', tone: 'gold' });
+  it('stays clean during normal driving without >> SHIFT << prompts', () => {
+    expect(resolveDrivingBanner(base)).toEqual({ text: '', tone: 'plain' });
   });
 
-  it('renders everyday shift grades (bad, normal, good, perfect)', () => {
-    expect(
-      resolveDrivingBanner({ ...base, heldFeedback: { grade: ShiftGrade.Good, reason: null } }),
-    ).toEqual({ text: 'GOOD SHIFT', tone: 'blue' });
-
-    expect(
-      resolveDrivingBanner({ ...base, heldFeedback: { grade: ShiftGrade.Perfect, reason: null } }),
-    ).toEqual({ text: 'PERFECT SHIFT!', tone: 'good' });
-
-    expect(
-      resolveDrivingBanner({ ...base, heldFeedback: { grade: ShiftGrade.RevMatch, reason: null } }),
-    ).toEqual({ text: 'REV-MATCH!', tone: 'blue' });
-
-    // Stationary or stalled car suppresses shift feedback banners.
-    expect(
-      resolveDrivingBanner({
-        ...base,
-        velocityMs: 0,
-        heldFeedback: { grade: ShiftGrade.Good, reason: null },
-      }),
-    ).toEqual({ text: '', tone: 'plain' });
-    expect(
-      resolveDrivingBanner({
-        ...base,
-        engineRunning: false,
-        heldFeedback: { grade: ShiftGrade.Bad, reason: PerfectShiftMiss.ClutchNotUsed },
-      }),
-    ).toEqual({ text: '', tone: 'plain' });
-
-    expect(
-      resolveDrivingBanner({ ...base, heldFeedback: { grade: ShiftGrade.Normal, reason: null } }),
-    ).toEqual({ text: 'NORMAL SHIFT', tone: 'plain' });
-
-    expect(
-      resolveDrivingBanner({
-        ...base,
-        heldFeedback: { grade: ShiftGrade.Bad, reason: PerfectShiftMiss.ClutchNotUsed },
-      }),
-    ).toEqual({
-      text: `BAD SHIFT - ${formatMissReason(PerfectShiftMiss.ClutchNotUsed)}`,
+  it('surfaces redline, thermal and fuel warnings', () => {
+    expect(resolveDrivingBanner({ ...base, revLimiterLatched: true })).toEqual({
+      text: '!! REDLINE !!',
       tone: 'bad',
     });
-  });
-
-  it('surfaces thermal and fuel warnings when idle', () => {
     expect(resolveDrivingBanner({ ...base, engineTemperatureC: 115 })).toEqual({
       text: 'COOLANT OVERHEAT!',
       tone: 'bad',
@@ -122,5 +151,34 @@ describe('resolveDrivingBanner', () => {
       text: 'LOW FUEL',
       tone: 'warn',
     });
+  });
+});
+
+describe('formatHudTransmissionType', () => {
+  const baseTx = {
+    forwardRatios: [3.5, 2.2, 1.5, 1.1, 0.9, 0.75],
+    reverseRatio: 3.2,
+    finalDriveRatio: 3.9,
+    clutchTorqueCapacityNm: 400,
+    clutchEngagementSeconds: 0.3,
+    drivetrainEfficiency: 0.92,
+    drivelineInertiaKgM2: 1.1,
+  };
+
+  it('formats each transmission hardware type cleanly for the pixel HUD', () => {
+    expect(
+      formatHudTransmissionType({
+        ...baseTx,
+        type: 'automatic',
+        hasSequentialMode: true,
+        forwardRatios: [5.25, 3.028, 1.95, 1.456, 1.22, 1.0, 0.808, 0.673],
+      }),
+    ).toBe('8-SPD AUTO (SEQ)');
+    expect(formatHudTransmissionType({ ...baseTx, type: 'automatic' })).toBe('6-SPD AUTO');
+    expect(formatHudTransmissionType({ ...baseTx, type: 'manual' })).toBe('6-SPD MANUAL');
+    expect(formatHudTransmissionType({ ...baseTx, type: 'dual_clutch' })).toBe('6-SPD DCT');
+    expect(formatHudTransmissionType({ ...baseTx, type: 'sequential' })).toBe('6-SPD SEQ');
+    expect(formatHudTransmissionType({ ...baseTx, type: 'cvt' })).toBe('CVT');
+    expect(formatHudTransmissionType({ ...baseTx, type: 'single_speed' })).toBe('1-SPD EV');
   });
 });

@@ -138,6 +138,12 @@ export function computeBrakeTorques(
    * Defaults to `1` for callers that only query peak capacity.
    */
   slidingGripRatio = 1,
+  /**
+   * When true, ABS modulates foot-brake force on the non-driven axle at 95% of peak
+   * grip instead of locking up and dropping to sliding friction. Pulling the handbrake
+   * still overrides ABS on the rear axle.
+   */
+  absActive = false,
 ): BrakeTorques {
   const pedal = brakePedal < 0 ? 0 : brakePedal > 1 ? 1 : brakePedal;
   const totalTorqueNm = chassis.maxBrakeTorqueNm * pedal * fadeScale;
@@ -164,17 +170,19 @@ export function computeBrakeTorques(
     ? frontTorqueNm
     : rearTorqueNm + handbrakeTorqueNm;
 
-  // Past peak grip the non-driven axle locks and slides at `slidingGripRatio`, rather
-  // than holding peak friction forever like an ideal ABS. On FWD, pulling the handbrake
-  // explicitly breaks rear traction when demanding meaningful rear torque.
+  // Past peak grip the non-driven axle locks and slides at `slidingGripRatio`, unless
+  // ABS is active (and the handbrake is not forcing a rear lockup).
   const gripLimitN = peakFrictionCoefficient * nonDrivenLoadN;
   const demandedN = nonDrivenAxleTorqueNm / tyres.radiusM;
+  const handbrakeRearLock = !driveIsRear && handbrake && handbrakeTorqueNm > 0;
+  const absModulated = absActive && !handbrakeRearLock && gripLimitN > 0 && demandedN > gripLimitN;
   const locked =
-    gripLimitN > 0 &&
-    (demandedN > gripLimitN || (!driveIsRear && handbrake && handbrakeTorqueNm > 0));
-  const nonDrivenAxleForceN = locked
-    ? Math.min(demandedN, gripLimitN * slidingGripRatio)
-    : Math.min(demandedN, gripLimitN);
+    gripLimitN > 0 && !absModulated && (demandedN > gripLimitN || handbrakeRearLock);
+  const nonDrivenAxleForceN = absModulated
+    ? gripLimitN * 0.95
+    : locked
+      ? Math.min(demandedN, gripLimitN * slidingGripRatio)
+      : Math.min(demandedN, gripLimitN);
 
   return {
     drivenAxleTorqueNm,

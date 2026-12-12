@@ -20,7 +20,15 @@
  * The panel shows them all, greys the row, and leaves the part in the bag.
  */
 
-import { PART_SLOT_INFO, PART_TIER_NAMES, getItem, getPart, hasPart } from '@carstasy/game-data';
+import {
+  PART_SLOT_INFO,
+  PART_TIER_NAMES,
+  getItem,
+  getPart,
+  getPartKit,
+  hasPart,
+  resolvePartDisplayName,
+} from '@carstasy/game-data';
 import type { PartSlot, VehicleSetup } from '@carstasy/shared-types';
 import { Meter, Panel, el } from './overlay.js';
 import type { ActiveVehicleView, OverlayContext } from './overlay-context.js';
@@ -198,6 +206,11 @@ export class InventoryPanel {
 
       const isPart = hasPart(entry.itemId);
       const part = isPart ? getPart(entry.itemId) : null;
+      const kit = part === null ? getPartKit(entry.itemId) : null;
+      const displayName =
+        part !== null
+          ? resolvePartDisplayName(part, entry.sourceVehicleModelId)
+          : definition.displayName;
       const row = el('li', 'cst-item');
       const main = el('div', 'cst-item__main');
 
@@ -205,12 +218,21 @@ export class InventoryPanel {
       if (part !== null) {
         title.append(
           el('span', `cst-tier${part.tier >= 3 ? ` cst-tier--t${part.tier}` : ''}`, `T${part.tier}`),
-          document.createTextNode(` ${definition.displayName}`),
+          document.createTextNode(` ${displayName}`),
+        );
+      } else if (kit !== null) {
+        title.append(
+          el('span', `cst-tier${kit.tier >= 3 ? ` cst-tier--t${kit.tier}` : ''}`, `T${kit.tier}`),
+          document.createTextNode(` ${displayName}`),
         );
       } else {
-        title.textContent = definition.displayName;
+        title.textContent = displayName;
       }
-      main.append(title, el('span', 'cst-item__note', definition.description));
+      const kitPartCount =
+        kit !== null ? kit.contents.reduce((sum, item) => sum + (item.quantity ?? 1), 0) : 0;
+      const subtitle =
+        kit !== null ? `${kitPartCount} parts · ${definition.description}` : definition.description;
+      main.append(title, el('span', 'cst-item__note', subtitle));
 
       const aside = el('span', 'cst-item__aside');
       aside.textContent = `${entry.quantity > 1 ? `×${entry.quantity}  ` : ''}${definition.massKg} kg`;
@@ -220,12 +242,20 @@ export class InventoryPanel {
       if (part !== null && vehicle !== null) {
         actions.append(
           this.action('Fit', () => {
-            const result = this.context.fitPart(part.id);
+            const result = this.context.fitPart(part.id, entry.sourceVehicleModelId);
             this.context.toast(
               result.ok
-                ? `Fitted ${part.displayName}`
+                ? `Fitted ${displayName}`
                 : (result.reasons[0] ?? 'It will not go on.'),
             );
+            this.render();
+          }),
+        );
+      } else if (kit !== null) {
+        actions.append(
+          this.action('Open', () => {
+            const message = this.context.openKit(kit.id);
+            this.context.toast(message ?? `Opened ${displayName}`);
             this.render();
           }),
         );
@@ -240,8 +270,8 @@ export class InventoryPanel {
       }
       actions.append(
         this.action('Drop', () => {
-          this.context.dropItem(definition.id, 1);
-          this.context.toast(`Dropped ${definition.displayName}`);
+          this.context.dropItem(definition.id, 1, entry.sourceVehicleModelId);
+          this.context.toast(`Dropped ${displayName}`);
           this.render();
         }),
       );
@@ -265,13 +295,14 @@ export class InventoryPanel {
       if (fittedId === undefined) continue;
       if (!hasPart(fittedId)) continue;
       const part = getPart(fittedId);
+      const displayName = resolvePartDisplayName(part, vehicle.build.model.id);
 
       const row = el('li', 'cst-item');
       const main = el('div', 'cst-item__main');
       const title = el('span', 'cst-item__name');
       title.append(
         el('span', `cst-tier${part.tier >= 3 ? ` cst-tier--t${part.tier}` : ''}`, `T${part.tier}`),
-        document.createTextNode(` ${part.displayName}`),
+        document.createTextNode(` ${displayName}`),
       );
       main.append(
         title,
@@ -295,7 +326,7 @@ export class InventoryPanel {
         actions.append(
           this.action('Remove', () => {
             const removed = this.context.unfitPart(info.slot as PartSlot);
-            this.context.toast(removed === null ? 'That has to stay on.' : `Removed ${part.displayName}`);
+            this.context.toast(removed === null ? 'That has to stay on.' : `Removed ${displayName}`);
             this.render();
           }),
         );

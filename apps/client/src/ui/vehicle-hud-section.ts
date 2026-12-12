@@ -14,18 +14,25 @@
 
 import { getVehicleBrand } from '@carstasy/game-data';
 import type { PlayerState, VehicleId, VehicleModel } from '@carstasy/shared-types';
-import { powerbandShiftWindow, type StepTelemetry, type VehicleSimState } from '@carstasy/physics';
+import {
+  powerbandShiftWindow,
+  transmissionHasClutchPedal,
+  type StepTelemetry,
+  type VehicleSimState,
+} from '@carstasy/physics';
 import { metresPerSecondToKph, metresPerSecondToMph } from '@carstasy/utilities';
 import { getPlayerSettings, type SpeedUnit } from '../game/player-settings.js';
 import { labelled, registerDebugSection } from './debug-hud.js';
 import {
+  buildShiftFeedbackPopup,
+  formatHudTransmissionType,
   registerDrivingHudProvider,
   resolveDrivingBanner,
   type DrivingHudSnapshot,
   type HeldShiftFeedback,
   type HudBanner,
 } from './driving-hud-state.js';
-import { gauge, gearLabel, signed } from './vehicle-debug-section.js';
+import { signed } from './vehicle-debug-section.js';
 
 export interface VehicleHudSources {
   /** `null` when there is no vehicle to describe at all — an area with none parked. */
@@ -63,32 +70,29 @@ function computeSnapshot(sources: VehicleHudSources): DrivingHudSnapshot | null 
 
   const model = sources.getModel();
   const telemetry = sources.getTelemetry?.() ?? null;
-  // The green HUD band shows the everyday powerband (Good/Perfect), keeping Carstasy hidden.
-  const shiftWindow = powerbandShiftWindow(model);
+  // The green HUD band shows the everyday powerband for the current gear, keeping Carstasy hidden.
+  const shiftWindow = powerbandShiftWindow(model, state.gear);
   const canUpshift = state.gear >= 1 && state.gear < model.transmission.forwardRatios.length;
   const hasFuelTank = model.energy.capacityMj > 0;
   const fuelFraction = hasFuelTank ? Math.max(0, Math.min(1, state.energyMj / model.energy.capacityMj)) : 1;
   const settings = getPlayerSettings();
   const heldFeedback = sources.getHeldShiftFeedback?.() ?? null;
   const carstasyActive = sources.isCarstasyActive?.() ?? false;
+  const moving = state.engineRunning && Math.abs(state.velocityMs) >= 1.0;
+  const shiftFeedback =
+    moving && settings.transmissionMode === 'manual'
+      ? buildShiftFeedbackPopup(heldFeedback)
+      : null;
 
   const banner: HudBanner = resolveDrivingBanner({
-    rpm: state.engineRpm,
-    shiftLowRpm: shiftWindow.lowRpm,
-    shiftHighRpm: shiftWindow.highRpm,
-    canUpshift,
     revLimiterLatched: state.revLimiterLatched,
-    carstasyActive,
     engineRunning: state.engineRunning,
-    velocityMs: state.velocityMs,
     fuelFraction,
     hasFuelTank,
     engineTemperatureC: state.engineTemperatureC,
     overheatStartC: model.thermal.engineDerateStartC,
     brakeTemperatureC: state.brakeTemperatureC,
     brakeFadeStartC: model.thermal.brakeFadeStartC,
-    heldFeedback: settings.transmissionMode === 'manual' ? heldFeedback : null,
-    coachingEnabled: settings.shiftCoaching && settings.transmissionMode === 'manual',
   });
 
   return {
@@ -100,8 +104,8 @@ function computeSnapshot(sources: VehicleHudSources): DrivingHudSnapshot | null 
     canUpshift,
     revLimiterLatched: state.revLimiterLatched,
     carstasyActive,
-    perfectShiftRewardSeconds: state.perfectShiftRewardSeconds,
-    perfectShiftArmed: telemetry?.perfectShift.armed ?? false,
+    carstasyRewardSeconds: state.carstasyRewardSeconds,
+    carstasyArmed: telemetry?.shift.carstasyArmed ?? false,
     engineRunning: state.engineRunning,
     fuelFraction,
     hasFuelTank,
@@ -120,6 +124,24 @@ function computeSnapshot(sources: VehicleHudSources): DrivingHudSnapshot | null 
     clutchEngagement: state.clutchEngagement,
     shiftUpFlashS: sources.getShiftUpFlashS?.() ?? 0,
     shiftDownFlashS: sources.getShiftDownFlashS?.() ?? 0,
+    gear: state.gear,
+    forwardGearCount: model.transmission.forwardRatios.length,
+    drivelineState: state.drivelineState,
+    transmissionLabel: formatHudTransmissionType(model.transmission),
+    transmissionMode: settings.transmissionMode,
+    hasClutchPedal: transmissionHasClutchPedal(model.transmission.type),
+    hasAbs: model.electronics?.abs ?? false,
+    hasTractionControl: model.electronics?.tractionControl ?? false,
+    absActive:
+      (model.electronics?.abs ?? false) &&
+      state.slipRatio < -model.tyres.peakSlipRatio &&
+      Math.abs(state.velocityMs) > 1.0,
+    tcsActive:
+      (model.electronics?.tractionControl ?? false) &&
+      state.slipRatio > model.tyres.peakSlipRatio * 1.15,
+    slipRatio: state.slipRatio,
+    peakSlipRatio: model.tyres.peakSlipRatio,
+    shiftFeedback,
     banner,
   };
 }
@@ -147,9 +169,10 @@ function buildLines(sources: VehicleHudSources): string[] {
     const brand = getVehicleBrand(model.manufacturer);
 
     const vitals: string[] = [
-      `RPM ${Math.round(state.engineRpm).toString().padStart(4, ' ')}`,
+      formatSpeed(state.velocityMs, settings.speedUnit),
+      `${Math.round(state.engineRpm).toString().padStart(4, ' ')} RPM`,
       `FUEL ${Math.round(snapshot.fuelFraction * 100).toString().padStart(3, ' ')}%`,
-      `TEMP ${Math.round(state.engineTemperatureC).toString().padStart(3, ' ')}C`,
+      `${Math.round(state.engineTemperatureC).toString().padStart(3, ' ')}C`,
     ];
     if (snapshot.peakBoostBar > 0) {
       vitals.push(`BST ${state.boostBar >= 0 ? '+' : ''}${state.boostBar.toFixed(2)}B`);
@@ -160,19 +183,9 @@ function buildLines(sources: VehicleHudSources): string[] {
       );
     }
 
-    const isAuto = settings.transmissionMode === 'auto';
-    const gearText = isAuto && state.gear >= 1 ? `D${state.gear}` : gearLabel(state.gear);
-
     return [
-      `${brand.displayName.toUpperCase()} ${model.displayName.toUpperCase()}  |  ${isAuto ? 'AUTO' : 'MANUAL'}`,
-      `${labelled('SPEED', formatSpeed(state.velocityMs, settings.speedUnit), 8)}  ${labelled(
-        'GEAR',
-        `${gearText} ${state.engineRunning ? state.drivelineState.toUpperCase() : 'STALLED'}`,
-        6,
-      )}`,
-      vitals.join('  '),
-      labelled('THR', gauge(sources.getThrottleAxis(), 1), 6),
-      labelled('CLU', gauge(sources.getClutchAxis(), 1), 6),
+      `${brand.displayName.toUpperCase()} ${model.displayName.toUpperCase()}  |  ${snapshot.transmissionLabel}`,
+      vitals.join('  |  '),
       snapshot.banner.text,
     ];
   }

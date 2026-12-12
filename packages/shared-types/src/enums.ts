@@ -485,6 +485,21 @@ export const Aspiration = {
 export type Aspiration = (typeof Aspiration)[keyof typeof Aspiration];
 export const ASPIRATIONS = values(Aspiration);
 
+/** Fuel delivery architecture for descriptive spec sheets and future tuning hooks. */
+export const InjectionType = {
+  Carburettor: 'carburettor',
+  Port: 'port',
+  Direct: 'direct',
+  /** Dual port + direct injection (e.g. Toyota D-4S). */
+  DirectPort: 'direct_port',
+  /** High-pressure common-rail diesel injection. */
+  CommonRail: 'common_rail',
+  /** Electric powertrain — no fuel injection. */
+  None: 'none',
+} as const;
+export type InjectionType = (typeof InjectionType)[keyof typeof InjectionType];
+export const INJECTION_TYPES = values(InjectionType);
+
 // ---------------------------------------------------------------------------
 // Parts
 // ---------------------------------------------------------------------------
@@ -799,6 +814,7 @@ export const THERMAL_BANDS = values(ThermalBand);
  */
 export const ItemKind = {
   Part: 'part',
+  Kit: 'kit',
   Consumable: 'consumable',
   Tool: 'tool',
   Material: 'material',

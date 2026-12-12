@@ -153,11 +153,13 @@ export const DRIVELINE_PARTS: readonly PartDefinition[] = Object.freeze([
     category: 'performance',
     tier: 1,
     labels: ['I', 'A'],
-    identity: '6-Speed Manual',
-    displayName: 'Factory 6-Speed',
-    description: 'Ratios chosen so every upshift lands back inside the power band.',
+    identity: 'Factory Gearbox',
+    displayName: 'Factory Gearbox',
+    description: 'The transmission the car left the showroom with.',
     priceCredits: 0,
-    massKg: 48,
+    // Real Aisin UB80E 8-speed FWD automatic dry weight (~87 kg with torque converter & valve body).
+    // Swapping to a 6-speed manual (~45 kg) sheds ~40 kg off the front axle.
+    massKg: 87,
     effects: {},
     compatibility: { fuelTypes: ['petrol', 'diesel'] },
     sprite: null,
@@ -287,6 +289,7 @@ export const DRIVELINE_PARTS: readonly PartDefinition[] = Object.freeze([
       replace: {
         transmission: {
           type: 'sequential',
+          shiftDurationSeconds: 0.06,
           forwardRatios: [2.92, 2.12, 1.7, 1.42, 1.23, 1.1],
           reverseRatio: 2.8,
           finalDriveRatio: 4.36,

@@ -80,56 +80,76 @@ export function computePeakPowerW(engine: EngineSpec, induction?: InductionSpec)
 /**
  * Top speed in m/s, whichever limit bites first.
  *
- * A car can be *gear limited* (hits the rev limiter in top gear) or *drag limited*
- * (runs out of power first). Reporting the lower of the two is the only honest
- * answer, and which one it is changes how the car feels at speed.
+ * Sweeps every forward gear rather than only the highest one: modern multi-speed
+ * gearboxes (such as an 8-speed automatic) use tall overdrive top gears for highway
+ * economy, so true top speed is often reached in a lower direct-drive gear. A factory
+ * electronic speed governor (`engine.speedLimiterKph`) caps the result if lower.
  */
 export function computeTopSpeedMs(inputs: RatingInputs): {
   topSpeedMs: number;
-  limitedBy: 'gearing' | 'drag';
+  limitedBy: 'gearing' | 'drag' | 'limiter';
 } {
   const { chassis, engine, transmission, tyres, induction } = inputs;
-  const topRatio =
-    (transmission.forwardRatios[transmission.forwardRatios.length - 1] as number) *
-    transmission.finalDriveRatio;
 
-  const gearLimitedMs = ((engine.redlineRpm * Math.PI) / 30 / topRatio) * tyres.radiusM;
+  let bestSpeedMs = 0;
+  let bestLimitedBy: 'gearing' | 'drag' = 'drag';
 
-  // Highest speed at which available wheel power still exceeds drag plus rolling
-  // resistance. Swept rather than solved: the torque curve is piecewise linear, so
-  // there is no closed form, and a sweep is exact enough for a 0-100 rating.
-  let dragLimitedMs = 0;
-  let sweptToRedline = false;
-  for (let speed = 1; speed <= 140; speed += 0.25) {
-    const wheelRpm = radPerSecondToRpm(speed / tyres.radiusM);
-    const engineRpm = wheelRpm * topRatio;
-    if (engineRpm > engine.redlineRpm) {
-      sweptToRedline = true;
-      break;
+  for (const gearRatio of transmission.forwardRatios) {
+    const totalRatio = gearRatio * transmission.finalDriveRatio;
+    if (totalRatio <= 0) continue;
+
+    const gearLimitedMs = ((engine.redlineRpm * Math.PI) / 30 / totalRatio) * tyres.radiusM;
+
+    // Highest speed at which available wheel power still exceeds drag plus rolling
+    // resistance. Swept rather than solved: the torque curve is piecewise linear, so
+    // there is no closed form, and a sweep is exact enough for a 0-100 rating.
+    let dragLimitedMs = 0;
+    let sweptToRedline = false;
+    for (let speed = 1; speed <= 140; speed += 0.25) {
+      const wheelRpm = radPerSecondToRpm(speed / tyres.radiusM);
+      const engineRpm = wheelRpm * totalRatio;
+      if (engineRpm > engine.redlineRpm) {
+        sweptToRedline = true;
+        break;
+      }
+
+      const wheelPower =
+        ((torqueAt(engine, engineRpm, induction) * engineRpm * Math.PI) / 30) *
+        transmission.drivetrainEfficiency;
+      const dragPower = 0.5 * AIR_DENSITY_KGM3 * chassis.dragAreaM2 * speed * speed * speed;
+      const rollingPower =
+        tyres.rollingResistanceCoefficient * chassis.massKg * GRAVITY_MS2 * speed;
+
+      if (wheelPower > dragPower + rollingPower) dragLimitedMs = speed;
+      else break;
     }
 
-    const wheelPower =
-      ((torqueAt(engine, engineRpm, induction) * engineRpm * Math.PI) / 30) *
-      transmission.drivetrainEfficiency;
-    const dragPower = 0.5 * AIR_DENSITY_KGM3 * chassis.dragAreaM2 * speed * speed * speed;
-    const rollingPower =
-      tyres.rollingResistanceCoefficient * chassis.massKg * GRAVITY_MS2 * speed;
-
-    if (wheelPower > dragPower + rollingPower) dragLimitedMs = speed;
-    else break;
+    /*
+     * The sweep stops either because power ran out or because the revs did, and only the
+     * first of those is a drag limit. Without `sweptToRedline` a gear-limited car
+     * reported "drag": the sweep halts one 0.25 m/s step short of the gearing limit, and
+     * a value that close but lower still compares as smaller.
+     */
+    const gearIsLimit = sweptToRedline || dragLimitedMs <= 0 || dragLimitedMs >= gearLimitedMs;
+    const candidateSpeedMs = gearIsLimit ? gearLimitedMs : dragLimitedMs;
+    if (candidateSpeedMs > bestSpeedMs) {
+      bestSpeedMs = candidateSpeedMs;
+      bestLimitedBy = gearIsLimit ? 'gearing' : 'drag';
+    }
   }
 
-  /*
-   * The sweep stops either because power ran out or because the revs did, and only the
-   * first of those is a drag limit. Without `sweptToRedline` a gear-limited car
-   * reported "drag": the sweep halts one 0.25 m/s step short of the gearing limit, and
-   * a value that close but lower still compares as smaller. The speed was near enough
-   * right; the label was wrong — and the label is exactly what a player reads when
-   * deciding whether taller gearing would buy them anything.
-   */
-  return sweptToRedline || dragLimitedMs <= 0 || dragLimitedMs >= gearLimitedMs
-    ? { topSpeedMs: gearLimitedMs, limitedBy: 'gearing' }
-    : { topSpeedMs: dragLimitedMs, limitedBy: 'drag' };
+  if (
+    engine.speedLimiterKph !== undefined &&
+    engine.speedLimiterKph !== null &&
+    engine.speedLimiterKph > 0
+  ) {
+    const limiterMs = engine.speedLimiterKph / 3.6;
+    if (limiterMs < bestSpeedMs) {
+      return { topSpeedMs: limiterMs, limitedBy: 'limiter' };
+    }
+  }
+
+  return { topSpeedMs: bestSpeedMs, limitedBy: bestLimitedBy };
 }
 
 /**

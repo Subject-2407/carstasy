@@ -106,13 +106,6 @@ export class SettingsPanel {
     );
     this.addToggle(
       hudRows,
-      'Shift Coaching',
-      'Shift grades & miss reasons on HUD (Manual)',
-      (s) => s.shiftCoaching,
-      (value) => updatePlayerSettings({ shiftCoaching: value }),
-    );
-    this.addToggle(
-      hudRows,
       'Controls Hint',
       'Compact keybind strip at top-left (H / ? for full list)',
       (s) => s.showControlsHint,

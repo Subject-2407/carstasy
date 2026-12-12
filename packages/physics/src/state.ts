@@ -115,14 +115,53 @@ export interface VehicleSimState extends VehicleDynamicState {
   shiftUsedClutch: boolean;
 
   /**
-   * Wheel torque the active "Carstasy!" reward is adding, N*m.
+   * Whether the driver eased off wide-open throttle while the clutch was open during a
+   * 3-pedal manual shift. Prevents flat-foot powershifting from earning Carstasy on
+   * street manuals; always `true` on clutchless gearboxes with ECU torque management.
+   */
+  shiftLiftedThrottle: boolean;
+
+  /**
+   * Whether the engine touched the rev limiter during the current pull in this gear.
+   * Latched so bouncing off fuel cut cannot park the RPM inside the Carstasy bullseye;
+   * clears on a gear change or once RPM drops well below the shift band.
+   */
+  gearHitRevLimiter: boolean;
+
+  /**
+   * Snapshot of `gearHitRevLimiter` when the current shift began (also latched if the
+   * engine bounces off the rev limiter while the shift is in flight).
+   */
+  shiftHitRevLimiter: boolean;
+
+  /** Seconds spent continuously on the rev limiter in the current gear, for brief grace. */
+  revLimiterSecondsInGear: number;
+
+  /** Smoothed coupled-in-gear RPM climb rate, rpm/s. Used to keep shift windows human-scale on high-power builds. */
+  engineRpmRatePerSecond: number;
+
+  /** Snapshot of `engineRpmRatePerSecond` when the current shift was initiated, rpm/s. */
+  rpmRateAtShift: number;
+
+  /**
+   * Engine RPM captured right before the clutch begins biting during a shift in flight.
+   * Used for genuine rev-match grading so clutch drag during 0.20 -> 0.85 lockup cannot
+   * falsely satisfy a downshift rev-match without the driver blipping the throttle.
+   */
+  shiftPreBiteEngineRpm: number;
+
+  /** Whether the driver actively blipped the throttle while the clutch was open during the shift. */
+  shiftBlippedThrottle: boolean;
+
+  /**
+   * Wheel torque the active "Carstasy!" state is adding, N*m.
    *
    * Applied on the tick *after* it is granted. The reward is computed at the end of a
    * step from state that step produced, so feeding it back into the same step would
    * need a second pass; one tick of latency at 60 Hz is imperceptible and keeps the
    * step a single straight-line pass.
    */
-  perfectShiftRewardTorqueNm: number;
+  carstasyRewardTorqueNm: number;
 
   /**
    * Wheel-torque delivery missed during the gear change in flight, N*m*s.
@@ -132,6 +171,9 @@ export interface VehicleSimState extends VehicleDynamicState {
    * inventing power.
    */
   shiftTorqueDeficitNms: number;
+
+  /** Seconds remaining in a clutchless/automatic shift actuation window; `0` when settled. */
+  shiftActuationRemainingSeconds: number;
 
   /** Facing, turnaround and spin bookkeeping. */
   direction: DirectionState;
@@ -167,8 +209,8 @@ export function createVehicleSimState(
     motionState: VehicleMotionState.Parked,
     engineRunning: true,
     electricalOn: true,
-    perfectShiftRewardSeconds: 0,
-    perfectShiftCount: 0,
+    carstasyRewardSeconds: 0,
+    carstasyCount: 0,
 
     /*
      * A full tank and a cold car. Both are the honest default for a vehicle that has
@@ -198,8 +240,17 @@ export function createVehicleSimState(
     secondsSinceShift: 999,
     rpmAtShift: 0,
     shiftUsedClutch: false,
-    perfectShiftRewardTorqueNm: 0,
+    shiftLiftedThrottle: true,
+    gearHitRevLimiter: false,
+    shiftHitRevLimiter: false,
+    revLimiterSecondsInGear: 0,
+    engineRpmRatePerSecond: 0,
+    rpmRateAtShift: 0,
+    shiftPreBiteEngineRpm: 0,
+    shiftBlippedThrottle: false,
+    carstasyRewardTorqueNm: 0,
     shiftTorqueDeficitNms: 0,
+    shiftActuationRemainingSeconds: 0,
     direction: createDirectionState(),
     tick: 0,
   };
@@ -249,8 +300,8 @@ export function toDynamicState(state: VehicleSimState): VehicleDynamicState {
     motionState: state.motionState,
     engineRunning: state.engineRunning,
     electricalOn: state.electricalOn,
-    perfectShiftRewardSeconds: state.perfectShiftRewardSeconds,
-    perfectShiftCount: state.perfectShiftCount,
+    carstasyRewardSeconds: state.carstasyRewardSeconds,
+    carstasyCount: state.carstasyCount,
     energyMj: state.energyMj,
     boostBar: state.boostBar,
     engineTemperatureC: state.engineTemperatureC,
@@ -294,8 +345,8 @@ export function hashVehicleSimState(state: VehicleSimState): string {
   hasher.text(state.motionState);
   hasher.bool(state.engineRunning);
   hasher.bool(state.electricalOn);
-  hasher.float(state.perfectShiftRewardSeconds);
-  hasher.int(state.perfectShiftCount);
+  hasher.float(state.carstasyRewardSeconds);
+  hasher.int(state.carstasyCount);
 
   /*
    * Continuous quantities, so `float` and not `int` — `hasher.int` truncates with
@@ -320,8 +371,17 @@ export function hashVehicleSimState(state: VehicleSimState): string {
   hasher.float(state.secondsSinceShift);
   hasher.float(state.rpmAtShift);
   hasher.bool(state.shiftUsedClutch);
-  hasher.float(state.perfectShiftRewardTorqueNm);
+  hasher.bool(state.shiftLiftedThrottle);
+  hasher.bool(state.gearHitRevLimiter);
+  hasher.bool(state.shiftHitRevLimiter);
+  hasher.float(state.revLimiterSecondsInGear);
+  hasher.float(state.engineRpmRatePerSecond);
+  hasher.float(state.rpmRateAtShift);
+  hasher.float(state.shiftPreBiteEngineRpm);
+  hasher.bool(state.shiftBlippedThrottle);
+  hasher.float(state.carstasyRewardTorqueNm);
   hasher.float(state.shiftTorqueDeficitNms);
+  hasher.float(state.shiftActuationRemainingSeconds);
 
   hasher.int(state.direction.facing);
   hasher.float(state.direction.turnaroundArcRemainingSeconds);

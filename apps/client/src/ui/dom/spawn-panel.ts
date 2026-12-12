@@ -24,16 +24,18 @@
 import {
   CONSUMABLE_ITEMS,
   PART_CATALOGUE,
+  PART_KITS,
   PART_SLOT_INFO,
   PART_TIER_NAMES,
   VEHICLE_MODELS,
   getVehicleBrand,
+  isFactoryPart,
 } from '@carstasy/game-data';
 import type { PartDefinition } from '@carstasy/shared-types';
 import { Panel, el } from './overlay.js';
 import type { OverlayContext } from './overlay-context.js';
 
-type Tab = 'vehicles' | 'parts' | 'items';
+type Tab = 'vehicles' | 'parts' | 'kits' | 'items';
 
 const TIER_CLASS = (tier: number): string => (tier >= 3 ? ` cst-tier--t${Math.min(5, tier)}` : '');
 
@@ -90,6 +92,7 @@ export class SpawnPanel {
     for (const [id, label] of [
       ['vehicles', 'Vehicles'],
       ['parts', 'Parts'],
+      ['kits', 'Kits'],
       ['items', 'Items'],
     ] as const) {
       const button = el('button', 'cst-tab', label);
@@ -113,6 +116,7 @@ export class SpawnPanel {
     this.listNode.replaceChildren();
     if (this.tab === 'vehicles') this.renderVehicles();
     else if (this.tab === 'parts') this.renderParts();
+    else if (this.tab === 'kits') this.renderKits();
     else this.renderItems();
 
     if (this.listNode.childElementCount === 0) {
@@ -166,7 +170,10 @@ export class SpawnPanel {
      * a flat list of a hundred and sixty parts answers it badly.
      */
     for (const info of PART_SLOT_INFO) {
-      const parts = PART_CATALOGUE.filter((part) => part.slot === info.slot);
+      // Factory/OEM parts belong to manufacturer dealerships and the cars themselves, not part shops.
+      const parts = PART_CATALOGUE.filter(
+        (part) => part.slot === info.slot && !isFactoryPart(part),
+      );
       const visible = parts.filter((part) =>
         this.matches(part.displayName, part.id, part.identity, info.displayName),
       );
@@ -175,6 +182,23 @@ export class SpawnPanel {
       const heading = el('li', 'cst-note', info.displayName.toUpperCase());
       this.listNode.append(heading);
       for (const part of visible) this.renderPart(part);
+    }
+  }
+
+  private renderKits(): void {
+    for (const kit of PART_KITS) {
+      if (!this.matches(kit.displayName, kit.id, kit.kitCategory, kit.description)) continue;
+      const partCount = kit.contents.reduce((sum, entry) => sum + (entry.quantity ?? 1), 0);
+      this.row(
+        kit.displayName,
+        `${kit.kitCategory} · ${partCount} parts · ${kit.massKg} kg`,
+        `${kit.priceCredits} cr`,
+        () => {
+          this.context.spawnItem(kit.id);
+          this.context.toast(`Dropped ${kit.displayName}`);
+        },
+        kit.tier,
+      );
     }
   }
 

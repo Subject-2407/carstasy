@@ -82,6 +82,8 @@ import type { VehicleSimState } from '@carstasy/physics';
 import { WheelView } from './wheel-view.js';
 import { emissiveGlowAlphaFor } from './ambient-light.js';
 import { shadowAlphaFor, shadowLiftScale } from './ground-shadow.js';
+import { ensureHeadlightBeamForTexture } from './light-textures.js';
+import type { HeadlightBeamProfile } from './light-textures.js';
 import { wheelTextureKey } from './wheel-motion.js';
 
 /** White. What a tint means when nothing is tinting. */
@@ -268,6 +270,7 @@ export class VehicleView {
    */
   private soot = 0;
   private visible = true;
+  private headlightBeam: HeadlightBeamProfile | null = null;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -433,6 +436,17 @@ export class VehicleView {
         glow,
       });
     }
+
+    const headlightLayer = this.layers.find((layer) => layer.slot === 'headlight');
+    this.headlightBeam = ensureHeadlightBeamForTexture(
+      this.scene,
+      headlightLayer?.textureKey ?? null,
+      sprite.origin,
+      {
+        x: this.headlightOffsetPx.x,
+        y: this.headlightOffsetPx.y - this.bodyDropPx,
+      },
+    );
 
     this.applyTints();
     this.applyLights();
@@ -691,6 +705,23 @@ export class VehicleView {
     return { x: Math.round(sprite.canvasWidth * 0.3), y: -Math.round(sprite.canvasHeight * 0.24) + this.bodyDropPx };
   }
 
+  /** Sprite-derived headlight beam texture and anchor adjusted for current ride height. */
+  get headlightBeamProfile(): HeadlightBeamProfile {
+    const base =
+      this.headlightBeam ??
+      ensureHeadlightBeamForTexture(this.scene, null, this.build.model.sprite.origin, {
+        x: this.headlightOffsetPx.x,
+        y: this.headlightOffsetPx.y - this.bodyDropPx,
+      });
+    return {
+      ...base,
+      anchorOffsetPx: {
+        x: base.anchorOffsetPx.x,
+        y: base.anchorOffsetPx.y + this.bodyDropPx,
+      },
+    };
+  }
+
   /** Right-facing local offset of the taillight lens from the ground-contact origin, native px. */
   get taillightOffsetPx(): { x: number; y: number } {
     const { sprite } = this.build.model;
@@ -720,11 +751,24 @@ export class VehicleView {
   }
 
   /**
-   * Texture keys and origins of the vehicle's current bodywork silhouette, for stamping
-   * golden Carstasy afterimage ghosts that match the player's exact fitted body kit.
+   * Texture keys, origins, tints, and alphas of the vehicle's current bodywork silhouette,
+   * for stamping Carstasy afterimage ghosts that match the car's exact paint, body kit,
+   * and current world lighting.
    */
-  get afterimageLayers(): readonly { textureKey: string; originX: number; originY: number }[] {
-    const out: { textureKey: string; originX: number; originY: number }[] = [];
+  get afterimageLayers(): readonly {
+    textureKey: string;
+    originX: number;
+    originY: number;
+    tint: number;
+    alpha: number;
+  }[] {
+    const out: {
+      textureKey: string;
+      originX: number;
+      originY: number;
+      tint: number;
+      alpha: number;
+    }[] = [];
     for (const layer of this.layers) {
       if (layer.emissive) continue;
       if (!layer.image.visible) continue;
@@ -732,6 +776,8 @@ export class VehicleView {
         textureKey: layer.textureKey,
         originX: layer.image.originX,
         originY: layer.image.originY,
+        tint: layer.image.tintTopLeft,
+        alpha: layer.image.alpha,
       });
     }
     return out;

@@ -115,14 +115,21 @@ import type { VehicleSimState } from './state.js';
 import { cloneVehicleSimState } from './state.js';
 import {
   CLUTCH_CLOSED_THRESHOLD,
+  REV_LIMITER_GRACE_SECONDS,
   SHIFT_CLUTCH_USED_THRESHOLD,
-  PerfectShiftMiss,
-  evaluatePerfectShift,
-} from './perfect-shift.js';
-import type { PerfectShiftOutcome } from './perfect-shift.js';
+  CarstasyMiss,
+  evaluateShiftAndCarstasy,
+} from './carstasy.js';
+import type { ShiftEvaluationOutcome } from './carstasy.js';
 
 /** Clutch engagement below this counts as open, for shift and stall purposes. */
 const CLUTCH_OPEN_THRESHOLD = 0.12;
+
+/** Clutch engagement ceiling below which the engine is still free-revving before bite. */
+const CLUTCH_PRE_BITE_THRESHOLD = 0.2;
+
+/** Minimum driver throttle input while declutched that counts as an intentional rev-match blip. */
+const REV_MATCH_BLIP_THROTTLE_THRESHOLD = 0.1;
 
 /**
  * Speed below which a zero crossing is treated as coming to rest, m/s.
@@ -185,7 +192,8 @@ export interface StepTelemetry {
   stopped: boolean;
   /** Set on the tick facing flipped. */
   facingFlipped: boolean;
-  perfectShift: PerfectShiftOutcome;
+  /** Shift quality grade and Carstasy state evaluation for this tick. */
+  shift: ShiftEvaluationOutcome;
 
   /**
    * Signed distance moved across the road this tick, metres. Negative is up the screen.
@@ -330,7 +338,6 @@ export function stepVehicle(
   // --- 1. Driver intent ----------------------------------------------------
 
   state.effectiveThrottle = advanceThrottle(state.effectiveThrottle, input.throttle, engine, dt);
-  const previousEngineRpm = state.engineRpm;
   const previousClutchEngagement = state.clutchEngagement;
   /*
    * The clutch is held out for the arc, driven rather than left to the player — the
@@ -346,10 +353,20 @@ export function stepVehicle(
   const hasClutchPedal = transmissionHasClutchPedal(transmission.type);
   const needsClutchToShift = transmissionNeedsClutchToShift(transmission.type);
   const canStall = transmissionCanStall(transmission.type);
+  const shiftDurationSeconds = transmission.shiftDurationSeconds ?? 0;
+  const previousShiftActuationSeconds = state.shiftActuationRemainingSeconds;
+
+  state.shiftActuationRemainingSeconds = Math.max(0, state.shiftActuationRemainingSeconds - dt);
+
+  const autoShiftReleaseActive =
+    !hasClutchPedal &&
+    shiftDurationSeconds > 0 &&
+    state.shiftActuationRemainingSeconds > shiftDurationSeconds * 0.5;
   const autoCouplingPedal =
     !hasClutchPedal &&
     state.gear !== NEUTRAL_GEAR &&
-    ((Math.abs(state.velocityMs) < 1.2 && input.throttle < 0.05) ||
+    (autoShiftReleaseActive ||
+      (Math.abs(state.velocityMs) < 1.2 && input.throttle < 0.05) ||
       (input.brake > 0.1 && state.engineRpm < engine.idleRpm + 250))
       ? 1
       : 0;
@@ -396,10 +413,35 @@ export function stepVehicle(
     // again and there is no way to tell whether it was ever used.
     state.shiftUsedClutch =
       !needsClutchToShift || state.clutchEngagement <= SHIFT_CLUTCH_USED_THRESHOLD;
+    state.shiftLiftedThrottle = !needsClutchToShift || input.throttle <= 0.65;
+    state.shiftHitRevLimiter = state.gearHitRevLimiter;
+    state.gearHitRevLimiter = false;
+    state.revLimiterSecondsInGear = 0;
+    state.rpmRateAtShift = Math.max(0, state.engineRpmRatePerSecond);
+    state.shiftPreBiteEngineRpm = state.engineRpm;
+    state.shiftBlippedThrottle =
+      state.clutchEngagement <= CLUTCH_PRE_BITE_THRESHOLD &&
+      input.throttle >= REV_MATCH_BLIP_THROTTLE_THRESHOLD;
     gearChangeCrunched = needsClutchToShift && !state.shiftUsedClutch;
     // Measure this shift's clutch time, not the previous one's.
     state.shiftClutchOpenSeconds = state.clutchOpenSeconds;
     state.gear = gearChange.gear;
+    if (!needsClutchToShift && shiftDurationSeconds > 0 && state.gear !== NEUTRAL_GEAR) {
+      state.shiftActuationRemainingSeconds = shiftDurationSeconds;
+    }
+  } else if (
+    state.shiftFromGear !== NEUTRAL_GEAR &&
+    state.clutchEngagement < CLUTCH_CLOSED_THRESHOLD
+  ) {
+    if (input.throttle <= 0.65) {
+      state.shiftLiftedThrottle = true;
+    }
+    if (
+      state.clutchEngagement <= CLUTCH_PRE_BITE_THRESHOLD &&
+      input.throttle >= REV_MATCH_BLIP_THROTTLE_THRESHOLD
+    ) {
+      state.shiftBlippedThrottle = true;
+    }
   }
 
   /*
@@ -588,17 +630,51 @@ export function stepVehicle(
   if (energyStarved) state.engineRunning = false;
 
   /*
-   * Four independent reasons the engine cannot make everything its curve promises,
-   * multiplied into one number: what boost is in the manifold, how hot it is, how thin
-   * the air is today (§10a), and whether there is enough left in the tank to run
-   * properly. The curve stays the only source of engine *character*; this is only how
-   * much of that character is available right now.
+   * Engine combustion torque scaling: boost, heat derate, ambient air density, limp mode,
+   * plus electronic governors (factory top-speed limiter, traction control, and torque
+   * management during clutchless shift actuation). The curve remains the sole source of
+   * engine character.
    */
   const heatDerate = engineHeatDerate(state.engineTemperatureC, model.thermal);
   const energyScale = energyPowerScale(state.energyMj, model.energy);
   const airScale = airDensityTorqueFactor(model.powertrain, ambientTemperatureC);
+
+  let speedLimiterScale = 1;
+  if (
+    engine.speedLimiterKph !== undefined &&
+    engine.speedLimiterKph !== null &&
+    engine.speedLimiterKph > 0
+  ) {
+    const limiterMs = engine.speedLimiterKph / 3.6;
+    const forwardMs = forwardSpeedMs(state.velocityMs, state.facing);
+    if (forwardMs >= limiterMs) {
+      speedLimiterScale = 0;
+    } else if (forwardMs > limiterMs - 1.5) {
+      speedLimiterScale = (limiterMs - forwardMs) / 1.5;
+    }
+  }
+
+  const tcsThreshold = tyres.peakSlipRatio * 1.15;
+  const tcsScale =
+    model.electronics?.tractionControl && state.slipRatio > tcsThreshold
+      ? Math.max(0.25, 1 - (state.slipRatio - tcsThreshold) * 4)
+      : 1;
+
+  // Torque management briefly trims engine torque while an automatic/DCT/sequential box
+  // swaps ratios on an upshift so revs drop cleanly instead of flaring against an open
+  // coupling. Downshifts keep full throttle authority so the driver can rev-match blip.
+  const isUpshiftInFlight = state.shiftFromGear >= 1 && state.gear > state.shiftFromGear;
+  const shiftTorqueCutScale =
+    state.shiftActuationRemainingSeconds > 0 && isUpshiftInFlight ? 0.15 : 1;
+
   const engineTorqueScale =
-    heatDerate * energyScale * airScale * boostTorqueScale(model.induction, state.boostBar);
+    heatDerate *
+    energyScale *
+    airScale *
+    boostTorqueScale(model.induction, state.boostBar) *
+    speedLimiterScale *
+    tcsScale *
+    shiftTorqueCutScale;
 
   const engineTerms = computeEngineTorque(engine, {
     rpm: state.engineRpm,
@@ -609,6 +685,19 @@ export function stepVehicle(
     addedTorqueNm: nitrous.torqueNm,
   });
   state.revLimiterLatched = engineTerms.revLimiterLatched;
+  if (
+    state.revLimiterLatched &&
+    state.gear !== NEUTRAL_GEAR &&
+    state.clutchEngagement >= CLUTCH_CLOSED_THRESHOLD
+  ) {
+    state.revLimiterSecondsInGear += dt;
+    if (state.revLimiterSecondsInGear >= REV_LIMITER_GRACE_SECONDS) {
+      state.gearHitRevLimiter = true;
+    }
+  } else if (!state.revLimiterLatched && state.engineRpm < engine.redlineRpm * 0.75) {
+    state.gearHitRevLimiter = false;
+    state.revLimiterSecondsInGear = 0;
+  }
 
   // --- 3. Tyre force from the state at the start of the tick ---------------
 
@@ -703,6 +792,8 @@ export function stepVehicle(
    * a few seconds after backing off, and nobody has to be told why.
    */
   const brakeFadeScale = brakeFade(state.brakeTemperatureC, model.thermal);
+  const absActive =
+    (model.electronics?.abs ?? false) && !input.handbrake && !turnaroundBraking;
   const brakes = computeBrakeTorques(
     chassis,
     tyres,
@@ -713,11 +804,26 @@ export function stepVehicle(
     grip.peakFrictionCoefficient,
     brakeFadeScale,
     grip.slidingGripRatio,
+    absActive,
   );
+
+  // When ABS is active on a foot-brake stop, cap driven-axle brake torque at 95% of
+  // peak braking grip (and relieve pressure further if the wheel slips past peak) so
+  // the tyre stays near peak braking deceleration instead of locking up.
+  let effectiveDrivenBrakeTorqueNm = brakes.drivenAxleTorqueNm;
+  if (absActive && effectiveDrivenBrakeTorqueNm > 0) {
+    const absMaxTorqueNm = grip.peakFrictionCoefficient * axleLoads.drivenN * tyres.radiusM * 0.95;
+    if (effectiveDrivenBrakeTorqueNm > absMaxTorqueNm) {
+      effectiveDrivenBrakeTorqueNm = absMaxTorqueNm;
+    }
+    if (slipRatio < -tyres.peakSlipRatio) {
+      effectiveDrivenBrakeTorqueNm *= 0.65;
+    }
+  }
 
   const brakeTorqueNm = applyBrakeToWheel(
     state.wheelAngularVelocity,
-    brakes.drivenAxleTorqueNm,
+    effectiveDrivenBrakeTorqueNm,
     wheelInertiaKgM2,
     dt,
   );
@@ -740,14 +846,14 @@ export function stepVehicle(
    * coasting, declutched or stalled.
    */
   const rewardActive =
-    state.perfectShiftRewardSeconds > 0 &&
+    state.carstasyRewardSeconds > 0 &&
     state.engineRunning &&
     state.effectiveThrottle >= 0.2 &&
     state.clutchEngagement >= CLUTCH_CLOSED_THRESHOLD &&
     totalRatio !== 0 &&
     !gearChange.changed;
   const rewardTorqueNm = rewardActive
-    ? state.perfectShiftRewardTorqueNm * Math.sign(totalRatio)
+    ? state.carstasyRewardTorqueNm * Math.sign(totalRatio)
     : 0;
 
   const externalWheelTorqueNm =
@@ -779,6 +885,7 @@ export function stepVehicle(
   );
 
 
+  const rpmBeforeIntegration = state.engineRpm;
   if (solution.synchronizeEngineToWheels && totalRatio !== 0) {
     // Rigid constraint: derive engine speed rather than integrating it, so the two
     // sides cannot drift apart tick by tick. Capped at 1.25x maxRpm so extreme money-
@@ -795,6 +902,24 @@ export function stepVehicle(
       dt,
       engine,
     );
+  }
+  if (
+    !gearChange.changed &&
+    state.gear !== NEUTRAL_GEAR &&
+    state.clutchEngagement >= CLUTCH_CLOSED_THRESHOLD &&
+    dt > 0
+  ) {
+    const instantRate = (state.engineRpm - rpmBeforeIntegration) / dt;
+    state.engineRpmRatePerSecond =
+      state.engineRpmRatePerSecond * 0.75 + Math.max(0, instantRate) * 0.25;
+  } else if (gearChange.changed || state.gear === NEUTRAL_GEAR) {
+    state.engineRpmRatePerSecond = 0;
+  }
+  if (
+    state.shiftFromGear !== NEUTRAL_GEAR &&
+    state.clutchEngagement <= CLUTCH_PRE_BITE_THRESHOLD
+  ) {
+    state.shiftPreBiteEngineRpm = state.engineRpm;
   }
 
   // Body forces. The non-driven axle brakes the chassis directly, since its rotation
@@ -1080,32 +1205,33 @@ export function stepVehicle(
     spinTurns: state.direction.spinTurns,
   });
 
-  const perfectShift = evaluatePerfectShift(state, model, input, {
+  const shift = evaluateShiftAndCarstasy(state, model, input, {
     gearChanged: gearChange.changed,
     previousClutchEngagement,
     deltaSeconds: dt,
     engineTorqueScale,
-    preLockupEngineRpm: previousEngineRpm,
+    preLockupEngineRpm: state.shiftPreBiteEngineRpm,
+    previousShiftActuationSeconds,
   });
-  state.perfectShiftRewardSeconds = perfectShift.rewardSecondsRemaining;
-  state.perfectShiftRewardTorqueNm = perfectShift.rewardWheelTorqueNm;
-  state.shiftTorqueDeficitNms = perfectShift.accumulatedDeficitNms;
-  state.perfectShiftCount = perfectShift.totalCount;
+  state.carstasyRewardSeconds = shift.rewardSecondsRemaining;
+  state.carstasyRewardTorqueNm = shift.rewardWheelTorqueNm;
+  state.shiftTorqueDeficitNms = shift.accumulatedDeficitNms;
+  state.carstasyCount = shift.totalCarstasyCount;
 
   // A crisp Carstasy upshift on a turbocharged build keeps the compressor spooled
   // across the gear change instead of dumping into full lag.
-  if (perfectShift.awarded && model.induction.peakBoostBar > 0) {
+  if (shift.carstasyAwarded && model.induction.peakBoostBar > 0) {
     const syncBoost = targetBoostBar(model.induction, state.engineRpm, 1);
     state.boostBar = Math.max(state.boostBar, syncBoost * 0.8);
   }
 
-  // Disarm once the shift is actually finished (graded on clutch close, crunched, or
+  // Disarm once the shift is actually finished (graded on completion, crunched, or
   // downshifted). Do not disarm mid-flight while the clutch is still open so everyday
   // shifts (`normal` / `good` / `perfect` / `bad`) always receive a grade on release.
   if (
-    perfectShift.awarded ||
-    perfectShift.grade !== null ||
-    perfectShift.missReason === PerfectShiftMiss.NotAnUpshift
+    shift.carstasyAwarded ||
+    shift.grade !== null ||
+    shift.carstasyMissReason === CarstasyMiss.NotAnUpshift
   ) {
     state.shiftFromGear = NEUTRAL_GEAR;
   }
@@ -1239,7 +1365,7 @@ export function stepVehicle(
       started,
       stopped,
       facingFlipped: directionResult.facingFlipped,
-      perfectShift,
+      shift,
       lateralMovedM: state.lateralM - lateralBefore,
       laneChangeRefused,
       lateralSpeedMs,

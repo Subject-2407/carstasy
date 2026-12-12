@@ -22,7 +22,7 @@ export * from './degradation.js';
 export * from './slipstream.js';
 export * from './lane.js';
 export * from './direction.js';
-export * from './perfect-shift.js';
+export * from './carstasy.js';
 export * from './state.js';
 export * from './step.js';
 export * from './collision.js';

@@ -18,6 +18,7 @@ import {
   resolveTotalRatio,
   solveDriveline,
   transmissionCanStall,
+  transmissionCarstasyRecoveryScale,
   transmissionHasClutchPedal,
   transmissionNeedsClutchToShift,
   wheelOmegaForEngineRpm,
@@ -93,16 +94,18 @@ describe('applyGearChange', () => {
   it('walks up and down the whole sequence', () => {
     let gear = REVERSE_GEAR;
     const visited = [gear];
-    for (let i = 0; i < 8; i++) {
+    const topGear = tx.forwardRatios.length;
+    for (let i = 0; i < topGear + 2; i++) {
       gear = applyGearChange(tx, gear, 0, { ...NO_CHANGE, shiftUp: true }).gear;
       visited.push(gear);
     }
-    expect(visited).toEqual([-1, 0, 1, 2, 3, 4, 5, 6, 6]);
+    expect(visited).toEqual([-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 8]);
   });
 
   it('refuses to shift above top gear or below reverse', () => {
-    const up = applyGearChange(tx, 6, 30, { ...NO_CHANGE, shiftUp: true });
-    expect(up).toEqual({ gear: 6, changed: false, refused: true });
+    const topGear = tx.forwardRatios.length;
+    const up = applyGearChange(tx, topGear, 30, { ...NO_CHANGE, shiftUp: true });
+    expect(up).toEqual({ gear: topGear, changed: false, refused: true });
 
     const down = applyGearChange(tx, REVERSE_GEAR, 0, { ...NO_CHANGE, shiftDown: true });
     expect(down.refused).toBe(true);
@@ -531,5 +534,46 @@ describe('transmission hardware capabilities', () => {
     }
     expect(state.engineRunning).toBe(true);
     expect(state.engineRpm).toBeGreaterThanOrEqual(autoModel.engine.stallRpm);
+  });
+
+  it('scales Carstasy recovery realistically across transmission hardware types', () => {
+    expect(
+      transmissionCarstasyRecoveryScale({ ...model.transmission, type: TransmissionType.Manual }),
+    ).toBe(1);
+    expect(
+      transmissionCarstasyRecoveryScale({
+        ...model.transmission,
+        type: TransmissionType.Sequential,
+      }),
+    ).toBe(1);
+    expect(
+      transmissionCarstasyRecoveryScale({
+        ...model.transmission,
+        type: TransmissionType.DualClutch,
+      }),
+    ).toBe(0.85);
+    expect(
+      transmissionCarstasyRecoveryScale({
+        ...model.transmission,
+        type: TransmissionType.Automatic,
+        hasSequentialMode: true,
+      }),
+    ).toBe(0.5);
+    expect(
+      transmissionCarstasyRecoveryScale({
+        ...model.transmission,
+        type: TransmissionType.Automatic,
+        hasSequentialMode: false,
+      }),
+    ).toBe(0);
+    expect(
+      transmissionCarstasyRecoveryScale({ ...model.transmission, type: TransmissionType.Cvt }),
+    ).toBe(0);
+    expect(
+      transmissionCarstasyRecoveryScale({
+        ...model.transmission,
+        type: TransmissionType.SingleSpeed,
+      }),
+    ).toBe(0);
   });
 });

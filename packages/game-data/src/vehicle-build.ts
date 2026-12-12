@@ -58,7 +58,8 @@ import type {
   VehicleSetup,
   VehicleSetupLimits,
 } from '@carstasy/shared-types';
-import { clamp, clamp01, samplePiecewiseLinear } from '@carstasy/utilities';
+import { clamp, clamp01 } from '@carstasy/utilities';
+import { deriveMaxCarstasySlipRatio, deriveOptimalShiftFraction } from './carstasy.js';
 import { getPart, hasPart } from './parts/index.js';
 import { BODY_SPRITE_LAYER, getPartSlotInfo } from './parts/slots.js';
 import { classForTotalRating, computeVehicleRatings } from './ratings.js';
@@ -179,6 +180,7 @@ interface Accumulated {
     finalDriveTrim?: SetupRange;
   };
   tyreCompound?: TyreCompound;
+  removeSpeedLimiter: boolean;
 }
 
 const scaleOf = (acc: Accumulated, key: string): number => acc.scale.get(key) ?? 1;
@@ -190,11 +192,13 @@ function accumulate(parts: readonly PartDefinition[]): Accumulated {
     delta: new Map(),
     replacements: {},
     limits: {},
+    removeSpeedLimiter: false,
   };
 
   for (const part of parts) {
-    const { replace, scale, delta, setupLimits } = part.effects;
+    const { replace, scale, delta, setupLimits, removeSpeedLimiter } = part.effects;
     if (replace !== undefined) Object.assign(acc.replacements, replace);
+    if (removeSpeedLimiter === true) acc.removeSpeedLimiter = true;
     if (scale !== undefined) {
       for (const [key, value] of Object.entries(scale)) {
         if (typeof value === 'number') acc.scale.set(key, scaleOf(acc, key) * value);
@@ -257,6 +261,11 @@ function applyEngine(base: EngineSpec, acc: Accumulated): EngineSpec {
     throttleResponseSeconds:
       base.throttleResponseSeconds * scaleOf(acc, 'throttleResponseTime'),
     idleGovernorTorqueNm: base.idleGovernorTorqueNm,
+    ...(acc.removeSpeedLimiter
+      ? { speedLimiterKph: null }
+      : base.speedLimiterKph !== undefined
+        ? { speedLimiterKph: base.speedLimiterKph }
+        : {}),
   };
 }
 
@@ -281,53 +290,6 @@ function extendCurve(
   return [...curve, { rpm: redlineRpm, torqueNm: extendedTorque }];
 }
 
-/**
- * Derive the mean wheel-torque crossover RPM across adjacent forward gears as a fraction
- * of redline, clamped inside `(0.5, 1 - tolerance)` so the shift window never sits past
- * the rev limiter.
- */
-function deriveOptimalShiftFraction(
-  engine: EngineSpec,
-  transmission: TransmissionSpec,
-  rpmToleranceFraction: number,
-): number {
-  const ratios = transmission.forwardRatios;
-  if (ratios.length < 2 || engine.redlineRpm <= 0) return 0.95;
-
-  const sampleTorque = (rpm: number): number =>
-    samplePiecewiseLinear(
-      engine.torqueCurve,
-      rpm,
-      (point) => point.rpm,
-      (point) => point.torqueNm,
-    );
-
-  let sum = 0;
-  let count = 0;
-  const startRpm = Math.max(engine.idleRpm + 500, engine.redlineRpm * 0.4);
-  for (let i = 0; i < ratios.length - 1; i++) {
-    const a = ratios[i] as number;
-    const b = ratios[i + 1] as number;
-    if (a <= 0 || b <= 0) continue;
-    let crossing = engine.redlineRpm;
-    for (let rpm = startRpm; rpm <= engine.redlineRpm; rpm += 25) {
-      const inCurrent = sampleTorque(rpm) * a;
-      const inNext = sampleTorque(rpm * (b / a)) * b;
-      if (inNext >= inCurrent) {
-        crossing = rpm;
-        break;
-      }
-    }
-    sum += crossing;
-    count++;
-  }
-
-  if (count === 0) return 0.95;
-  const meanFraction = sum / count / engine.redlineRpm;
-  const upperBound = Math.max(0.75, 0.998 - rpmToleranceFraction);
-  return clamp(meanFraction, 0.55, upperBound);
-}
-
 function applyTransmission(base: TransmissionSpec, acc: Accumulated): TransmissionSpec {
   const ratioScale = scaleOf(acc, 'gearRatios');
   return {
@@ -344,17 +306,27 @@ function applyTransmission(base: TransmissionSpec, acc: Accumulated): Transmissi
       base.drivetrainEfficiency * scaleOf(acc, 'drivetrainEfficiency'),
     ),
     drivelineInertiaKgM2: base.drivelineInertiaKgM2 * scaleOf(acc, 'drivelineInertia'),
+    ...(base.hasSequentialMode !== undefined ? { hasSequentialMode: base.hasSequentialMode } : {}),
+    ...(base.shiftDurationSeconds !== undefined
+      ? { shiftDurationSeconds: base.shiftDurationSeconds }
+      : {}),
   };
 }
 
-function applyTyres(base: TyreSpec, acc: Accumulated, setup: VehicleSetup): TyreSpec {
+function applyTyres(
+  base: TyreSpec,
+  acc: Accumulated,
+  setup: VehicleSetup,
+  defaultSetup: VehicleSetup,
+): TyreSpec {
   /*
    * Tyre pressure, as the one setup value with a genuinely two-sided trade. Above the
-   * reference it rolls easier and grips less; below it grips more and drags. Real, small,
-   * and something a player can feel over a long run rather than a slider that only ever
-   * wants to be at one end.
+   * model's showroom pressure it rolls easier and grips less; below it grips more and
+   * drags. Measured against `defaultSetup.tyrePressureBar` (just like ride height uses
+   * `defaultSetup.rideHeightM`) so every car's stock tyre spec is honoured at its own
+   * door-jamb inflation spec without silent drift.
    */
-  const pressureOffset = setup.tyrePressureBar - TYRE_REFERENCE_PRESSURE_BAR;
+  const pressureOffset = setup.tyrePressureBar - defaultSetup.tyrePressureBar;
   const pressureGrip = 1 - pressureOffset * TYRE_PRESSURE_GRIP_PER_BAR;
   const pressureRolling = 1 - pressureOffset * TYRE_PRESSURE_ROLLING_PER_BAR;
 
@@ -370,6 +342,7 @@ function applyTyres(base: TyreSpec, acc: Accumulated, setup: VehicleSetup): Tyre
     rollingResistanceCoefficient:
       base.rollingResistanceCoefficient * scaleOf(acc, 'rollingResistance') * pressureRolling,
     ...(compound !== undefined ? { compound } : {}),
+    ...(base.size !== undefined ? { size: base.size } : {}),
   };
 }
 
@@ -433,6 +406,7 @@ function applyChassis(
     handbrakeTorqueNm: base.handbrakeTorqueNm * scaleOf(acc, 'handbrakeTorque'),
     bodyLengthM: base.bodyLengthM,
     bodyHeightM: base.bodyHeightM,
+    ...(base.bodyWidthM !== undefined ? { bodyWidthM: base.bodyWidthM } : {}),
     structuralToughness: base.structuralToughness * scaleOf(acc, 'toughness'),
   };
 }
@@ -705,7 +679,9 @@ export function formatTransmissionLabel(transmission: TransmissionSpec): string 
     case 'manual':
       return `${speeds}-Speed Manual`;
     case 'automatic':
-      return `${speeds}-Speed Auto`;
+      return transmission.hasSequentialMode === true
+        ? `${speeds}-Speed Auto (Sequential)`
+        : `${speeds}-Speed Auto`;
     case 'dual_clutch':
       return `${speeds}-Speed DCT`;
     case 'sequential':
@@ -771,7 +747,12 @@ export function resolveVehicleBuild(
     ...geared,
     finalDriveRatio: geared.finalDriveRatio * setup.finalDriveTrim,
   };
-  const tyres = applyTyres(acc.replacements.tyres ?? model.tyres, acc, setup);
+  const tyres = applyTyres(
+    acc.replacements.tyres ?? model.tyres,
+    acc,
+    setup,
+    model.defaultSetup,
+  );
   const chassis = applyChassis(
     model.chassis,
     acc,
@@ -782,7 +763,7 @@ export function resolveVehicleBuild(
   );
 
   const rpmToleranceFraction =
-    model.perfectShift.rpmToleranceFraction * scaleOf(acc, 'shiftWindow');
+    model.carstasy.rpmToleranceFraction * scaleOf(acc, 'shiftWindow');
   const powertrainChanged =
     acc.replacements.engine !== undefined ||
     acc.replacements.transmission !== undefined ||
@@ -790,10 +771,16 @@ export function resolveVehicleBuild(
     scaleOf(acc, 'gearRatios') !== 1;
   const optimalRpmFraction = powertrainChanged
     ? deriveOptimalShiftFraction(engine, transmission, rpmToleranceFraction)
-    : model.perfectShift.optimalRpmFraction;
+    : model.carstasy.optimalRpmFraction;
 
-  const perfectShift = {
-    ...model.perfectShift,
+  const tyresChanged =
+    acc.replacements.tyres !== undefined || scaleOf(acc, 'tyrePeakSlip') !== 1;
+  const maxSlipRatio = tyresChanged
+    ? deriveMaxCarstasySlipRatio(tyres)
+    : model.carstasy.maxSlipRatio;
+
+  const carstasy = {
+    ...model.carstasy,
     /*
      * A part may only make the window easier to *find*, never more rewarding to hit.
      * Buying a wider window is buying a more forgiving gearbox; buying a larger payout
@@ -801,7 +788,8 @@ export function resolveVehicleBuild(
      */
     optimalRpmFraction,
     rpmToleranceFraction,
-    maxClutchOpenSeconds: model.perfectShift.maxClutchOpenSeconds * scaleOf(acc, 'shiftWindow'),
+    maxSlipRatio,
+    maxClutchOpenSeconds: model.carstasy.maxClutchOpenSeconds * scaleOf(acc, 'shiftWindow'),
   };
 
   const ratings = computeVehicleRatings({
@@ -821,7 +809,7 @@ export function resolveVehicleBuild(
     engine,
     transmission,
     tyres,
-    perfectShift,
+    carstasy,
     powertrain,
     induction,
     differential,

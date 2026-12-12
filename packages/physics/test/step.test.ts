@@ -8,7 +8,14 @@ import {
   VehicleMotionState,
 } from '@carstasy/shared-types';
 import type { InputFrame, VehicleModel } from '@carstasy/shared-types';
-import { FIXED_TIMESTEP_SECONDS, LANE_SPACING_M, VEHICLE_SEDAN_001 } from '@carstasy/game-data';
+import {
+  FIXED_TIMESTEP_SECONDS,
+  LANE_SPACING_M,
+  VEHICLE_SEDAN_001,
+  fitPart,
+  getPart,
+  resolveVehicleBuild,
+} from '@carstasy/game-data';
 import { metresPerSecondToKph } from '@carstasy/utilities';
 import { DRY_ASPHALT_ENVIRONMENT } from '../src/surface.js';
 import type { VehicleEnvironment } from '../src/surface.js';
@@ -24,6 +31,15 @@ import { stepVehicle } from '../src/step.js';
 import type { StepTelemetry } from '../src/step.js';
 
 const model = VEHICLE_SEDAN_001;
+// 6-speed manual fixture (without electronic assists) for testing 3-pedal clutch stalling,
+// feathering, crunching and raw wheelspin physics.
+const manualModel: VehicleModel = {
+  ...resolveVehicleBuild(
+    VEHICLE_SEDAN_001,
+    fitPart(VEHICLE_SEDAN_001.stockParts, getPart('part_gearbox_sport')),
+  ).model,
+  electronics: { abs: false, tractionControl: false },
+};
 const DT = FIXED_TIMESTEP_SECONDS;
 const DRY: VehicleEnvironment = { ...DRY_ASPHALT_ENVIRONMENT };
 const ICE: VehicleEnvironment = { surface: 'ice', gripMultiplier: 1, slopeRatio: 0 };
@@ -36,11 +52,12 @@ function run(
   input: Partial<InputFrame>,
   seconds: number,
   environment: VehicleEnvironment = DRY,
+  vehicleModel: VehicleModel = model,
 ): { state: VehicleSimState; telemetry: StepTelemetry } {
   let current = state;
   let telemetry!: StepTelemetry;
   for (let i = 0; i < Math.round(seconds / DT); i++) {
-    const result = stepVehicle(current, frame(input), model, environment, DT);
+    const result = stepVehicle(current, frame(input), vehicleModel, environment, DT);
     current = result.state;
     telemetry = result.telemetry;
   }
@@ -48,8 +65,8 @@ function run(
 }
 
 /** A car stopped in first with the clutch pedal down, ready to pull away. */
-const readyToLaunch = (rpm = 2200) =>
-  createVehicleSimState(model, { gear: 1, clutchEngagement: 0, engineRpm: rpm });
+const readyToLaunch = (rpm = 2200, vehicleModel: VehicleModel = model) =>
+  createVehicleSimState(vehicleModel, { gear: 1, clutchEngagement: 0, engineRpm: rpm });
 
 describe('idling', () => {
   it('holds idle in neutral and does not move', () => {
@@ -93,18 +110,24 @@ describe('launching', () => {
     expect(state.drivelineState).toBe(DrivelineState.Locked);
   });
 
-  it('spins the tyres on a full-throttle launch, and that costs acceleration', () => {
+  it('spins the tyres on a full-throttle launch without TCS, and that costs acceleration', () => {
     // The car is traction limited in first, which is what makes throttle control matter.
-    const flat = run(readyToLaunch(3000), { throttle: 1, clutch: 0 }, 1.5);
-    expect(Math.abs(flat.state.slipRatio)).toBeGreaterThan(model.tyres.peakSlipRatio);
+    const flat = run(readyToLaunch(3000, manualModel), { throttle: 1, clutch: 0 }, 1.5, DRY, manualModel);
+    expect(Math.abs(flat.state.slipRatio)).toBeGreaterThan(manualModel.tyres.peakSlipRatio);
     expect(flat.telemetry.gripUtilisation).toBeGreaterThan(0.5);
   });
 });
 
 describe('stalling and restarting', () => {
   it('stalls when the clutch is dumped at idle with no throttle', () => {
-    // A Phase 1 exit criterion.
-    const { state } = run(readyToLaunch(model.engine.idleRpm), { clutch: 0 }, 1.5);
+    // A Phase 1 exit criterion (3-pedal manual transmission).
+    const { state } = run(
+      readyToLaunch(manualModel.engine.idleRpm, manualModel),
+      { clutch: 0 },
+      1.5,
+      DRY,
+      manualModel,
+    );
     expect(state.engineRunning).toBe(false);
     expect(state.motionState).toBe(VehicleMotionState.Stalled);
   });
@@ -112,45 +135,48 @@ describe('stalling and restarting', () => {
   it('survives a clumsy launch above idle with throttle', () => {
     // "Forgiving but stallable": the clutch takes real time to clamp, so the engine
     // gets a chance to catch up.
-    const { state } = run(readyToLaunch(1800), { clutch: 0, throttle: 0.7 }, 2);
+    const { state } = run(
+      readyToLaunch(1800, manualModel),
+      { clutch: 0, throttle: 0.7 },
+      2,
+      DRY,
+      manualModel,
+    );
     expect(state.engineRunning).toBe(true);
     expect(state.velocityMs).toBeGreaterThan(1);
   });
 
   it('rewards feathering the clutch over dumping it', () => {
-    /*
-     * The heart of "forgiving but stallable". At 1000 rpm and 40% throttle, dropping the
-     * pedal kills the engine while easing it up over 0.8 s pulls away cleanly. The
-     * forgiveness is in the technique being simple and always available, not in the
-     * mistake being free.
-     *
-     * This used to be stated at 1200 rpm and 40%, and that operating point survives now.
-     * The reason is worth recording rather than re-tuning around: the tyre model used to
-     * switch its damping off past peak slip, which is *always* the case at a standstill
-     * because slip is measured against a floored reference speed. The wheel speed then
-     * oscillated during the launch, and some of what stalled the engine at 1200 rpm was
-     * that oscillation dragging it down rather than the clutch. With the step stabilised
-     * the engine dips to 388 rpm there and catches — genuinely marginal, which is a bad
-     * place to pin a test. The stall region itself is unchanged and starts just below.
-     */
-    const dumped = run(readyToLaunch(1000), { throttle: 0.4, clutch: 0 }, 4);
+    const dumped = run(
+      readyToLaunch(850, manualModel),
+      { throttle: 0.4, clutch: 0 },
+      4,
+      DRY,
+      manualModel,
+    );
     expect(dumped.state.engineRunning).toBe(false);
 
-    let feathered = readyToLaunch(1000);
+    let feathered = readyToLaunch(850, manualModel);
     for (let i = 0; i < 240; i++) {
       // Ease the pedal up over 0.8 s instead of dropping it.
       const pedal = Math.max(0, 1 - i / 48);
-      feathered = stepVehicle(feathered, frame({ throttle: 0.4, clutch: pedal }), model, DRY, DT).state;
+      feathered = stepVehicle(
+        feathered,
+        frame({ throttle: 0.4, clutch: pedal }),
+        manualModel,
+        DRY,
+        DT,
+      ).state;
     }
     expect(feathered.engineRunning).toBe(true);
     expect(feathered.velocityMs).toBeGreaterThan(2);
   });
 
   it('reports the stall on the tick it happens, once', () => {
-    let state = readyToLaunch(model.engine.idleRpm);
+    let state = readyToLaunch(manualModel.engine.idleRpm, manualModel);
     let stalls = 0;
     for (let i = 0; i < 200; i++) {
-      const result = stepVehicle(state, frame({ clutch: 0 }), model, DRY, DT);
+      const result = stepVehicle(state, frame({ clutch: 0 }), manualModel, DRY, DT);
       if (result.telemetry.stalled) stalls++;
       state = result.state;
     }
@@ -158,34 +184,34 @@ describe('stalling and restarting', () => {
   });
 
   it('drags the car to a halt when stalled in gear rather than coasting', () => {
-    const rolling = createVehicleSimState(model, {
+    const rolling = createVehicleSimState(manualModel, {
       gear: 3,
       clutchEngagement: 1,
       velocityMs: 15,
-      wheelAngularVelocity: 15 / model.tyres.radiusM,
+      wheelAngularVelocity: 15 / manualModel.tyres.radiusM,
       engineRunning: false,
       engineRpm: 0,
     });
-    const { state } = run(rolling, {}, 4);
+    const { state } = run(rolling, {}, 4, DRY, manualModel);
     expect(state.velocityMs).toBeLessThan(15);
   });
 
   it('restarts with the clutch held down', () => {
-    let state = run(readyToLaunch(model.engine.idleRpm), { clutch: 0 }, 1.5).state;
+    let state = run(
+      readyToLaunch(manualModel.engine.idleRpm, manualModel),
+      { clutch: 0 },
+      1.5,
+      DRY,
+      manualModel,
+    ).state;
     expect(state.engineRunning).toBe(false);
 
-    const restarted = run(state, { clutch: 1, startEngine: true }, 2);
+    const restarted = run(state, { clutch: 1, startEngine: true }, 2, DRY, manualModel);
     expect(restarted.state.engineRunning).toBe(true);
-    expect(restarted.state.engineRpm).toBeGreaterThan(model.engine.idleRpm - 40);
+    expect(restarted.state.engineRpm).toBeGreaterThan(manualModel.engine.idleRpm - 40);
   });
 
   it('switches a running engine off at the key', () => {
-    /*
-     * The other half of the ignition, and for a long time the missing half: nothing in
-     * the sim could take an engine from running to stopped except stalling it, so a
-     * parked car idled forever and the control looked broken to anybody who had not
-     * first botched a clutch.
-     */
     const idling = createVehicleSimState(model);
     expect(idling.engineRunning).toBe(true);
 
@@ -195,33 +221,25 @@ describe('stalling and restarting', () => {
   });
 
   it('takes the car’s power with it when the key goes off', () => {
-    /*
-     * The half of an ignition that is not the engine. A switched-off car has no
-     * headlights, no brake lights and no underglow, and the renderer asks exactly this
-     * question — without it, every parked car in the area lit up at dusk and a car you
-     * had just switched off kept its lamps burning.
-     */
     const { state } = run(createVehicleSimState(model), { startEngine: true }, 0.1);
     expect(state.engineRunning).toBe(false);
     expect(state.electricalOn).toBe(false);
   });
 
   it('keeps the lights on through a stall', () => {
-    /*
-     * The distinction the electrical bit exists for. A stall leaves the key in run, so
-     * the car still has power — going dark at a junction because you fluffed a clutch
-     * would be both wrong and, at night, genuinely disorienting.
-     */
-    const stalled = run(readyToLaunch(model.engine.idleRpm), { clutch: 0 }, 1.5).state;
+    const stalled = run(
+      readyToLaunch(manualModel.engine.idleRpm, manualModel),
+      { clutch: 0 },
+      1.5,
+      DRY,
+      manualModel,
+    ).state;
     expect(stalled.engineRunning).toBe(false);
     expect(stalled.electricalOn).toBe(true);
   });
 
   it('powers the car up the moment the key moves, caught or not', () => {
-    // The key passes through run to reach the starter, so a crank refused because the
-    // clutch is out still lights the car — which is the only feedback that it did
-    // anything at all.
-    const stalled = createVehicleSimState(model, {
+    const stalled = createVehicleSimState(manualModel, {
       gear: 1,
       clutchEngagement: 1,
       engineRunning: false,
@@ -231,25 +249,17 @@ describe('stalling and restarting', () => {
       false,
     );
 
-    const { state, telemetry } = run(stalled, { startEngine: true }, 0.5);
+    const { state, telemetry } = run(stalled, { startEngine: true }, 0.5, DRY, manualModel);
     expect(telemetry.started).toBe(false);
     expect(state.electricalOn).toBe(true);
   });
 
   it('does not flap while the key is held down', () => {
-    /*
-     * The bug an ignition read off the *level* would have: at 60 Hz a held key toggles
-     * sixty times a second and the engine ends up on or off by the parity of however
-     * many ticks the player happened to hold it for. Two seconds is a hundred and twenty
-     * of them, and the answer has to be "off" and not a coin flip.
-     */
     const { state } = run(createVehicleSimState(model), { startEngine: true }, 2);
     expect(state.engineRunning).toBe(false);
   });
 
   it('starts again on the next turn of the key', () => {
-    // Off, let go, on. A second press is a second edge, and the car is in neutral, so
-    // there is nothing stopping the starter.
     const off = run(createVehicleSimState(model), { startEngine: true }, 0.5).state;
     expect(off.engineRunning).toBe(false);
 
@@ -260,45 +270,35 @@ describe('stalling and restarting', () => {
   });
 
   it('keeps cranking while the key is held until the clutch is far enough down', () => {
-    /*
-     * Why the starter cannot read the edge. The clutch pedal takes about a third of a
-     * second to travel far enough for `canStartEngine` to allow a crank, so on the one
-     * tick the key moves the answer is still no — and an edge-only starter would give up
-     * there and do nothing, which is exactly what a player stamping the clutch and
-     * pressing the key would see.
-     */
-    const stalled = createVehicleSimState(model, {
+    const stalled = createVehicleSimState(manualModel, {
       gear: 1,
       clutchEngagement: 1,
       engineRunning: false,
       engineRpm: 0,
     });
-    const firstTick = run(stalled, { clutch: 1, startEngine: true }, DT);
+    const firstTick = run(stalled, { clutch: 1, startEngine: true }, DT, DRY, manualModel);
     expect(firstTick.telemetry.started, 'the clutch has not travelled yet').toBe(false);
 
-    const { state } = run(stalled, { clutch: 1, startEngine: true }, 1);
+    const { state } = run(stalled, { clutch: 1, startEngine: true }, 1, DRY, manualModel);
     expect(state.engineRunning).toBe(true);
   });
 
   it('refuses the starter with the clutch out and a gear engaged', () => {
-    // Cranking a car in gear with the clutch up would launch it forward.
-    const stalled = createVehicleSimState(model, {
+    const stalled = createVehicleSimState(manualModel, {
       gear: 1,
       clutchEngagement: 1,
       engineRunning: false,
       engineRpm: 0,
     });
-    const { state, telemetry } = run(stalled, { startEngine: true }, 0.5);
+    const { state, telemetry } = run(stalled, { startEngine: true }, 0.5, DRY, manualModel);
     expect(telemetry.started).toBe(false);
     expect(state.engineRunning).toBe(false);
   });
 });
 
 describe('gears', () => {
-  it('accelerates through all six gears on a flat strip', () => {
-    // The headline Phase 1 exit criterion.
-    let state = readyToLaunch();
-    let elapsed = 0;
+  it('accelerates through all six gears on a manual gearbox', () => {
+    let state = readyToLaunch(2200, manualModel);
     const gearsUsed = new Set<number>();
 
     for (let i = 0; i < 60 * 45; i++) {
@@ -306,24 +306,42 @@ describe('gears', () => {
       const input = shift
         ? { throttle: 1, clutch: 1, shiftUp: state.clutchEngagement < 0.3 }
         : { throttle: 1, clutch: 0 };
-      state = stepVehicle(state, frame(input), model, DRY, DT).state;
+      state = stepVehicle(state, frame(input), manualModel, DRY, DT).state;
       gearsUsed.add(state.gear);
-      elapsed += DT;
     }
 
     expect([...gearsUsed].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(metresPerSecondToKph(state.velocityMs)).toBeGreaterThan(150);
   });
 
-  it('reports a crunch when a gear is changed without the clutch', () => {
-    const rolling = createVehicleSimState(model, {
+  it('accelerates cleanly through its 8-speed automatic sequential gears', () => {
+    let state = createVehicleSimState(model, { gear: 1, engineRpm: 2000 });
+    const gearsUsed = new Set<number>();
+
+    for (let i = 0; i < 60 * 45; i++) {
+      // Shift at 5800 rpm so 5th->6th happens before the 225 km/h electronic governor.
+      const canShift =
+        state.shiftActuationRemainingSeconds <= 0 &&
+        state.clutchEngagement > 0.9 &&
+        state.engineRpm > 5800 &&
+        state.gear < 6;
+      state = stepVehicle(state, frame({ throttle: 1, shiftUp: canShift }), model, DRY, DT).state;
+      gearsUsed.add(state.gear);
+    }
+
+    expect([...gearsUsed].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(metresPerSecondToKph(state.velocityMs)).toBeGreaterThan(200);
+  });
+
+  it('reports a crunch when a gear is changed without the clutch on a manual gearbox', () => {
+    const rolling = createVehicleSimState(manualModel, {
       gear: 2,
       clutchEngagement: 1,
       velocityMs: 15,
-      wheelAngularVelocity: 15 / model.tyres.radiusM,
+      wheelAngularVelocity: 15 / manualModel.tyres.radiusM,
       engineRpm: 4000,
     });
-    const result = stepVehicle(rolling, frame({ throttle: 1, shiftUp: true }), model, DRY, DT);
+    const result = stepVehicle(rolling, frame({ throttle: 1, shiftUp: true }), manualModel, DRY, DT);
     expect(result.telemetry.gearChanged).toBe(true);
     expect(result.telemetry.gearChangeCrunched).toBe(true);
     // Still happens: the player is never stuck in a gear.
@@ -331,10 +349,15 @@ describe('gears', () => {
   });
 
   it('reports a refusal when a shift is impossible', () => {
-    const topGear = createVehicleSimState(model, { gear: 6, clutchEngagement: 1, velocityMs: 50 });
+    const topGearIndex = model.transmission.forwardRatios.length;
+    const topGear = createVehicleSimState(model, {
+      gear: topGearIndex,
+      clutchEngagement: 1,
+      velocityMs: 50,
+    });
     const result = stepVehicle(topGear, frame({ shiftUp: true }), model, DRY, DT);
     expect(result.telemetry.gearChangeRefused).toBe(true);
-    expect(result.state.gear).toBe(6);
+    expect(result.state.gear).toBe(topGearIndex);
   });
 
   it('coasts in neutral with the engine free', () => {
@@ -1171,7 +1194,7 @@ describe('telemetry', () => {
       expect(Number.isFinite(value)).toBe(true);
     }
     expect(telemetry.grip.surface).toBe('asphalt');
-    expect(telemetry.perfectShift.window.centreRpm).toBeGreaterThan(0);
+    expect(telemetry.shift.carstasyWindow.centreRpm).toBeGreaterThan(0);
   });
 
   it('keeps axle loads summing to the vehicle weight', () => {
@@ -1230,5 +1253,76 @@ describe('numerical health', () => {
     const snapshot = JSON.parse(JSON.stringify(before));
     stepVehicle(before, frame({ throttle: 1, clutch: 0 }), model, DRY, DT);
     expect(JSON.parse(JSON.stringify(before))).toEqual(snapshot);
+  });
+});
+
+describe('electronics and governors', () => {
+  it('enforces the factory electronic speed limiter and lifts it when ungoverned', () => {
+    const start = createVehicleSimState(model, {
+      gear: 6,
+      clutchEngagement: 1,
+      velocityMs: 55,
+      wheelAngularVelocity: 55 / model.tyres.radiusM,
+    });
+    const governed = run(start, { throttle: 1 }, 60, DRY, model).state;
+    const governedKph = metresPerSecondToKph(governed.velocityMs);
+    expect(governedKph).toBeGreaterThan(220);
+    expect(governedKph).toBeLessThanOrEqual(226);
+
+    const ungovernedModel: VehicleModel = {
+      ...model,
+      engine: { ...model.engine, speedLimiterKph: null },
+    };
+    const ungoverned = run(start, { throttle: 1 }, 60, DRY, ungovernedModel).state;
+    expect(metresPerSecondToKph(ungoverned.velocityMs)).toBeGreaterThan(governedKph + 2);
+  });
+
+  it('uses traction control to curb excessive launch wheelspin', () => {
+    const noTcsModel: VehicleModel = {
+      ...model,
+      electronics: { abs: true, tractionControl: false },
+    };
+    const start = createVehicleSimState(model, { gear: 1, clutchEngagement: 0, engineRpm: 3500 });
+    let maxSlipWithTcs = 0;
+    let maxSlipWithoutTcs = 0;
+    let withTcs = start;
+    let withoutTcs = start;
+
+    for (let i = 0; i < 90; i++) {
+      withTcs = stepVehicle(withTcs, frame({ throttle: 1 }), model, DRY, DT).state;
+      withoutTcs = stepVehicle(withoutTcs, frame({ throttle: 1 }), noTcsModel, DRY, DT).state;
+      maxSlipWithTcs = Math.max(maxSlipWithTcs, Math.abs(withTcs.slipRatio));
+      maxSlipWithoutTcs = Math.max(maxSlipWithoutTcs, Math.abs(withoutTcs.slipRatio));
+    }
+
+    expect(maxSlipWithTcs).toBeLessThan(maxSlipWithoutTcs);
+  });
+
+  it('uses ABS to prevent driven-wheel lockup during a panic stop', () => {
+    const noAbsModel: VehicleModel = {
+      ...model,
+      electronics: { abs: false, tractionControl: true },
+    };
+    const start = createVehicleSimState(model, {
+      gear: 3,
+      clutchEngagement: 1,
+      velocityMs: 30,
+      wheelAngularVelocity: 30 / model.tyres.radiusM,
+    });
+    let worstAbsSlip = 0;
+    let worstNoAbsSlip = 0;
+    let withAbs = start;
+    let withoutAbs = start;
+
+    for (let i = 0; i < 60; i++) {
+      withAbs = stepVehicle(withAbs, frame({ brake: 1 }), model, DRY, DT).state;
+      withoutAbs = stepVehicle(withoutAbs, frame({ brake: 1 }), noAbsModel, DRY, DT).state;
+      worstAbsSlip = Math.min(worstAbsSlip, withAbs.slipRatio);
+      worstNoAbsSlip = Math.min(worstNoAbsSlip, withoutAbs.slipRatio);
+    }
+
+    // Without ABS the front wheels lock hard toward -1.0; ABS keeps braking slip controlled.
+    expect(worstNoAbsSlip).toBeLessThan(-0.4);
+    expect(worstAbsSlip).toBeGreaterThan(worstNoAbsSlip);
   });
 });

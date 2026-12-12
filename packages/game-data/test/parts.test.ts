@@ -264,7 +264,7 @@ describe('no universally best build (§7A)', () => {
     }
   });
 
-  it('never lets a part pay out more for a perfect shift', () => {
+  it('never lets a part pay out more for a Carstasy shift', () => {
     // A part may make the window easier to *find* and never more rewarding to hit; buying
     // the payout would be buying skill.
     for (const part of PART_CATALOGUE) {
@@ -346,12 +346,23 @@ describe('resolving a build', () => {
 
     /*
      * And the other half of the V8's story: it revs four hundred lower than the engine it
-     * replaced, so on the factory gearing it runs out of road speed *earlier* than stock
-     * despite making half as much torque again. Buying it and stopping there is a slower
-     * car; buying it and gearing for it is the build. Exactly the "sweet spot depends on
-     * what else you did" shape §7A.2 asks for.
+     * replaced, so on a gear-limited short-ratio box it runs out of road speed *earlier*
+     * than the factory four despite making over twice the torque. Buying it without matching
+     * the gearing leaves speed on the table — the "sweet spot depends on what else you did"
+     * shape §7A.2 asks for.
      */
-    expect(v8.model.ratings.topSpeed).toBeLessThan(stock.model.ratings.topSpeed);
+    const closeStock = resolveVehicleBuild(
+      VEHICLE_SEDAN_001,
+      fitPart(VEHICLE_SEDAN_001.stockParts, getPart('part_gearbox_close_ratio')),
+    );
+    const closeV8 = resolveVehicleBuild(
+      VEHICLE_SEDAN_001,
+      fitPart(
+        fitPart(VEHICLE_SEDAN_001.stockParts, getPart('part_gearbox_close_ratio')),
+        getPart('part_engine_5_0_v8'),
+      ),
+    );
+    expect(closeV8.model.ratings.topSpeed).toBeLessThan(closeStock.model.ratings.topSpeed);
   });
 
   it('reflects forced induction in top-speed and power ratings', () => {
@@ -398,14 +409,14 @@ describe('resolving a build', () => {
     expect(taller.model.ratings.topSpeed).toBeGreaterThan(stockTrim.model.ratings.topSpeed);
   });
 
-  it('recomputes the optimal perfect-shift RPM fraction when the powertrain changes', () => {
+  it('recomputes the optimal Carstasy RPM fraction when the powertrain changes', () => {
     const v8 = resolveVehicleBuild(
       VEHICLE_SEDAN_001,
       fitPart(VEHICLE_SEDAN_001.stockParts, getPart('part_engine_5_0_v8')),
     );
-    expect(v8.model.perfectShift.optimalRpmFraction).toBeGreaterThan(0.55);
+    expect(v8.model.carstasy.optimalRpmFraction).toBeGreaterThan(0.55);
     expect(
-      v8.model.perfectShift.optimalRpmFraction + v8.model.perfectShift.rpmToleranceFraction,
+      v8.model.carstasy.optimalRpmFraction + v8.model.carstasy.rpmToleranceFraction,
     ).toBeLessThan(1);
   });
 

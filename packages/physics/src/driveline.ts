@@ -48,6 +48,44 @@ export function transmissionCanStall(type: TransmissionType): boolean {
   return type === TransmissionType.Manual || type === TransmissionType.Sequential;
 }
 
+/**
+ * Multiplier applied to `CarstasySpec.torqueRecoveryFraction` by gearbox hardware.
+ *
+ * Keeps the golden `Carstasy!` feeling alive on every manually-commanded gearbox while
+ * preserving an honest skill/reward hierarchy:
+ * - `manual` / `sequential` (dog-box): `1.0` — full recovery (3-pedal skill or race dog-box).
+ * - `dual_clutch`: `0.85` — crisp paddle-shift feedback on an already minimal-loss shift.
+ * - `automatic` with `hasSequentialMode`: `0.5` — rewarding `M +/-` shift timing without
+ *   matching the full ceiling of a 3-pedal manual.
+ * - plain `automatic` (no sequential select), `cvt`, `single_speed`: `0` — no `Carstasy!`.
+ */
+export function transmissionCarstasyRecoveryScale(transmission: TransmissionSpec): number {
+  switch (transmission.type) {
+    case TransmissionType.Manual:
+    case TransmissionType.Sequential:
+      return 1;
+    case TransmissionType.DualClutch:
+      return 0.85;
+    case TransmissionType.Automatic:
+      return transmission.hasSequentialMode === true ? 0.5 : 0;
+    case TransmissionType.Cvt:
+    case TransmissionType.SingleSpeed:
+      return 0;
+  }
+}
+
+/**
+ * Multiplier applied to `CarstasySpec.rpmToleranceFraction` by gearbox hardware.
+ *
+ * A 3-pedal manual demands coordinating clutch timing, throttle lift, and shift RPM
+ * together, so it keeps the full baseline tolerance (`1.0`). Clutchless and TCU-assisted
+ * gearboxes handle the clutch and torque cut automatically, leaving RPM timing as the
+ * sole manual skill — so their unmarked Carstasy bullseye is tighter (`0.6`).
+ */
+export function transmissionCarstasyToleranceScale(transmission: TransmissionSpec): number {
+  return transmissionNeedsClutchToShift(transmission.type) ? 1 : 0.6;
+}
+
 const RAD_PER_SECOND_PER_RPM = Math.PI / 30;
 const RPM_PER_RAD_PER_SECOND = 30 / Math.PI;
 

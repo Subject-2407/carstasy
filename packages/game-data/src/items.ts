@@ -21,6 +21,10 @@ import type {
   ItemId,
   PartDefinition,
   PartId,
+  PartKitDefinition,
+  PartKitEntry,
+  PartTier,
+  VehicleModelId,
 } from '@carstasy/shared-types';
 import { getPart, hasPart } from './parts/index.js';
 
@@ -111,9 +115,127 @@ export const CONSUMABLE_ITEMS: readonly ItemDefinition[] = Object.freeze([
   },
 ]);
 
-const authoredById = new Map<ItemId, ItemDefinition>(
-  CONSUMABLE_ITEMS.map((item) => [item.id, item]),
-);
+// ---------------------------------------------------------------------------
+// Openable parts kits
+// ---------------------------------------------------------------------------
+
+/**
+ * Build a `PartKitDefinition` whose mass and bundled price are derived directly from its
+ * constituent catalogue parts (with a 10% kit discount), so kit numbers never drift when
+ * individual part data is updated.
+ */
+function definePartKit(spec: {
+  id: ItemId;
+  displayName: string;
+  description: string;
+  tier: PartTier;
+  kitCategory: string;
+  iconAssetId: string | null;
+  contents: readonly PartKitEntry[];
+}): PartKitDefinition {
+  let massKg = 0;
+  let totalCredits = 0;
+  for (const entry of spec.contents) {
+    const qty = entry.quantity ?? 1;
+    const part = getPart(entry.partId);
+    massKg += part.massKg * qty;
+    totalCredits += part.priceCredits * qty;
+  }
+  return Object.freeze({
+    id: spec.id,
+    kind: ItemKind.Kit,
+    displayName: spec.displayName,
+    description: spec.description,
+    tier: spec.tier,
+    kitCategory: spec.kitCategory,
+    massKg: Number(massKg.toFixed(1)),
+    maxStack: 1,
+    iconAssetId: spec.iconAssetId,
+    priceCredits: Math.round(totalCredits * 0.9),
+    contents: Object.freeze(spec.contents.map((entry) => Object.freeze({ ...entry }))),
+  });
+}
+
+/**
+ * Curated openable parts kits.
+ *
+ * Adding a new kit (e.g. a suspension, brake, or body kit) is purely additive data here;
+ * pickup, world crate rendering, inventory `Open` action, and overflow-to-ground handling
+ * all read this registry generically.
+ */
+export const PART_KITS: readonly PartKitDefinition[] = Object.freeze([
+  definePartKit({
+    id: 'kit_performance_street',
+    displayName: 'Street Performance Engine Kit',
+    description:
+      'Matched bolt-on breathing and fuelling bundle: cold-air intake, sport exhaust, shorty headers, street ECU tune, and uprated fuel pump.',
+    tier: 3,
+    kitCategory: 'performance',
+    iconAssetId: null,
+    contents: [
+      { partId: 'part_intake_cold_air' },
+      { partId: 'part_exhaust_sport' },
+      { partId: 'part_headers_shorty' },
+      { partId: 'part_ecu_street_tune' },
+      { partId: 'part_fuel_system_uprated_pump' },
+    ],
+  }),
+  definePartKit({
+    id: 'kit_performance_track',
+    displayName: 'Track Performance Engine Kit',
+    description:
+      'Complete forged turbo engine bundle: cold-air intake, straight-through exhaust, long-tube headers, sport ECU, sport injectors, forged internals, small turbo, and street intercooler.',
+    tier: 4,
+    kitCategory: 'performance',
+    iconAssetId: null,
+    contents: [
+      { partId: 'part_intake_cold_air' },
+      { partId: 'part_exhaust_straight_through' },
+      { partId: 'part_headers_long_tube' },
+      { partId: 'part_ecu_sport_tune' },
+      { partId: 'part_fuel_system_sport_injectors' },
+      { partId: 'part_engine_internals_forged' },
+      { partId: 'part_forced_induction_turbo_small' },
+      { partId: 'part_intercooler_street' },
+    ],
+  }),
+  definePartKit({
+    id: 'kit_performance_race',
+    displayName: 'Race Performance Engine Kit',
+    description:
+      'Full competition twin-turbo engine package: velocity stacks, titanium exhaust, equal-length race headers, race ECU, race fuel system, race forged internals, twin turbos, and front-mount race intercooler.',
+    tier: 5,
+    kitCategory: 'performance',
+    iconAssetId: null,
+    contents: [
+      { partId: 'part_intake_velocity_stack' },
+      { partId: 'part_exhaust_titanium' },
+      { partId: 'part_headers_equal_length_race' },
+      { partId: 'part_ecu_race_tune' },
+      { partId: 'part_fuel_system_race' },
+      { partId: 'part_engine_internals_race_forged' },
+      { partId: 'part_forced_induction_twin_turbo' },
+      { partId: 'part_intercooler_race' },
+    ],
+  }),
+]);
+
+const kitsById = new Map<ItemId, PartKitDefinition>(PART_KITS.map((kit) => [kit.id, kit]));
+
+/** Look up an openable parts kit by id, or `null` if not a kit. */
+export function getPartKit(id: ItemId): PartKitDefinition | null {
+  return kitsById.get(id) ?? null;
+}
+
+/** Whether an item id refers to an openable parts kit. */
+export function isPartKit(id: ItemId): boolean {
+  return kitsById.has(id);
+}
+
+const authoredById = new Map<ItemId, ItemDefinition>([
+  ...CONSUMABLE_ITEMS.map((item): [ItemId, ItemDefinition] => [item.id, item]),
+  ...PART_KITS.map((kit): [ItemId, ItemDefinition] => [kit.id, kit]),
+]);
 
 // ---------------------------------------------------------------------------
 // Parts as items
@@ -193,6 +315,7 @@ export function addToInventory(
   itemId: ItemId,
   quantity: number,
   capacityKg: number,
+  sourceVehicleModelId?: VehicleModelId,
 ): { entries: readonly InventoryEntry[]; added: number; overflow: number } {
   const item = getItem(itemId);
   if (item === null || quantity <= 0) return { entries, added: 0, overflow: quantity };
@@ -205,7 +328,13 @@ export function addToInventory(
 
   const next = entries.map((entry) => ({ ...entry }));
   for (const entry of next) {
-    if (entry.itemId !== itemId || remaining === 0) continue;
+    if (
+      entry.itemId !== itemId ||
+      entry.sourceVehicleModelId !== sourceVehicleModelId ||
+      remaining === 0
+    ) {
+      continue;
+    }
     const room = item.maxStack - entry.quantity;
     if (room <= 0) continue;
     const moved = Math.min(room, remaining);
@@ -214,7 +343,11 @@ export function addToInventory(
   }
   while (remaining > 0) {
     const moved = Math.min(item.maxStack, remaining);
-    next.push({ itemId, kind: item.kind, quantity: moved });
+    const created: InventoryEntry =
+      sourceVehicleModelId !== undefined
+        ? { itemId, kind: item.kind, quantity: moved, sourceVehicleModelId }
+        : { itemId, kind: item.kind, quantity: moved };
+    next.push(created);
     remaining -= moved;
   }
 
@@ -232,12 +365,15 @@ export function removeFromInventory(
   entries: readonly InventoryEntry[],
   itemId: ItemId,
   quantity: number,
+  sourceVehicleModelId?: VehicleModelId,
 ): { entries: readonly InventoryEntry[]; removed: number } {
   let remaining = quantity;
   const next: InventoryEntry[] = [];
 
   for (const entry of entries) {
-    if (entry.itemId !== itemId || remaining === 0) {
+    const matchesOrigin =
+      sourceVehicleModelId === undefined || entry.sourceVehicleModelId === sourceVehicleModelId;
+    if (entry.itemId !== itemId || !matchesOrigin || remaining === 0) {
       next.push(entry);
       continue;
     }
@@ -247,6 +383,44 @@ export function removeFromInventory(
   }
 
   return { entries: next, removed: quantity - remaining };
+}
+
+/**
+ * Open one parts kit from the bag and unpack its constituent parts into inventory.
+ *
+ * Pure bag arithmetic shared by client prediction and future server authority. Any part
+ * that would exceed `capacityKg` is returned in `overflow` so the caller can drop it on
+ * the ground rather than silently losing it.
+ */
+export function openPartKit(
+  entries: readonly InventoryEntry[],
+  kitId: ItemId,
+  capacityKg: number,
+): {
+  entries: readonly InventoryEntry[];
+  opened: boolean;
+  added: readonly PartId[];
+  overflow: readonly PartId[];
+} {
+  const kit = getPartKit(kitId);
+  if (kit === null) return { entries, opened: false, added: [], overflow: [] };
+
+  const removed = removeFromInventory(entries, kitId, 1);
+  if (removed.removed === 0) return { entries, opened: false, added: [], overflow: [] };
+
+  let current = removed.entries;
+  const added: PartId[] = [];
+  const overflow: PartId[] = [];
+
+  for (const item of kit.contents) {
+    const qty = item.quantity ?? 1;
+    const res = addToInventory(current, item.partId, qty, capacityKg);
+    current = res.entries;
+    for (let i = 0; i < res.added; i++) added.push(item.partId);
+    for (let i = 0; i < res.overflow; i++) overflow.push(item.partId);
+  }
+
+  return { entries: current, opened: true, added, overflow };
 }
 
 /** How many of something the bag holds. */

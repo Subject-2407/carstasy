@@ -34,7 +34,7 @@ describe('the vehicle interview', () => {
       'engine',
       'transmission',
       'tyres',
-      'perfectShift',
+      'carstasy',
       'powertrain',
       'induction',
       'differential',

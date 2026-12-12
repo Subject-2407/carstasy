@@ -104,7 +104,7 @@ export class DrivingScene extends Phaser.Scene {
 
   /** Juice / VFX state */
   private smokeEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
-  private lastPerfectShiftCount = 0;
+  private lastCarstasyCount = 0;
   private lastFrame: import('@carstasy/shared-types').InputFrame | null = null;
 
   constructor() {
@@ -522,10 +522,10 @@ export class DrivingScene extends Phaser.Scene {
       }
     }
 
-    // Perfect Shift Screen Shake
-    if (this.simState.perfectShiftCount > this.lastPerfectShiftCount) {
+    // Carstasy State Screen Shake
+    if (this.simState.carstasyCount > this.lastCarstasyCount) {
       this.cameras.main.shake(80, 0.005);
-      this.lastPerfectShiftCount = this.simState.perfectShiftCount;
+      this.lastCarstasyCount = this.simState.carstasyCount;
     }
 
     this.engineAudio?.update(
@@ -593,7 +593,7 @@ export class DrivingScene extends Phaser.Scene {
      * "Carstasy!" cue rides the same channel while a reward is live, which is the
      * cheapest possible version of it until VFX arrive.
      */
-    const cue = state.perfectShiftRewardSeconds > 0 ? colour('ui_accent_02') : colour('white_02');
+    const cue = state.carstasyRewardSeconds > 0 ? colour('ui_accent_02') : colour('white_02');
     DrivingScene.eachPanel(this.car, (panel) => panel.setTint(cue));
 
     // NPC car

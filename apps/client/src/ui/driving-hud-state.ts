@@ -6,13 +6,30 @@
  * when everything aligns inside the true peak-power sweet spot.
  */
 
-import { PerfectShiftMiss, ShiftGrade } from '@carstasy/physics';
+import { CarstasyMiss, ShiftGrade } from '@carstasy/physics';
+import type { DrivelineState, GearIndex, TransmissionSpec } from '@carstasy/shared-types';
+import type { TransmissionMode } from '../game/player-settings.js';
 
 export type HudBannerTone = 'plain' | 'blue' | 'good' | 'warn' | 'bad' | 'accent' | 'gold';
 
 export interface HudBanner {
   text: string;
   tone: HudBannerTone;
+}
+
+/** Animated shift-grade toast rendered above the top edge of the bottom HUD bar. */
+export interface ShiftFeedbackPopup {
+  grade: ShiftGrade;
+  /** Primary uppercase headline (e.g. `CARSTASY!`, `PERFECT SHIFT!`, `BAD SHIFT`). */
+  title: string;
+  /** Optional secondary detail line (e.g. `WHEELSPIN`, `HIT REV LIMITER`, `PEAK SHIFT`). */
+  subtitle: string | null;
+  /** Seconds elapsed since this feedback appeared. */
+  elapsedS: number;
+  /** Total hold duration in seconds. */
+  durationS: number;
+  /** Normalized `0..1` lifecycle progress (`0` = start, `1` = end). */
+  progress: number;
 }
 
 export interface DrivingHudSnapshot {
@@ -26,8 +43,8 @@ export interface DrivingHudSnapshot {
   revLimiterLatched: boolean;
   /** True only while a true hidden Carstasy surge is active (not everyday Good/Perfect). */
   carstasyActive: boolean;
-  perfectShiftRewardSeconds: number;
-  perfectShiftArmed: boolean;
+  carstasyRewardSeconds: number;
+  carstasyArmed: boolean;
   engineRunning: boolean;
   fuelFraction: number;
   hasFuelTank: boolean;
@@ -51,38 +68,158 @@ export interface DrivingHudSnapshot {
   shiftUpFlashS: number;
   /** Remaining flash seconds (`> 0`) after a shift-down input fired. */
   shiftDownFlashS: number;
+  /** Current engaged gear (`-1` = R, `0` = N, `1..forwardGearCount`). */
+  gear: GearIndex;
+  /** Number of forward gears on the fitted transmission. */
+  forwardGearCount: number;
+  /** Current clutch/driveline coupling state (`open`, `slipping`, `locked`). */
+  drivelineState: DrivelineState;
+  /** Short uppercase label for the car's physical transmission hardware (e.g. `8-SPD AUTO (SEQ)`). */
+  transmissionLabel: string;
+  /** Gameplay driving shift assist mode (`manual` vs `auto`), shown separately from car hardware. */
+  transmissionMode: TransmissionMode;
+  /** Whether the car's physical gearbox exposes a driver clutch pedal. */
+  hasClutchPedal: boolean;
+  /** Factory electronics fitted on the car. */
+  hasAbs: boolean;
+  hasTractionControl: boolean;
+  /** True while factory ABS is actively modulating braking slip. */
+  absActive: boolean;
+  /** True while factory TCS is actively cutting torque for wheelspin. */
+  tcsActive: boolean;
+  /** Signed driven-wheel longitudinal slip ratio (`+` wheelspin, `-` brake lockup). */
+  slipRatio: number;
+  /** Peak longitudinal grip slip ratio for the fitted tyres (from `tyres.peakSlipRatio`). */
+  peakSlipRatio: number;
+  /** Active animated shift-grade popup above the HUD bar, or `null` when idle. */
+  shiftFeedback: ShiftFeedbackPopup | null;
   banner: HudBanner;
 }
 
+/**
+ * Compact uppercase pixel-font label for the vehicle's physical transmission hardware.
+ * Kept distinct from the player's `Manual` / `Auto` driving assist setting.
+ */
+export function formatHudTransmissionType(transmission: TransmissionSpec): string {
+  const speeds = transmission.forwardRatios.length;
+  switch (transmission.type) {
+    case 'manual':
+      return `${speeds}-SPD MANUAL`;
+    case 'automatic':
+      return transmission.hasSequentialMode === true
+        ? `${speeds}-SPD AUTO (SEQ)`
+        : `${speeds}-SPD AUTO`;
+    case 'dual_clutch':
+      return `${speeds}-SPD DCT`;
+    case 'sequential':
+      return `${speeds}-SPD SEQ`;
+    case 'cvt':
+      return 'CVT';
+    case 'single_speed':
+      return '1-SPD EV';
+  }
+}
+
 /** How long an everyday shift grade stays readable on the HUD, seconds. */
-export const SHIFT_FEEDBACK_HOLD_S = 1.35;
+export const SHIFT_FEEDBACK_HOLD_S = 0.95;
+
+/** Display duration for the showcase `Carstasy!` emblem, seconds. */
+export const CARSTASY_FEEDBACK_HOLD_S = 1.15;
 
 /** Backward-compatible alias for tests/callers. */
 export const MISS_COACHING_HOLD_S = SHIFT_FEEDBACK_HOLD_S;
 
-const MISS_LABELS: Readonly<Record<PerfectShiftMiss, string>> = Object.freeze({
-  [PerfectShiftMiss.ClutchNotUsed]: 'USE CLUTCH',
-  [PerfectShiftMiss.RpmOutsideWindow]: 'RPM OUT OF BAND',
-  [PerfectShiftMiss.ClutchTooSlow]: 'CLUTCH TOO SLOW',
-  [PerfectShiftMiss.ThrottleTooLow]: 'MORE THROTTLE',
-  [PerfectShiftMiss.WheelsSlipping]: 'WHEELSPIN',
-  [PerfectShiftMiss.NotAnUpshift]: 'UPSHIFT ONLY',
+const MISS_LABELS: Readonly<Record<CarstasyMiss, string>> = Object.freeze({
+  [CarstasyMiss.ClutchNotUsed]: 'USE CLUTCH',
+  [CarstasyMiss.HitRevLimiter]: 'HIT REV LIMITER',
+  [CarstasyMiss.RpmOutsideWindow]: 'RPM OUT OF BAND',
+  [CarstasyMiss.ClutchTooSlow]: 'CLUTCH TOO SLOW',
+  [CarstasyMiss.ThrottleTooLow]: 'MORE THROTTLE',
+  [CarstasyMiss.WheelsSlipping]: 'WHEELSPIN',
+  [CarstasyMiss.NotAnUpshift]: 'UPSHIFT ONLY',
+  [CarstasyMiss.NoThrottleLift]: 'LIFT THROTTLE',
+  [CarstasyMiss.EngineOverheating]: 'ENGINE TOO HOT',
 });
 
-/** Turn a physics miss reason enum into a short HUD label. */
-export function formatMissReason(reason: PerfectShiftMiss): string {
+/** Turn a Carstasy miss reason enum into a short HUD label. */
+export function formatMissReason(reason: CarstasyMiss): string {
   return MISS_LABELS[reason] ?? reason.replace(/_/g, ' ').toUpperCase();
 }
 
 export interface HeldShiftFeedback {
   grade: ShiftGrade;
-  reason: PerfectShiftMiss | null;
+  reason: CarstasyMiss | null;
+  elapsedS: number;
+  durationS: number;
 }
 
 /**
- * Latches the latest judged upshift grade (`bad`, `normal`, `good`, `perfect`, `carstasy`)
- * so single-tick physics judgment events stay readable on the HUD, and tracks whether the
- * currently active torque reward belongs to a true hidden `Carstasy!` surge.
+ * Format a held shift feedback record into a structured popup for the above-HUD banner.
+ * Returns `null` for silent `Normal` shifts.
+ */
+export function buildShiftFeedbackPopup(
+  held: HeldShiftFeedback | null,
+): ShiftFeedbackPopup | null {
+  if (held === null) return null;
+  const durationS = Math.max(0.01, held.durationS);
+  const elapsedS = Math.max(0, Math.min(durationS, held.elapsedS));
+  const progress = elapsedS / durationS;
+
+  switch (held.grade) {
+    case ShiftGrade.Carstasy:
+      return {
+        grade: held.grade,
+        title: 'CARSTASY!',
+        subtitle: null,
+        elapsedS,
+        durationS,
+        progress,
+      };
+    case ShiftGrade.Perfect:
+      return {
+        grade: held.grade,
+        title: 'PERFECT SHIFT!',
+        subtitle: null,
+        elapsedS,
+        durationS,
+        progress,
+      };
+    case ShiftGrade.Good:
+      return {
+        grade: held.grade,
+        title: 'GOOD SHIFT',
+        subtitle: null,
+        elapsedS,
+        durationS,
+        progress,
+      };
+    case ShiftGrade.RevMatch:
+      return {
+        grade: held.grade,
+        title: 'REV-MATCH!',
+        subtitle: null,
+        elapsedS,
+        durationS,
+        progress,
+      };
+    case ShiftGrade.Bad:
+      return {
+        grade: held.grade,
+        title: 'BAD SHIFT',
+        subtitle: held.reason !== null ? formatMissReason(held.reason) : null,
+        elapsedS,
+        durationS,
+        progress,
+      };
+    case ShiftGrade.Normal:
+      return null;
+  }
+}
+
+/**
+ * Latches the latest judged shift grade (`bad`, `good`, `perfect`, `rev_match`, `carstasy`)
+ * so single-tick physics judgment events stay readable and animate cleanly above the HUD,
+ * and tracks whether the active torque reward belongs to a true hidden `Carstasy!` surge.
  */
 export class ShiftCoachingTracker {
   private held: HeldShiftFeedback | null = null;
@@ -91,22 +228,36 @@ export class ShiftCoachingTracker {
 
   update(
     grade: ShiftGrade | null,
-    missReason: PerfectShiftMiss | null,
+    missReason: CarstasyMiss | null,
     rewardSecondsRemaining: number,
     deltaSeconds: number,
   ): HeldShiftFeedback | null {
     if (grade === ShiftGrade.Carstasy) {
+      const durationS = CARSTASY_FEEDBACK_HOLD_S;
       this.lastRewardWasCarstasy = true;
-      this.held = { grade: ShiftGrade.Carstasy, reason: null };
-      this.remainingS = Math.max(SHIFT_FEEDBACK_HOLD_S, rewardSecondsRemaining);
+      this.held = { grade: ShiftGrade.Carstasy, reason: null, elapsedS: 0, durationS };
+      this.remainingS = durationS;
       return this.held;
+    }
+
+    if (grade === ShiftGrade.Normal) {
+      // Everyday Normal shifts stay silent on the HUD, clearing any prior stale grade.
+      this.lastRewardWasCarstasy = false;
+      this.held = null;
+      this.remainingS = 0;
+      return null;
     }
 
     if (grade !== null) {
       this.lastRewardWasCarstasy = false;
       const reason =
-        grade === ShiftGrade.Bad && missReason !== PerfectShiftMiss.NotAnUpshift ? missReason : null;
-      this.held = { grade, reason };
+        grade === ShiftGrade.Bad && missReason !== CarstasyMiss.NotAnUpshift ? missReason : null;
+      this.held = {
+        grade,
+        reason,
+        elapsedS: 0,
+        durationS: SHIFT_FEEDBACK_HOLD_S,
+      };
       this.remainingS = SHIFT_FEEDBACK_HOLD_S;
       return this.held;
     }
@@ -115,9 +266,17 @@ export class ShiftCoachingTracker {
       this.lastRewardWasCarstasy = false;
     }
 
-    if (this.remainingS > 0) {
-      this.remainingS = Math.max(0, this.remainingS - Math.max(0, deltaSeconds));
-      if (this.remainingS === 0) this.held = null;
+    if (this.remainingS > 0 && this.held !== null) {
+      const dt = Math.max(0, deltaSeconds);
+      this.remainingS = Math.max(0, this.remainingS - dt);
+      if (this.remainingS === 0) {
+        this.held = null;
+      } else {
+        this.held = {
+          ...this.held,
+          elapsedS: this.held.durationS - this.remainingS,
+        };
+      }
     }
 
     return this.held;
@@ -140,68 +299,20 @@ export class ShiftCoachingTracker {
 }
 
 export interface BannerInputs {
-  rpm: number;
-  shiftLowRpm: number;
-  shiftHighRpm: number;
-  canUpshift: boolean;
   revLimiterLatched: boolean;
-  carstasyActive: boolean;
   engineRunning: boolean;
-  /** Signed vehicle speed, m/s. Shift feedback stays hidden while stopped/stalled. */
-  velocityMs: number;
   fuelFraction: number;
   hasFuelTank: boolean;
   engineTemperatureC: number;
   overheatStartC: number;
   brakeTemperatureC: number;
   brakeFadeStartC: number;
-  heldFeedback: HeldShiftFeedback | null;
-  coachingEnabled: boolean;
 }
 
-/** Pick the single highest-priority status/shift-grade banner for the bottom HUD line. */
+/** Pick the single highest-priority vehicle status alert for the bottom HUD line. */
 export function resolveDrivingBanner(input: BannerInputs): HudBanner {
-  const moving = input.engineRunning && Math.abs(input.velocityMs) >= 1.0;
-
-  if (moving && input.carstasyActive) {
-    return { text: '* CARSTASY! *', tone: 'gold' };
-  }
-
-  const inPowerband =
-    moving &&
-    input.canUpshift &&
-    input.rpm >= input.shiftLowRpm &&
-    input.rpm <= input.shiftHighRpm;
-
-  if (input.coachingEnabled && inPowerband) {
-    return { text: '>> SHIFT <<', tone: 'good' };
-  }
-
   if (input.engineRunning && input.revLimiterLatched) {
     return { text: '!! REDLINE !!', tone: 'bad' };
-  }
-
-  if (moving && input.coachingEnabled && input.heldFeedback !== null) {
-    switch (input.heldFeedback.grade) {
-      case ShiftGrade.Carstasy:
-        return { text: '* CARSTASY! *', tone: 'gold' };
-      case ShiftGrade.Perfect:
-        return { text: 'PERFECT SHIFT!', tone: 'good' };
-      case ShiftGrade.Good:
-        return { text: 'GOOD SHIFT', tone: 'blue' };
-      case ShiftGrade.RevMatch:
-        return { text: 'REV-MATCH!', tone: 'blue' };
-      case ShiftGrade.Normal:
-        return { text: 'NORMAL SHIFT', tone: 'plain' };
-      case ShiftGrade.Bad:
-        return {
-          text:
-            input.heldFeedback.reason !== null
-              ? `BAD SHIFT - ${formatMissReason(input.heldFeedback.reason)}`
-              : 'BAD SHIFT',
-          tone: 'bad',
-        };
-    }
   }
 
   if (input.engineTemperatureC >= input.overheatStartC) {
