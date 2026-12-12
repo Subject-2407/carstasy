@@ -72,6 +72,7 @@
 import Phaser from 'phaser';
 import type { ResolvedSpriteLayer, ResolvedVehicle } from '@carstasy/game-data';
 import {
+  PIXELS_PER_METER,
   VEHICLE_SHADOW_CONTRACT,
   getPaletteColour,
   partSpriteAssetId,
@@ -307,6 +308,9 @@ export class VehicleView {
     const { sprite } = this.build.model;
     const originX = sprite.origin.x / sprite.canvasWidth;
     const originY = sprite.origin.y / sprite.canvasHeight;
+    // Lowering ride height drops the bodywork/cabin over the wheels while the tyres
+    // remain planted on the asphalt at y = 0. Integer-snapped to keep pixels crisp.
+    const dropY = this.bodyDropPx;
 
     /*
      * The shadow goes into the **parent**, not into the car.
@@ -350,17 +354,17 @@ export class VehicleView {
      */
     const backdropKey = backdropTextureKey(this.build.model);
     if (this.scene.textures.exists(backdropKey)) {
-      this.backdrop = this.scene.add.image(0, 0, backdropKey).setOrigin(originX, originY);
+      this.backdrop = this.scene.add.image(0, dropY, backdropKey).setOrigin(originX, originY);
       this.container.add(this.backdrop);
     }
     const cabinKey = cabinTextureKey(this.build.model);
     if (this.scene.textures.exists(cabinKey)) {
-      this.cabin = this.scene.add.image(0, 0, cabinKey).setOrigin(originX, originY);
+      this.cabin = this.scene.add.image(0, dropY, cabinKey).setOrigin(originX, originY);
       this.container.add(this.cabin);
     }
     for (const key of this.occupantKeys) {
       if (!this.scene.textures.exists(key)) continue;
-      const occupant = this.scene.add.image(0, 0, key).setOrigin(originX, originY);
+      const occupant = this.scene.add.image(0, dropY, key).setOrigin(originX, originY);
       this.container.add(occupant);
       this.occupants.push(occupant);
     }
@@ -389,7 +393,7 @@ export class VehicleView {
        */
       if (!this.scene.textures.exists(spec.assetId)) continue;
 
-      const image = this.scene.add.image(0, 0, spec.assetId).setOrigin(originX, originY);
+      const image = this.scene.add.image(0, dropY, spec.assetId).setOrigin(originX, originY);
       if (spec.emissive) image.setBlendMode(Phaser.BlendModes.ADD);
       if (spec.opacity < 1) image.setAlpha(spec.opacity);
       this.container.add(image);
@@ -412,7 +416,7 @@ export class VehicleView {
       const glow =
         spec.slot !== null && LAMP_SLOTS.has(spec.slot)
           ? this.scene.add
-              .image(0, 0, spec.assetId)
+              .image(0, dropY, spec.assetId)
               .setOrigin(originX, originY)
               .setBlendMode(Phaser.BlendModes.ADD)
               .setVisible(false)
@@ -662,36 +666,47 @@ export class VehicleView {
     return this.wheels?.skidding ?? { front: false, rear: false };
   }
 
+  /**
+   * Vertical body drop in native pixels from ride-height tuning (positive = lowered).
+   * Wheels and shadow stay at `y = 0` on the road while the body drops over the arches.
+   */
+  get bodyDropPx(): number {
+    const deltaM = this.build.model.defaultSetup.rideHeightM - this.build.setup.rideHeightM;
+    return Math.round(deltaM * PIXELS_PER_METER);
+  }
+
   /** Where the car's bonnet is, in container-local pixels — where smoke comes from. */
   get bonnetOffsetPx(): { x: number; y: number } {
     const { sprite } = this.build.model;
     const hood = sprite.attachmentPoints.hood;
-    if (hood === undefined) return { x: 0, y: -sprite.canvasHeight / 4 };
-    return { x: hood.x - sprite.origin.x, y: hood.y - sprite.origin.y };
+    if (hood === undefined) return { x: 0, y: -sprite.canvasHeight / 4 + this.bodyDropPx };
+    return { x: hood.x - sprite.origin.x, y: hood.y - sprite.origin.y + this.bodyDropPx };
   }
 
   /** Right-facing local offset of the headlight lens from the ground-contact origin, native px. */
   get headlightOffsetPx(): { x: number; y: number } {
     const { sprite } = this.build.model;
     const pt = sprite.attachmentPoints.headlight ?? sprite.attachmentPoints.front_bumper;
-    if (pt !== undefined) return { x: pt.x - sprite.origin.x, y: pt.y - sprite.origin.y };
-    return { x: Math.round(sprite.canvasWidth * 0.3), y: -Math.round(sprite.canvasHeight * 0.24) };
+    if (pt !== undefined) return { x: pt.x - sprite.origin.x, y: pt.y - sprite.origin.y + this.bodyDropPx };
+    return { x: Math.round(sprite.canvasWidth * 0.3), y: -Math.round(sprite.canvasHeight * 0.24) + this.bodyDropPx };
   }
 
   /** Right-facing local offset of the taillight lens from the ground-contact origin, native px. */
   get taillightOffsetPx(): { x: number; y: number } {
     const { sprite } = this.build.model;
     const pt = sprite.attachmentPoints.taillight ?? sprite.attachmentPoints.rear_bumper;
-    if (pt !== undefined) return { x: pt.x - sprite.origin.x, y: pt.y - sprite.origin.y };
-    return { x: -Math.round(sprite.canvasWidth * 0.3), y: -Math.round(sprite.canvasHeight * 0.26) };
+    if (pt !== undefined) return { x: pt.x - sprite.origin.x, y: pt.y - sprite.origin.y + this.bodyDropPx };
+    return { x: -Math.round(sprite.canvasWidth * 0.3), y: -Math.round(sprite.canvasHeight * 0.26) + this.bodyDropPx };
   }
 
   /** Right-facing local offset of the tailpipe tip from the ground-contact origin, native px. */
   get exhaustOffsetPx(): { x: number; y: number } {
     const { sprite } = this.build.model;
     const pt = sprite.attachmentPoints.exhaust ?? sprite.attachmentPoints.rear_bumper;
-    if (pt !== undefined) return { x: pt.x - sprite.origin.x, y: Math.min(-10, pt.y - sprite.origin.y) };
-    return { x: -Math.round(sprite.canvasWidth * 0.31), y: -14 };
+    if (pt !== undefined) {
+      return { x: pt.x - sprite.origin.x, y: Math.min(-6, pt.y - sprite.origin.y + this.bodyDropPx) };
+    }
+    return { x: -Math.round(sprite.canvasWidth * 0.31), y: Math.min(-6, -14 + this.bodyDropPx) };
   }
 
   /** Current lamp state, read by `DrivingVfx` to drive headlamp cones and brake road glow. */

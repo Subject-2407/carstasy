@@ -71,6 +71,7 @@ import {
   resolveVehicleCollision,
   stepAvatar,
   stepVehicle,
+  transmissionCanStall,
 } from '@carstasy/physics';
 import type {
   AvatarEnvironment,
@@ -139,6 +140,7 @@ import {
   InteractionPrompt,
   VehiclePromptTracker,
   boardingPrompt,
+  engineStartPrompt,
   entrancePrompt,
   exitPrompt,
 } from '../ui/interaction-prompt.js';
@@ -160,7 +162,8 @@ import {
 } from '../ui/vehicle-hud-section.js';
 import { ShiftCoachingTracker } from '../ui/driving-hud-state.js';
 import { getPlayerSettings, onPlayerSettingsChange } from '../game/player-settings.js';
-import { AutoCarstasyDriver } from '../game/auto-carstasy.js';
+import { AutoTransmissionDriver } from '../game/auto-transmission.js';
+import { remapDrivingInput } from '../game/driving-input.js';
 import { ensureLightTextures } from '../world/light-textures.js';
 import { DrivingVfx } from '../world/driving-vfx.js';
 import { AVATAR_SHADOW_TEXTURE_KEY, AvatarView } from '../world/avatar-view.js';
@@ -567,7 +570,7 @@ export class WorldScene extends Phaser.Scene {
   private prompt!: InteractionPrompt;
   private readonly vehiclePrompt = new VehiclePromptTracker();
   private readonly shiftCoaching = new ShiftCoachingTracker();
-  private readonly autoCarstasy = new AutoCarstasyDriver();
+  private readonly autoTransmission = new AutoTransmissionDriver();
   private drivingVfx!: DrivingVfx;
   private disposeSettings: (() => void) | null = null;
   private pendingCarstasyVehicleId: string | null = null;
@@ -576,6 +579,7 @@ export class WorldScene extends Phaser.Scene {
   private lastHandbrakeHeld = false;
   private lastAppliedThrottle = 0;
   private lastAppliedClutch = 0;
+  private lastAppliedSteer = 0;
   private shiftUpFlashS = 0;
   private shiftDownFlashS = 0;
   /**
@@ -2159,14 +2163,22 @@ export class WorldScene extends Phaser.Scene {
        * to avoid.
        */
       const previousPositionM = vehicle.owned.state.positionM;
-      const vehicleFrame = driven
-        ? this.autoCarstasy.apply(
-            frame,
-            vehicle.owned.state,
-            vehicle.owned.simModel,
-            getPlayerSettings().autoCarstasy,
-          )
-        : PARKED_INPUT_FRAME;
+      const settings = getPlayerSettings();
+      let vehicleFrame: InputFrame = PARKED_INPUT_FRAME;
+      if (driven) {
+        const remapped = remapDrivingInput(
+          frame,
+          vehicle.owned.state.facing,
+          settings.drivingLayout,
+        );
+        vehicleFrame = this.autoTransmission.apply(
+          remapped,
+          vehicle.owned.state,
+          vehicle.owned.simModel,
+          settings.transmissionMode === 'auto',
+          FIXED_TIMESTEP_SECONDS,
+        );
+      }
       const result = stepVehicle(
         vehicle.owned.state,
         vehicleFrame,
@@ -2185,17 +2197,22 @@ export class WorldScene extends Phaser.Scene {
         this.lastHandbrakeHeld = vehicleFrame.handbrake;
         this.lastAppliedThrottle = vehicleFrame.throttle;
         this.lastAppliedClutch = vehicleFrame.clutch;
+        this.lastAppliedSteer = vehicleFrame.steer;
         if (vehicleFrame.shiftUp) this.shiftUpFlashS = 0.2;
         else this.shiftUpFlashS = Math.max(0, this.shiftUpFlashS - FIXED_TIMESTEP_SECONDS);
         if (vehicleFrame.shiftDown) this.shiftDownFlashS = 0.2;
         else this.shiftDownFlashS = Math.max(0, this.shiftDownFlashS - FIXED_TIMESTEP_SECONDS);
         this.vehicleTelemetry = result.telemetry;
-        this.shiftCoaching.update(
-          result.telemetry.perfectShift.grade,
-          result.telemetry.perfectShift.missReason,
-          result.state.perfectShiftRewardSeconds,
-          FIXED_TIMESTEP_SECONDS,
-        );
+        if (settings.transmissionMode === 'manual') {
+          this.shiftCoaching.update(
+            result.telemetry.perfectShift.grade,
+            result.telemetry.perfectShift.missReason,
+            result.state.perfectShiftRewardSeconds,
+            FIXED_TIMESTEP_SECONDS,
+          );
+        } else {
+          this.shiftCoaching.reset();
+        }
         if (result.telemetry.perfectShift.awarded) {
           this.pendingCarstasyVehicleId = vehicle.id;
           this.pendingAudioEvents.carstasyLanded = true;
@@ -3468,7 +3485,7 @@ export class WorldScene extends Phaser.Scene {
         ) {
           this.drivingVfx.emitCarstasyAfterimage(
             renderX,
-            renderY,
+            renderY + vehicle.view.bodyDropPx,
             state.facing,
             carDepth,
             vehicle.view.afterimageLayers,
@@ -3529,6 +3546,7 @@ export class WorldScene extends Phaser.Scene {
   /** What pressing use would do, right now. */
   private renderPrompt(deltaSeconds: number): void {
     const riding = isRiding(this.avatar.state);
+    this.overlay?.setDrivingContext(riding);
     const vehicle = riding ? this.riddenVehicle() : null;
     const showExitPrompt = this.vehiclePrompt.update(
       riding && (vehicle?.owned.state.engineRunning ?? false),
@@ -3544,13 +3562,13 @@ export class WorldScene extends Phaser.Scene {
     if (riding) {
       // A stalled engine is the one thing more urgent than the door.
       if (!(vehicle?.owned.state.engineRunning ?? false)) {
-        this.prompt.set({
-          kind: 'vehicle',
-          binding: START_KEY,
-          action: 'START',
-          subject: 'ENGINE',
-          urgent: true,
-        });
+        const gear = vehicle?.owned.state.gear ?? 0;
+        const canStall = vehicle
+          ? transmissionCanStall(vehicle.owned.simModel.transmission.type)
+          : true;
+        this.prompt.set(
+          engineStartPrompt(START_KEY, gear, getPlayerSettings().transmissionMode, canStall),
+        );
       } else {
         this.prompt.set(showExitPrompt ? exitPrompt(USE_KEY, 'CAR') : null);
       }
@@ -3640,7 +3658,7 @@ export class WorldScene extends Phaser.Scene {
       getState: () => this.describedVehicle()?.owned.state ?? null,
       getVehicleId: () => this.describedVehicle()?.id ?? null,
       getRiddenVehicleId: () => this.avatar.vehicleId,
-      getSteerAxis: () => this.controls.axes.steer,
+      getSteerAxis: () => this.lastAppliedSteer,
       getGripUtilisation: () => this.vehicleTelemetry?.gripUtilisation ?? 0,
       getLateralSpeedMs: () => this.vehicleTelemetry?.lateralSpeedMs ?? 0,
     });
