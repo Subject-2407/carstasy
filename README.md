@@ -1,8 +1,21 @@
+<p align="center">
+  <img src="preview/carstasy_logo_transparent.png" alt="Carstasy" width="480" />
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Phaser_3-8B5CF6?style=for-the-badge&logo=javascript&logoColor=white" alt="Phaser 3" />
+  <img src="https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite" />
+  <img src="https://img.shields.io/badge/pnpm-F69220?style=for-the-badge&logo=pnpm&logoColor=white" alt="pnpm" />
+  <img src="https://img.shields.io/badge/Turborepo-EF4444?style=for-the-badge&logo=turborepo&logoColor=white" alt="Turborepo" />
+  <img src="https://img.shields.io/badge/Vitest-6E9F18?style=for-the-badge&logo=vitest&logoColor=white" alt="Vitest" />
+  <img src="https://img.shields.io/badge/Node.js-22+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js 22+" />
+  <img src="https://img.shields.io/badge/Status-Work_In_Progress-F59E0B?style=for-the-badge" alt="Work In Progress" />
+</p>
+
 # Carstasy
 
 A 2D side-view pixel-art open-world driving game built with TypeScript, Phaser 3, and Web Audio. Drive, walk, own and customize modular vehicles, and explore stylized real-world regions running on their real local time and weather with manual transmission and clutch control as a core skill mechanic.
-
-## Status: Work In Progress
 
 ## Preview
 ![Preview](preview/demo.png)
