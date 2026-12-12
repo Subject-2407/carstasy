@@ -201,6 +201,8 @@ export interface PartEffects {
   scale?: PartScales;
   delta?: PartDeltas;
   setupLimits?: PartSetupLimits;
+  /** Clears the engine's factory electronic top-speed governor (e.g. aftermarket ECU tunes). */
+  removeSpeedLimiter?: boolean;
 }
 
 // ---------------------------------------------------------------------------

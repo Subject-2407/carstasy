@@ -27,6 +27,7 @@ import type {
   Facing,
   FuelType,
   GearIndex,
+  InjectionType,
   PartSlot,
   PartSlotGroup,
   SeatRole,
@@ -74,6 +75,13 @@ export interface EngineSpec {
   throttleResponseSeconds: number;
   /** Torque the idle governor may add to hold `idleRpm`, N*m. */
   idleGovernorTorqueNm: number;
+  /**
+   * Optional factory electronic top-speed governor, km/h.
+   *
+   * `null` or `undefined` means ungoverned (limited only by drag or gearing).
+   * ECU tunes can clear this via `PartEffects.removeSpeedLimiter`.
+   */
+  speedLimiterKph?: number | null;
 }
 
 export interface TransmissionSpec {
@@ -93,6 +101,17 @@ export interface TransmissionSpec {
   drivetrainEfficiency: number;
   /** Rotational inertia of gearbox + shafts referred to the wheels, kg*m^2. */
   drivelineInertiaKgM2: number;
+  /**
+   * Whether an automatic or dual-clutch gearbox exposes manual sequential `+/-` gear
+   * selection (e.g. a torque-converter 8AT with sequential shift mode).
+   */
+  hasSequentialMode?: boolean;
+  /**
+   * Mechanical shift actuation time in seconds for clutchless / automatic / DCT /
+   * sequential gear changes (e.g. ~0.35 s torque-converter 8AT, ~0.10 s DCT, ~0.06 s
+   * dog-box sequential).
+   */
+  shiftDurationSeconds?: number;
 }
 
 export interface TyreSpec {
@@ -117,6 +136,8 @@ export interface TyreSpec {
   rollingResistanceCoefficient: number;
   /** Compound family governing surface affinity (wet evacuation, loose-surface bite). */
   compound?: TyreCompound;
+  /** Standard tyre sidewall sizing designation, e.g. `'215/55R17'`. */
+  size?: string;
 }
 
 export interface ChassisSpec {
@@ -138,6 +159,8 @@ export interface ChassisSpec {
   /** Collision box in world metres. */
   bodyLengthM: number;
   bodyHeightM: number;
+  /** Overall vehicle width in metres (for spec cards and frontal-area honesty). */
+  bodyWidthM?: number;
   /**
    * How well the structure survives an impact. `1` is a stock steel monocoque.
    *
@@ -150,30 +173,36 @@ export interface ChassisSpec {
 }
 
 /**
- * The "Carstasy!" perfect-shift window.
+ * The "Carstasy!" state specification — the hidden peak-execution tier above an everyday
+ * Perfect Shift.
  *
- * Every bound is a deterministic function of vehicle state, so the window is
- * *learnable* — the same inputs always produce the same verdict. This is explicitly
- * not a random QTE. Different models tune these differently.
+ * Everyday shift grades (`Bad` / `Normal` / `Good` / `Perfect`) are pure observational
+ * feedback around the car's powerband. Entering the **Carstasy state** requires landing
+ * a Perfect Shift under strict peak-execution constraints (unmarked RPM bullseye, snappy
+ * clutch/shift timing, full throttle commitment, zero wheelspin past peak grip, clean
+ * throttle lift on 3-pedal manuals, and a non-overheating engine).
+ *
+ * Every bound is a deterministic function of vehicle state, so the state is *learnable*
+ * — identical inputs always produce an identical verdict, never a random QTE.
  */
-export interface PerfectShiftSpec {
+export interface CarstasySpec {
   /**
    * Centre of the ideal pre-shift RPM band, as a fraction of the redline.
    * Shifting with engine RPM here maximises area under the torque curve across the
    * ratio change.
    */
   optimalRpmFraction: number;
-  /** Half-width of the RPM band, as a fraction of the redline. */
+  /** Half-width of the unmarked Carstasy RPM bullseye, as a fraction of the redline. */
   rpmToleranceFraction: number;
-  /** Maximum seconds the clutch may be open for the shift to still count. */
+  /** Maximum seconds the clutch may be open for the shift to still trigger Carstasy. */
   maxClutchOpenSeconds: number;
   /** Throttle must be at least this much when the clutch re-engages. */
   minThrottleOnEngage: number;
-  /** Driven-wheel slip ratio must stay under this: no perfect shift while spinning. */
+  /** Driven-wheel slip ratio must stay under this: no Carstasy while spinning. */
   maxSlipRatio: number;
   /** Reward: fraction of the shift's torque interruption that is recovered, `0..1`. */
   torqueRecoveryFraction: number;
-  /** Seconds the recovery boost is applied over. */
+  /** Seconds the Carstasy torque-recovery state lasts. */
   rewardDurationSeconds: number;
 }
 
@@ -197,6 +226,32 @@ export interface PowertrainSpec {
   /** Swept volume in litres. `0` for an electric motor. */
   displacementLitres: number;
   aspiration: Aspiration;
+  /** Valvetrain layout, e.g. `'DOHC 16V VVT-iE'`. */
+  valvetrain?: string;
+  /** Geometric compression ratio, e.g. `13.0`. */
+  compressionRatio?: number;
+  /** Fuel delivery architecture, e.g. `'direct_port'`. */
+  injectionType?: InjectionType;
+}
+
+/** Descriptive front/rear suspension architecture for dealership and garage spec sheets. */
+export interface SuspensionLayoutSpec {
+  front: string;
+  rear: string;
+}
+
+/**
+ * Factory driver-assistance electronics fitted to a vehicle.
+ *
+ * Kept explicit on the model so older/raw cars without ABS or traction control lock up
+ * and spin freely under heavy inputs, while modern road cars modulate lockup and
+ * excessive wheelspin unless deliberately overridden (e.g. pulling the handbrake).
+ */
+export interface ElectronicsSpec {
+  /** Anti-lock braking system — modulates foot-brake torque to avoid full lockup. */
+  abs: boolean;
+  /** Traction control — trims drive torque when driven-wheel slip exceeds peak grip. */
+  tractionControl: boolean;
 }
 
 /**
@@ -537,6 +592,8 @@ export interface VehicleBrand {
 export interface VehicleModel {
   id: VehicleModelId;
   displayName: string;
+  /** Production model year this vehicle's specification represents, e.g. `2019`. */
+  modelYear?: number;
   manufacturer: BrandId;
   category: VehicleCategory;
   vehicleClass: VehicleClass;
@@ -545,7 +602,7 @@ export interface VehicleModel {
   engine: EngineSpec;
   transmission: TransmissionSpec;
   tyres: TyreSpec;
-  perfectShift: PerfectShiftSpec;
+  carstasy: CarstasySpec;
   powertrain: PowertrainSpec;
   induction: InductionSpec;
   differential: DifferentialSpec;
@@ -553,6 +610,10 @@ export interface VehicleModel {
   nitrous: NitrousSpec | null;
   energy: EnergySpec;
   thermal: ThermalSpec;
+  /** Descriptive front/rear suspension layout (e.g. MacPherson strut / Multi-link). */
+  suspensionLayout?: SuspensionLayoutSpec;
+  /** Factory driver-assistance electronics (ABS, traction control). */
+  electronics?: ElectronicsSpec;
   sprite: VehicleSpriteSpec;
   ratings: VehicleRatings;
   seats: VehicleSeats;
@@ -726,10 +787,10 @@ export interface VehicleDynamicState {
    * a client that guessed from `engineRunning` would disagree with the one that owns it.
    */
   electricalOn: boolean;
-  /** Seconds remaining of an active "Carstasy!" reward; `0` when inactive. */
-  perfectShiftRewardSeconds: number;
-  /** Incremented every time a perfect shift lands. Purely for feedback. */
-  perfectShiftCount: number;
+  /** Seconds remaining of an active "Carstasy!" state; `0` when inactive. */
+  carstasyRewardSeconds: number;
+  /** Incremented every time the Carstasy state triggers. Purely for feedback. */
+  carstasyCount: number;
 
   /**
    * Energy left on board, megajoules. Counts down; never negative.

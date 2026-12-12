@@ -251,6 +251,7 @@ export function renderVehicleModule(blueprint: VehicleBlueprint): string {
 
 import type { VehicleModel } from '@carstasy/shared-types';
 import { getVehicleSpriteContract } from '../../constants.js';
+import { createCarstasySpec } from '../../carstasy.js';
 import { classForTotalRating, computeVehicleRatings } from '../../ratings.js';
 import { SEDAN_001_STOCK_PARTS } from '../../parts/stock-loadouts.js';
 
@@ -305,15 +306,7 @@ const tyres = {
   rollingResistanceCoefficient: 0.012,
 } as const;
 
-const perfectShift = {
-  optimalRpmFraction: 0.958,
-  rpmToleranceFraction: 0.04,
-  maxClutchOpenSeconds: 0.25,
-  minThrottleOnEngage: 0.6,
-  maxSlipRatio: 0.2,
-  torqueRecoveryFraction: 0.7,
-  rewardDurationSeconds: 0.8,
-} as const;
+const carstasy = createCarstasySpec(engine, transmission, tyres);
 
 const powertrain = {
   fuelType: '${blueprint.fuelType}',
@@ -438,7 +431,7 @@ export const ${blueprint.modelId.toUpperCase()}: VehicleModel = Object.freeze({
   engine,
   transmission,
   tyres,
-  perfectShift,
+  carstasy,
   powertrain,
   induction,
   differential,

@@ -1,9 +1,10 @@
 /**
  * `vehicle_sedan_001` — the Touya Seiran, the launch vehicle.
  *
- * Modelled on the reference artwork: a front-wheel
- * drive family sedan, given a six-speed manual because manual transmission is the
- * core skill mechanic.
+ * Homage to the 2019 Toyota Camry LE (XV70): a front-wheel-drive mid-size family sedan
+ * powered by a 2.5L naturally aspirated inline-four (modeled on the A25A-FKS) paired with
+ * an 8-speed torque-converter automatic featuring sequential +/- manual shift mode
+ * (modeled on Toyota's Direct Shift-8AT UB80E).
  *
  * This TypeScript file is the **single source of truth** for the model. It is data,
  * not code — no logic lives here — and `assets/vehicles/touya/vehicle_sedan_001/metadata/`
@@ -15,6 +16,7 @@
 
 import type { VehicleModel } from '@carstasy/shared-types';
 import { getVehicleSpriteContract } from '../../constants.js';
+import { createCarstasySpec } from '../../carstasy.js';
 import { classForTotalRating, computeVehicleRatings } from '../../ratings.js';
 import { SEDAN_001_STOCK_PARTS } from '../../parts/stock-loadouts.js';
 
@@ -23,42 +25,40 @@ const SEDAN_CONTRACT = getVehicleSpriteContract('sedan');
 /**
  * Wide-open-throttle torque, N*m.
  *
- * A broad naturally-aspirated curve with a defined sweet spot: 78% of peak is
- * already available at 2000 rpm so the car is tractable everywhere, but the band
- * from 3200 to 5800 is clearly the place to be. That shape is what makes gear
- * choice matter without making low revs feel broken — and it is what gives the
- * perfect-shift window something worth hitting.
- *
- * Peak power lands near 5800 rpm at roughly 138 kW (185 hp).
+ * Modelled on the 2019 Camry LE's 2.5L A25A-FKS Dynamic Force four: long-stroke geometry
+ * brings 83% of peak torque in by 2000 rpm, cresting at 250 N*m (184 lb-ft) at 5000 rpm
+ * and holding strong through the top end to deliver 151.4 kW (203 hp) at 6600 rpm before
+ * tapering into the 6800 rpm fuel cut.
  */
 const TORQUE_CURVE = [
   // Starts below idle so no part of the usable range is an extrapolated endpoint.
-  { rpm: 700, torqueNm: 128 },
-  { rpm: 800, torqueNm: 140 },
-  { rpm: 1200, torqueNm: 168 },
-  { rpm: 1600, torqueNm: 186 },
-  { rpm: 2000, torqueNm: 199 },
-  { rpm: 2500, torqueNm: 216 },
-  { rpm: 3000, torqueNm: 232 },
-  { rpm: 3200, torqueNm: 238 },
-  { rpm: 3600, torqueNm: 247 },
-  { rpm: 4200, torqueNm: 255 },
-  { rpm: 4800, torqueNm: 251 },
-  { rpm: 5400, torqueNm: 240 },
-  { rpm: 5800, torqueNm: 231 },
-  { rpm: 6200, torqueNm: 210 },
-  { rpm: 6600, torqueNm: 188 },
-  { rpm: 6800, torqueNm: 176 },
+  { rpm: 700, torqueNm: 132 },
+  { rpm: 800, torqueNm: 144 },
+  { rpm: 1200, torqueNm: 172 },
+  { rpm: 1600, torqueNm: 192 },
+  { rpm: 2000, torqueNm: 208 },
+  { rpm: 2500, torqueNm: 221 },
+  { rpm: 3000, torqueNm: 231 },
+  { rpm: 3600, torqueNm: 240 },
+  { rpm: 4200, torqueNm: 246 },
+  { rpm: 4600, torqueNm: 249 },
+  { rpm: 5000, torqueNm: 250 },
+  { rpm: 5600, torqueNm: 244 },
+  { rpm: 6000, torqueNm: 236 },
+  { rpm: 6400, torqueNm: 225 },
+  { rpm: 6600, torqueNm: 219 },
+  { rpm: 6800, torqueNm: 194 },
 ] as const;
 
 const chassis = {
-  massKg: 1520,
+  // 2019 Camry LE 2.5L FWD kerb weight: 3,296 lbs (1,495 kg).
+  massKg: 1495,
   wheelbaseM: 2.82,
-  // Front-wheel drive, and a transverse engine puts the mass over the driven axle.
-  drivenAxleWeightFraction: 0.61,
+  // Transverse FWD TNGA-K layout: ~60% front / 40% rear static balance.
+  drivenAxleWeightFraction: 0.6,
   centreOfGravityHeightM: 0.55,
-  // Cd 0.30 x 2.4 m^2 frontal area.
-  dragAreaM2: 0.72,
+  // Cd ~0.295 x ~2.24 m^2 frontal area (low-slung 1.84 m x 1.445 m TNGA-K body).
+  dragAreaM2: 0.66,
   liftCoefficient: 0,
   /*
    * Sized so *grip* is the limit, not the brakes — which is how every road car is
@@ -71,30 +71,33 @@ const chassis = {
   handbrakeTorqueNm: 1800,
   bodyLengthM: 4.88,
   bodyHeightM: 1.45,
+  bodyWidthM: 1.84,
   // A stock steel monocoque is the reference every other body is measured against.
   structuralToughness: 1,
 } as const;
 
 const transmission = {
-  type: 'manual',
+  // Direct Shift-8AT (UB80E): 8-speed torque-converter automatic with sequential +/- select.
+  type: 'automatic',
+  hasSequentialMode: true,
+  shiftDurationSeconds: 0.35,
   /*
-   * Close ratios chosen so every upshift from the rev limiter lands back inside the
-   * 3200-5800 band: 1st->2nd drops to 3784 rpm, and 5th->6th to 5580. A gearbox
-   * that dropped the engine out of its band would make shifting well feel like a
-   * punishment rather than a skill.
+   * Exact UB80E ratios: short 1st for crisp launches, close mid-gears so every upshift
+   * lands squarely inside the 3700-5500 rpm torque band, direct 6th (1.000) for top
+   * speed, and tall 7th/8th overdrives for relaxed highway cruising.
    */
-  forwardRatios: [3.54, 2.16, 1.52, 1.18, 1.0, 0.9],
-  reverseRatio: 3.17,
-  finalDriveRatio: 4.06,
-  // Comfortably above peak engine torque, so a locked clutch stays locked.
+  forwardRatios: [5.25, 3.028, 1.95, 1.456, 1.22, 1.0, 0.808, 0.673],
+  reverseRatio: 4.014,
+  finalDriveRatio: 2.802,
+  // Lock-up torque converter clutch comfortably exceeds peak engine torque.
   clutchTorqueCapacityNm: 380,
   /*
-   * 0.35 s of travel between open and locked: forgiving but stallable. A clumsy
-   * launch above roughly 1200 rpm survives with a shudder, and dumping the clutch
-   * at idle with no throttle stalls the engine.
+   * Smooth hydraulic coupling traverse for launches and shift transitions.
    */
   clutchEngagementSeconds: 0.35,
-  drivetrainEfficiency: 0.92,
+  // Planetary torque-converter 8AT total crank-to-wheel efficiency (~87% including
+  // hydraulic pump, multi-plate clutch drag, planetary meshes and CV halfshafts).
+  drivetrainEfficiency: 0.87,
   drivelineInertiaKgM2: 1.2,
 } as const;
 
@@ -104,11 +107,8 @@ const engine = {
   maxRpm: 7100,
   stallRpm: 350,
   /*
-   * Crank, flywheel and clutch assembly. A dual-mass flywheel on a 2.5 litre four is
-   * around here; the original 0.22 was closer to a sports engine. Two things follow
-   * from the extra mass, both wanted: the engine is harder to kill on a clumsy launch,
-   * and it sweeps through the perfect-shift band in about 100 ms rather than 67 ms,
-   * which is the difference between a demanding window and a twitchy one.
+   * Crank, flywheel and coupling assembly. Sized so the engine sweeps cleanly through
+   * the shift band without feeling twitchy like a lightweight race motor.
    */
   inertiaKgM2: 0.35,
   torqueCurve: TORQUE_CURVE,
@@ -121,51 +121,30 @@ const engine = {
   engineBrakingNmPer1000Rpm: 22,
   throttleResponseSeconds: 0.08,
   idleGovernorTorqueNm: 45,
+  // Electronic factory governor (~140 mph / 225 km/h); aftermarket ECU tunes remove it.
+  speedLimiterKph: 225,
 } as const;
 
 const tyres = {
+  // Loaded rolling radius for 215/55R17 touring tyres (~334 mm unloaded, ~325 mm loaded).
   radiusM: 0.325,
   // Both driven wheels combined.
   inertiaKgM2: 2.2,
+  // Baseline economy-tier grip on Carstasy's tyre ladder (street 1.16, sport 1.30).
   peakFrictionCoefficient: 1.05,
   peakSlipRatio: 0.12,
   postPeakFalloffSharpness: 0.5,
-  rollingResistanceCoefficient: 0.012,
+  // Modern low-rolling-resistance OEM touring rubber.
+  rollingResistanceCoefficient: 0.01,
+  compound: 'economy',
+  size: '215/55R17',
 } as const;
 
 /**
- * The "Carstasy!" window.
- *
- * Centred at 95.8% of the redline, about 6515 rpm, with a +/-4% (+/-272 rpm)
- * tolerance giving a 6243-6787 band that stops just short of the limiter.
- *
- * That centre is *derived*, not chosen. The optimal upshift point is where wheel
- * torque in the current gear falls to what the next gear delivers after the ratio
- * drop; for this curve and gearbox that is 6800, 6790, 6550, 6310 and 6140 rpm for
- * the five upshifts, averaging about 6520. Placing the window anywhere lower would
- * mean a player who ignored it entirely and simply shifted late went *faster* than
- * one who hit it every time — which would make the reward a punishment and the
- * mechanic pointless. Landing the window has to be the quickest way round.
+ * Derived from the global `DEFAULT_CARSTASY_SPEC` balance and this car's own
+ * torque curve, 8-speed UB80E ratios, and tyres so global Carstasy tuning applies automatically.
  */
-const perfectShift = {
-  optimalRpmFraction: 0.958,
-  rpmToleranceFraction: 0.04,
-  maxClutchOpenSeconds: 0.25,
-  minThrottleOnEngage: 0.6,
-  /*
-   * No perfect shift while the driven wheels are spinning: the reward is for using the
-   * drivetrain well, not for wasting it.
-   *
-   * Raised from 0.18 when the differential stopped being free. An open diff puts only
-   * 86% of the axle's grip on the road (§33), so the same well-judged upshift now leaves
-   * fractionally more slip behind it than it did when the axle was implicitly locked —
-   * and at 0.18 that cost a perfectly-aimed second-gear shift its reward. The window is
-   * meant to be demanding, not to punish the car for having the differential it has.
-   */
-  maxSlipRatio: 0.2,
-  torqueRecoveryFraction: 0.7,
-  rewardDurationSeconds: 0.8,
-} as const;
+const carstasy = createCarstasySpec(engine, transmission, tyres);
 
 /**
  * What kind of machine this is.
@@ -181,6 +160,9 @@ const powertrain = {
   cylinderCount: 4,
   displacementLitres: 2.5,
   aspiration: 'naturally_aspirated',
+  valvetrain: 'DOHC 16V VVT-iE',
+  compressionRatio: 13.0,
+  injectionType: 'direct_port',
 } as const;
 
 /** No compressor. Every term collapses to "leave the engine alone". */
@@ -211,32 +193,24 @@ const differential = {
 } as const;
 
 /**
- * A 60-litre petrol tank.
+ * A 60.6-litre (16.0 US gal) petrol tank feeding a 40% peak-BTE engine.
  *
- * 2052 MJ is 60 litres at petrol's 34.2 MJ/l. The two efficiency figures are what
- * make the tank behave like a tank rather than a countdown: at a motorway cruise the
- * engine is at roughly a tenth of its load and its efficiency is close to
- * `lightLoadEfficiency`, which works out to about 700 km — a long session, not a
- * chore. Driven hard it is nearer peak efficiency but burning five times the fuel, so
- * an evening of full-throttle pulls really does empty it.
+ * 2071 MJ is 60.57 litres at petrol's 34.2 MJ/l. The A25A-FKS Dynamic Force engine's
+ * 13.0:1 compression ratio and VVT-iE Atkinson-cycle cruise achieve 40% peak thermal
+ * efficiency and ~21% at light motorway load — giving the car realistic long-legged
+ * highway range while still drinking hard during full-throttle pulls.
  *
  * The reserve is deliberately generous. `limpFraction` leaves 3% of the tank as a
  * crawl rather than a dead stop, because running out at speed in a lane, with no
  * warning and no way to move, is the least fun failure a driving game has available.
  */
 const energy = {
-  capacityMj: 2052,
+  capacityMj: 2071,
   reserveFraction: 0.15,
   limpFraction: 0.03,
   limpPowerFraction: 0.35,
-  peakEfficiency: 0.34,
-  /*
-   * A throttled petrol engine ambling along is fighting its own intake vacuum, and
-   * about half its peak efficiency is a fair figure for it. Diesels and electric
-   * motors set these two numbers much closer together, which is exactly why they sip
-   * fuel in traffic and this does not.
-   */
-  lightLoadEfficiency: 0.17,
+  peakEfficiency: 0.4,
+  lightLoadEfficiency: 0.21,
   // 0.7 l/h at idle.
   idleDrawMjPerSecond: 0.00665,
   regenerativeBrakingFraction: 0,
@@ -294,11 +268,23 @@ const thermal = {
 
 /** Where the setup sliders sit on a car straight off the showroom floor. */
 const defaultSetup = {
-  rideHeightM: 0.14,
-  tyrePressureBar: 2.3,
+  // 2019 Camry LE ground clearance: 5.7 in (145 mm).
+  rideHeightM: 0.145,
+  // Door-jamb cold inflation spec: 35 psi (~2.4 bar).
+  tyrePressureBar: 2.4,
   differentialLock: 0,
   aeroBalance: 0.5,
   finalDriveTrim: 1,
+} as const;
+
+const suspensionLayout = {
+  front: 'MacPherson strut',
+  rear: 'Multi-link',
+} as const;
+
+const electronics = {
+  abs: true,
+  tractionControl: true,
 } as const;
 
 /**
@@ -404,6 +390,7 @@ const ratings = computeVehicleRatings({
 export const VEHICLE_SEDAN_001: VehicleModel = Object.freeze({
   id: 'vehicle_sedan_001',
   displayName: 'Seiran',
+  modelYear: 2019,
   manufacturer: 'touya',
   category: 'sedan',
   vehicleClass: classForTotalRating(ratings.total),
@@ -412,16 +399,19 @@ export const VEHICLE_SEDAN_001: VehicleModel = Object.freeze({
   engine,
   transmission,
   tyres,
-  perfectShift,
+  carstasy,
   powertrain,
   induction,
   differential,
   nitrous: null,
   energy,
   thermal,
+  suspensionLayout,
+  electronics,
   sprite,
   ratings,
-  seats: { driver: 1, passenger: 3 },
+  // 5-seater mid-size sedan: driver + front passenger + 3-across rear bench.
+  seats: { driver: 1, passenger: 4 },
   defaultSetup,
   /*
    * The *drawn panels* are shut. Every one on this car is cut from one drawing, so an

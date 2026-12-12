@@ -34,7 +34,7 @@ const car = (overrides: Partial<BoardableVehicle> = {}): BoardableVehicle => ({
 
 describe('seats', () => {
   it('counts the driver among them', () => {
-    expect(seatCount(seats)).toBe(4);
+    expect(seatCount(seats)).toBe(5);
     expect(roleForSeat(DRIVER_SEAT_INDEX)).toBe(SeatRole.Driver);
     expect(roleForSeat(1)).toBe(SeatRole.Passenger);
   });
@@ -53,7 +53,13 @@ describe('seats', () => {
 
   it('reports a full car rather than inventing a seat', () => {
     const full = car({
-      occupancy: [occupant(0, 'a'), occupant(1, 'b'), occupant(2, 'c'), occupant(3, 'd')],
+      occupancy: [
+        occupant(0, 'a'),
+        occupant(1, 'b'),
+        occupant(2, 'c'),
+        occupant(3, 'd'),
+        occupant(4, 'e'),
+      ],
     });
     expect(freeSeat(full)).toBeNull();
     expect(isFull(full)).toBe(true);
@@ -101,7 +107,13 @@ describe('resolveBoarding', () => {
     const full = car({
       id: 'vehicle_full',
       positionM: 0.5,
-      occupancy: [occupant(0, 'a'), occupant(1, 'b'), occupant(2, 'c'), occupant(3, 'd')],
+      occupancy: [
+        occupant(0, 'a'),
+        occupant(1, 'b'),
+        occupant(2, 'c'),
+        occupant(3, 'd'),
+        occupant(4, 'e'),
+      ],
     });
     const mine = car({ id: 'vehicle_mine', positionM: 2 });
     const offer = resolveBoarding(avatar, [full, mine]);

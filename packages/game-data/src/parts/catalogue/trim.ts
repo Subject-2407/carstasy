@@ -537,10 +537,10 @@ export const TRIM_PARTS: readonly PartDefinition[] = Object.freeze([
       scale: { toughness: 1.55, tyreGrip: 1.03 },
       /*
        * The cage occupies the rear bench. A player who fits one for the toughness has
-       * given up carrying passengers to do it, which in a game with a passenger system is
-       * a social cost as well as a mechanical one.
+       * given up carrying rear passengers to do it, which in a game with a passenger
+       * system is a social cost as well as a mechanical one.
        */
-      delta: { passengerSeats: -2, centreOfGravityHeightM: 0.004 },
+      delta: { passengerSeats: -3, centreOfGravityHeightM: 0.004 },
     },
     compatibility: {},
     sprite: { variant: 'roll_cage', anchor: 'accessory', tintable: false, emissive: false, coversStock: false },
@@ -580,7 +580,7 @@ export const TRIM_PARTS: readonly PartDefinition[] = Object.freeze([
     priceCredits: 400,
     massKg: 24,
     effects: {
-      delta: { passengerSeats: -2, centreOfGravityHeightM: -0.006 },
+      delta: { passengerSeats: -3, centreOfGravityHeightM: -0.006 },
     },
     compatibility: {},
     sprite: null,
@@ -611,7 +611,7 @@ export const TRIM_PARTS: readonly PartDefinition[] = Object.freeze([
     priceCredits: 1400,
     massKg: 8,
     effects: {
-      delta: { passengerSeats: -3, centreOfGravityHeightM: -0.013 },
+      delta: { passengerSeats: -4, centreOfGravityHeightM: -0.013 },
     },
     compatibility: {},
     sprite: null,

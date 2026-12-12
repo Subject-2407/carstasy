@@ -253,7 +253,7 @@ export const PANEL_PARTS: readonly PartDefinition[] = Object.freeze([
     effects: {
       delta: { downforceCoefficient: 0.07, dragAreaM2: 0.03 },
       // The bigger mouth genuinely feeds the radiator better.
-      scale: { engineCooling: 1.08 },
+      scale: { engineCooling: 1.12 },
     },
     compatibility: SEDAN_ONLY,
     panelMaterial: 'fiberglass',
@@ -274,7 +274,7 @@ export const PANEL_PARTS: readonly PartDefinition[] = Object.freeze([
     massKg: 4,
     effects: {
       delta: { downforceCoefficient: 0.08, dragAreaM2: 0.028 },
-      scale: { engineCooling: 1.08, toughness: 0.9 },
+      scale: { engineCooling: 1.12, toughness: 0.9 },
     },
     compatibility: SEDAN_ONLY,
     panelMaterial: 'carbon_fiber',
@@ -496,7 +496,7 @@ export const PANEL_PARTS: readonly PartDefinition[] = Object.freeze([
        * cooling to a build that is heat-limited, and worth exactly nothing to one that is
        * not — which is what makes it a decision rather than a step on a ladder.
        */
-      scale: { engineCooling: 1.15, toughness: 0.95 },
+      scale: { engineCooling: 1.22, toughness: 0.95 },
       delta: { centreOfGravityHeightM: -0.009, dragAreaM2: 0.004 },
     },
     compatibility: SEDAN_ONLY,
@@ -517,7 +517,7 @@ export const PANEL_PARTS: readonly PartDefinition[] = Object.freeze([
     priceCredits: 8800,
     massKg: 6,
     effects: {
-      scale: { engineCooling: 1.15, toughness: 0.86 },
+      scale: { engineCooling: 1.22, toughness: 0.86 },
       delta: { centreOfGravityHeightM: -0.012, dragAreaM2: 0.004 },
     },
     compatibility: SEDAN_ONLY,

@@ -457,14 +457,8 @@ export const INDUCTION_PARTS: readonly PartDefinition[] = Object.freeze([
     massKg: 9.5,
     effects: {
       scale: {
-        /*
-         * The model carries no charge temperature of its own, so the honest place for an
-         * intercooler is the engine's heat balance: less of the compressor's work
-         * arrives as coolant load. Seven percent is small and is meant to be — this is
-         * the cooler that keeps a street car out of trouble, not the one that makes a
-         * race car possible.
-         */
-        engineCooling: 1.07,
+        engineCooling: 1.22,
+        engineHeatCapacity: 1.15,
       },
       delta: {
         /*
@@ -508,15 +502,8 @@ export const INDUCTION_PARTS: readonly PartDefinition[] = Object.freeze([
     massKg: 17,
     effects: {
       scale: {
-        /*
-         * Eighteen percent, rather than the thirty a core this size ought to be worth,
-         * and the difference *is* the downside. It sits directly ahead of the radiator
-         * and takes the coldest air in the car before the coolant sees any of it, so
-         * what the engine gains on charge temperature it partly gives back on its own.
-         * On the small frame that makes this close to a wash; on the twins, where charge
-         * heating is 34 kW, it is the part that lets the build finish a race.
-         */
-        engineCooling: 1.18,
+        engineCooling: 1.45,
+        engineHeatCapacity: 1.3,
         /*
          * Seventeen kilograms of aluminium bolted ahead of the crash structure, in the
          * first few inches of the car that anything meets. It deforms instead of the

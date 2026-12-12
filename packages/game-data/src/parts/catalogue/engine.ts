@@ -315,7 +315,7 @@ export const ENGINE_PARTS: readonly PartDefinition[] = Object.freeze([
         efficiency: 0.84,
         idleDraw: 1.4,
         // More block and more coolant: slow to warm, and correspondingly slow to cook.
-        engineHeatCapacity: 1.22,
+        engineHeatCapacity: 1.4,
         /*
          * The offsetting half of that. A V6 fills a bay laid out for a four and the
          * radiator behind it sees less air for it, so the engine holds heat longer
@@ -417,7 +417,7 @@ export const ENGINE_PARTS: readonly PartDefinition[] = Object.freeze([
          */
         efficiency: 0.72,
         idleDraw: 2.2,
-        engineHeatCapacity: 1.5,
+        engineHeatCapacity: 1.8,
         // A radiator sized to reject the waste heat of 138 kW, handed 310 kW.
         engineCooling: 0.82,
       },

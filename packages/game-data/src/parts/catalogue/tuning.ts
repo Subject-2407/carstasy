@@ -70,7 +70,7 @@ export const TUNING_PARTS: readonly PartDefinition[] = Object.freeze([
      * factory map is genuinely conservative for emissions and for fuel nobody can
      * guarantee, and recovering that costs the engine nothing it was using.
      */
-    effects: { scale: { engineTorque: 1.04, throttleResponseTime: 0.94 } },
+    effects: { scale: { engineTorque: 1.04, throttleResponseTime: 0.94 }, removeSpeedLimiter: true },
     compatibility: { fuelTypes: ['petrol', 'diesel'] },
     sprite: null,
     audio: null,
@@ -96,6 +96,7 @@ export const TUNING_PARTS: readonly PartDefinition[] = Object.freeze([
         engineCooling: 0.97,
       },
       delta: { redlineRpm: 400, maxRpm: 400, boostBar: 0.12 },
+      removeSpeedLimiter: true,
     },
     compatibility: { fuelTypes: ['petrol', 'diesel'], requires: [{ slot: 'fuel_system', minTier: 2 }] },
     sprite: null,
@@ -122,6 +123,7 @@ export const TUNING_PARTS: readonly PartDefinition[] = Object.freeze([
         idleDraw: 1.25,
       },
       delta: { redlineRpm: 700, maxRpm: 700, boostBar: 0.3, idleRpm: 120 },
+      removeSpeedLimiter: true,
     },
     compatibility: {
       fuelTypes: ['petrol', 'diesel'],
@@ -162,6 +164,7 @@ export const TUNING_PARTS: readonly PartDefinition[] = Object.freeze([
         shiftWindow: 0.82,
       },
       delta: { redlineRpm: 1000, maxRpm: 1100, boostBar: 0.55, idleRpm: 260 },
+      removeSpeedLimiter: true,
     },
     compatibility: {
       fuelTypes: ['petrol', 'diesel'],

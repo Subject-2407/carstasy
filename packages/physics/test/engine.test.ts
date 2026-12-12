@@ -43,14 +43,15 @@ function revFreely(
 
 describe('sampleWideOpenTorque', () => {
   it('reproduces the authored curve at its points', () => {
-    expect(sampleWideOpenTorque(engine, 4200)).toBe(255);
-    expect(sampleWideOpenTorque(engine, 2000)).toBe(199);
-    expect(sampleWideOpenTorque(engine, 6800)).toBe(176);
+    expect(sampleWideOpenTorque(engine, 5000)).toBe(250);
+    expect(sampleWideOpenTorque(engine, 2000)).toBe(208);
+    expect(sampleWideOpenTorque(engine, 6600)).toBe(219);
+    expect(sampleWideOpenTorque(engine, 6800)).toBe(194);
   });
 
   it('interpolates between points', () => {
-    // Midway between 4200/255 and 4800/251.
-    expect(sampleWideOpenTorque(engine, 4500)).toBeCloseTo(253, 6);
+    // Midway between 4200/246 and 4600/249.
+    expect(sampleWideOpenTorque(engine, 4400)).toBeCloseTo(247.5, 6);
   });
 
   it('holds the endpoints rather than inventing power', () => {
@@ -61,28 +62,27 @@ describe('sampleWideOpenTorque', () => {
   });
 
   it('delivers the broad-NA shape that was specified', () => {
-    // 78% of peak already available at 2000 rpm is what makes the car tractable.
-    const peak = sampleWideOpenTorque(engine, 4200);
-    expect(sampleWideOpenTorque(engine, 2000) / peak).toBeCloseTo(0.78, 2);
+    // ~83% of peak already available at 2000 rpm is what makes the long-stroke 2.5L tractable.
+    const peak = sampleWideOpenTorque(engine, 5000);
+    expect(sampleWideOpenTorque(engine, 2000) / peak).toBeCloseTo(0.832, 2);
   });
 });
 
 describe('analysePowerBand', () => {
   it('finds the peaks and the band the vehicle data claims', () => {
     const band = analysePowerBand(engine);
-    expect(band.peakTorqueRpm).toBe(4200);
-    expect(band.peakTorqueNm).toBe(255);
-    // Peak power is up near 5800; peak torque is well below it.
-    expect(band.peakPowerRpm).toBeGreaterThan(5000);
-    expect(band.peakPowerRpm).toBeLessThan(6400);
-    expect(band.peakPowerW).toBeGreaterThan(125_000);
-    expect(band.peakPowerW).toBeLessThan(150_000);
+    expect(band.peakTorqueRpm).toBe(5000);
+    expect(band.peakTorqueNm).toBe(250);
+    // Peak power lands at 6600 rpm (~151.4 kW / 203 hp), well above peak torque.
+    expect(band.peakPowerRpm).toBe(6600);
+    expect(band.peakPowerW).toBeGreaterThan(148_000);
+    expect(band.peakPowerW).toBeLessThan(155_000);
   });
 
-  it('reports a 90%-of-peak band matching the documented 3200-5800 sweet spot', () => {
+  it('reports a 90%-of-peak band spanning the mid-to-upper rev range', () => {
     const band = analysePowerBand(engine, 0.9);
-    expect(band.bandStartRpm).toBeLessThanOrEqual(3200);
-    expect(band.bandEndRpm).toBeGreaterThanOrEqual(5800);
+    expect(band.bandStartRpm).toBeLessThanOrEqual(3000);
+    expect(band.bandEndRpm).toBeGreaterThanOrEqual(6400);
   });
 
   it('puts peak power above peak torque, as a real engine does', () => {
