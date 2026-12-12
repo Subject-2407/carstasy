@@ -48,6 +48,9 @@ import {
   engineRpmForWheelOmega,
   resolveTotalRatio,
   solveDriveline,
+  transmissionCanStall,
+  transmissionHasClutchPedal,
+  transmissionNeedsClutchToShift,
 } from './driveline.js';
 import {
   applyBrakeToWheel,
@@ -340,7 +343,21 @@ export function stepVehicle(
    * clutch is half of what they drive it with — holding it out through the slide would
    * hand them a throttle connected to nothing at the exact moment they need it.
    */
-  const effectiveClutchPedal = turnaroundArcActive ? 1 : input.clutch;
+  const hasClutchPedal = transmissionHasClutchPedal(transmission.type);
+  const needsClutchToShift = transmissionNeedsClutchToShift(transmission.type);
+  const canStall = transmissionCanStall(transmission.type);
+  const autoCouplingPedal =
+    !hasClutchPedal &&
+    state.gear !== NEUTRAL_GEAR &&
+    ((Math.abs(state.velocityMs) < 1.2 && input.throttle < 0.05) ||
+      (input.brake > 0.1 && state.engineRpm < engine.idleRpm + 250))
+      ? 1
+      : 0;
+  const effectiveClutchPedal = turnaroundArcActive
+    ? 1
+    : hasClutchPedal
+      ? input.clutch
+      : autoCouplingPedal;
   state.clutchEngagement = advanceClutch(
     state.clutchEngagement,
     effectiveClutchPedal,
@@ -377,8 +394,9 @@ export function stepVehicle(
     state.secondsSinceShift = 0;
     // Recorded now, because by the time the shift is judged the clutch has closed
     // again and there is no way to tell whether it was ever used.
-    state.shiftUsedClutch = state.clutchEngagement <= SHIFT_CLUTCH_USED_THRESHOLD;
-    gearChangeCrunched = !state.shiftUsedClutch;
+    state.shiftUsedClutch =
+      !needsClutchToShift || state.clutchEngagement <= SHIFT_CLUTCH_USED_THRESHOLD;
+    gearChangeCrunched = needsClutchToShift && !state.shiftUsedClutch;
     // Measure this shift's clutch time, not the previous one's.
     state.shiftClutchOpenSeconds = state.clutchOpenSeconds;
     state.gear = gearChange.gear;
@@ -517,7 +535,7 @@ export function stepVehicle(
   if (
     state.ignitionCranking &&
     hasUsableEnergy(state.energyMj) &&
-    canStartEngine(state.engineRunning, state.gear, state.clutchEngagement)
+    (!canStall ? !state.engineRunning : canStartEngine(state.engineRunning, state.gear, state.clutchEngagement))
   ) {
     state.engineRunning = true;
     state.engineRpm = starterRpm(engine);
@@ -1007,7 +1025,7 @@ export function stepVehicle(
   // --- 6. Stall, direction and reporting -----------------------------------
 
   let stalled = energyStarved;
-  if (hasStalled(engine, state.engineRpm, state.engineRunning)) {
+  if (canStall && hasStalled(engine, state.engineRpm, state.engineRunning)) {
     state.engineRunning = false;
     state.engineRpm = 0;
     state.revLimiterLatched = false;

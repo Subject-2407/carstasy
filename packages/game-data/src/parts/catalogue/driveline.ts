@@ -286,7 +286,7 @@ export const DRIVELINE_PARTS: readonly PartDefinition[] = Object.freeze([
     effects: {
       replace: {
         transmission: {
-          type: 'manual',
+          type: 'sequential',
           forwardRatios: [2.92, 2.12, 1.7, 1.42, 1.23, 1.1],
           reverseRatio: 2.8,
           finalDriveRatio: 4.36,
