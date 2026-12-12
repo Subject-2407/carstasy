@@ -45,9 +45,11 @@ import {
   depthShadeFor,
   getItem,
   getPart,
+  getPartKit,
   getPartSlotInfo,
   getVehicleModel,
   hasPart,
+  isFactoryPart,
   resolveVehicleBuild,
   quantiseRgb,
   sampleLighting,
@@ -573,7 +575,6 @@ export class WorldScene extends Phaser.Scene {
   private readonly autoTransmission = new AutoTransmissionDriver();
   private drivingVfx!: DrivingVfx;
   private disposeSettings: (() => void) | null = null;
-  private pendingCarstasyVehicleId: string | null = null;
   private pendingImpacts: Array<{ xM: number; lateralM: number; altitudeM: number; severity: number }> = [];
   private pendingAudioEvents: VehicleAudioEvents = {};
   private lastHandbrakeHeld = false;
@@ -1091,7 +1092,7 @@ export class WorldScene extends Phaser.Scene {
         void this.teleportTo(regionId, areaId);
       },
 
-      fitPart: (partId: PartId) => {
+      fitPart: (partId: PartId, sourceVehicleModelId?: VehicleModelId) => {
         const instance = active();
         if (instance === null || !hasPart(partId)) {
           return { ok: false, reasons: ['No car in range.'] };
@@ -1102,15 +1103,18 @@ export class WorldScene extends Phaser.Scene {
         const result = instance.owned.fit(getPart(partId));
         if (!result.ok) return { ok: false, reasons: result.issues.map((issue) => issue.message) };
 
-        PLAYER_INVENTORY.remove(partId, 1);
+        PLAYER_INVENTORY.remove(partId, 1, sourceVehicleModelId);
         /*
          * Whatever came off goes straight back into the bag. A part with nowhere to go
          * must not simply vanish, and if the bag will not take it the difference is put
          * on the ground rather than destroyed.
          */
         if (result.removed !== null) {
-          const taken = PLAYER_INVENTORY.add(result.removed, 1);
-          if (taken.added === 0) this.dropWorldItem(result.removed, 1);
+          const removedOrigin = isFactoryPart(getPart(result.removed))
+            ? instance.owned.baseModel.id
+            : undefined;
+          const taken = PLAYER_INVENTORY.add(result.removed, 1, removedOrigin);
+          if (taken.added === 0) this.dropWorldItem(result.removed, 1, removedOrigin);
         }
         instance.view.rebuild(instance.owned.build);
         this.overlay?.vehicleChanged();
@@ -1122,17 +1126,25 @@ export class WorldScene extends Phaser.Scene {
         if (instance === null) return null;
         const removed = instance.owned.unfit(slot);
         if (removed === null) return null;
-        const taken = PLAYER_INVENTORY.add(removed, 1);
-        if (taken.added === 0) this.dropWorldItem(removed, 1);
+        const removedOrigin = isFactoryPart(getPart(removed))
+          ? instance.owned.baseModel.id
+          : undefined;
+        const taken = PLAYER_INVENTORY.add(removed, 1, removedOrigin);
+        if (taken.added === 0) this.dropWorldItem(removed, 1, removedOrigin);
         instance.view.rebuild(instance.owned.build);
         this.overlay?.vehicleChanged();
         return removed;
       },
 
       useItem: (itemId: ItemId): string | null => this.useItem(itemId),
-      dropItem: (itemId: ItemId, quantity = 1): void => {
-        const removed = PLAYER_INVENTORY.remove(itemId, quantity);
-        if (removed > 0) this.dropWorldItem(itemId, removed);
+      openKit: (kitId: ItemId): string | null => this.openKit(kitId),
+      dropItem: (
+        itemId: ItemId,
+        quantity = 1,
+        sourceVehicleModelId?: VehicleModelId,
+      ): void => {
+        const removed = PLAYER_INVENTORY.remove(itemId, quantity, sourceVehicleModelId);
+        if (removed > 0) this.dropWorldItem(itemId, removed, sourceVehicleModelId);
       },
 
       tune: (setup: Partial<VehicleSetup>): void => {
@@ -1203,6 +1215,21 @@ export class WorldScene extends Phaser.Scene {
    * jerry can does to an electric vehicle — the one place that knows is the one place
    * that acts.
    */
+  private openKit(kitId: ItemId): string | null {
+    const kit = getPartKit(kitId);
+    if (kit === null) return 'That cannot be opened.';
+    const result = PLAYER_INVENTORY.openKit(kitId);
+    if (!result.opened) return 'You are not carrying one.';
+    for (const partId of result.overflow) {
+      this.dropWorldItem(partId, 1);
+    }
+    const total = result.added.length + result.overflow.length;
+    if (result.overflow.length > 0) {
+      return `Opened ${kit.displayName} (${result.added.length} in bag, ${result.overflow.length} dropped).`;
+    }
+    return `Opened ${kit.displayName} (${total} parts added to bag).`;
+  }
+
   private useItem(itemId: ItemId): string | null {
     const instance = this.describedVehicle();
     if (instance === null) return 'No car in range.';
@@ -2205,16 +2232,15 @@ export class WorldScene extends Phaser.Scene {
         this.vehicleTelemetry = result.telemetry;
         if (settings.transmissionMode === 'manual') {
           this.shiftCoaching.update(
-            result.telemetry.perfectShift.grade,
-            result.telemetry.perfectShift.missReason,
-            result.state.perfectShiftRewardSeconds,
+            result.telemetry.shift.grade,
+            result.telemetry.shift.carstasyMissReason,
+            result.state.carstasyRewardSeconds,
             FIXED_TIMESTEP_SECONDS,
           );
         } else {
           this.shiftCoaching.reset();
         }
-        if (result.telemetry.perfectShift.awarded) {
-          this.pendingCarstasyVehicleId = vehicle.id;
+        if (result.telemetry.shift.carstasyAwarded) {
           this.pendingAudioEvents.carstasyLanded = true;
           this.camera.addImpulseShake(8, 0.28);
         }
@@ -3294,7 +3320,7 @@ export class WorldScene extends Phaser.Scene {
       if (Math.abs(item.positionM - this.avatar.positionM) > ITEM_PICKUP_RADIUS_M) continue;
       if (Math.abs(item.lateralM - this.avatar.lateralM) > ITEM_PICKUP_RADIUS_M) continue;
 
-      const result = PLAYER_INVENTORY.add(item.itemId, item.quantity);
+      const result = PLAYER_INVENTORY.add(item.itemId, item.quantity, item.sourceVehicleModelId);
       if (result.added === 0) {
         this.overlay?.say('Your hands are full.');
         return;
@@ -3310,9 +3336,13 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** Put something on the ground where the player is standing. */
-  private dropWorldItem(itemId: ItemId, quantity: number): void {
+  private dropWorldItem(
+    itemId: ItemId,
+    quantity: number,
+    sourceVehicleModelId?: VehicleModelId,
+  ): void {
     const at = this.dropPosition();
-    this.items.push({
+    const dropped: WorldItem = {
       id: `world_item_${worldItemSequence++}`,
       itemId,
       kind: hasPart(itemId) ? 'part' : (getItem(itemId)?.kind ?? 'material'),
@@ -3321,7 +3351,9 @@ export class WorldScene extends Phaser.Scene {
       positionM: at.positionM,
       lateralM: at.lateralM,
       droppedAtTick: this.clock.tick,
-    });
+      ...(sourceVehicleModelId !== undefined ? { sourceVehicleModelId } : {}),
+    };
+    this.items.push(dropped);
   }
 
   /**
@@ -3449,9 +3481,8 @@ export class WorldScene extends Phaser.Scene {
         carDepth,
         groundDepth,
         facing: vehicle.owned.state.facing,
-        headlightOffsetPx: vehicle.view.headlightOffsetPx,
+        headlightBeam: vehicle.view.headlightBeamProfile,
         taillightOffsetPx: vehicle.view.taillightOffsetPx,
-        exhaustOffsetPx: vehicle.view.exhaustOffsetPx,
         lights: vehicle.view.lightState,
         hasUnderglow: vehicle.view.hasUnderglow,
         ambientTint: this.ambientVehicleTint,
@@ -3459,28 +3490,14 @@ export class WorldScene extends Phaser.Scene {
         particlesEnabled,
       });
 
-      if (this.pendingCarstasyVehicleId === vehicle.id) {
-        const dir = vehicle.owned.state.facing === -1 ? -1 : 1;
-        const ex = vehicle.view.exhaustOffsetPx;
-        this.drivingVfx.triggerCarstasyFlash(
-          vehicle.id,
-          renderX + ex.x * dir,
-          renderY + ex.y,
-          vehicle.owned.state.facing,
-          effectDepth,
-          particlesEnabled,
-        );
-        this.pendingCarstasyVehicleId = null;
-      }
-
       if (particlesEnabled) {
         const state = vehicle.owned.state;
         const dir = state.facing === -1 ? -1 : 1;
 
-        // Golden pixel-art car afterimages while a hidden Carstasy surge is active.
+        // Brief natural-lit car afterimages while a Carstasy surge is active.
         if (
           isRiddenCar &&
-          this.shiftCoaching.isCarstasyActive(state.perfectShiftRewardSeconds) &&
+          this.shiftCoaching.isCarstasyActive(state.carstasyRewardSeconds) &&
           Math.abs(state.velocityMs) > 3
         ) {
           this.drivingVfx.emitCarstasyAfterimage(
@@ -3507,6 +3524,7 @@ export class WorldScene extends Phaser.Scene {
             effectDepth,
             Math.min(1, Math.abs(state.slipRatio) + 0.3),
             deltaSeconds,
+            this.ambientVehicleTint,
           );
         }
         if (skid.rear || handbrakeSlide || (drivenSlip && vehicle.owned.simModel.driveType !== 'fwd')) {
@@ -3517,6 +3535,7 @@ export class WorldScene extends Phaser.Scene {
             effectDepth,
             handbrakeSlide ? 0.85 : Math.min(1, Math.abs(state.slipRatio) + 0.3),
             deltaSeconds,
+            this.ambientVehicleTint,
           );
         }
 
@@ -3537,6 +3556,7 @@ export class WorldScene extends Phaser.Scene {
             effectDepth,
             Math.min(1, overheatSeverity),
             deltaSeconds,
+            this.ambientVehicleTint,
           );
         }
       }
@@ -3649,7 +3669,7 @@ export class WorldScene extends Phaser.Scene {
       getHeldShiftFeedback: () => this.shiftCoaching.currentFeedback,
       isCarstasyActive: () =>
         this.shiftCoaching.isCarstasyActive(
-          this.describedVehicle()?.owned.state.perfectShiftRewardSeconds ?? 0,
+          this.describedVehicle()?.owned.state.carstasyRewardSeconds ?? 0,
         ),
     });
 

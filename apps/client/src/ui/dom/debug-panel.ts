@@ -177,7 +177,7 @@ export class DebugPanel {
       section.set('clutch slip', `${n(telemetry.clutchSlipRad, 2)} rad/s`);
       section.set('wheel torque', `${n(telemetry.wheelTorqueNm)} N·m`);
     }
-    section.set('perfect shifts', String(state.perfectShiftCount));
+    section.set('carstasy', String(state.carstasyCount));
   }
 
   private refreshPhysics(vehicle: ReturnType<OverlayContext['activeVehicle']> & object): void {

@@ -16,7 +16,7 @@
 import type { VehicleModel } from '@carstasy/shared-types';
 import { NEUTRAL_GEAR, REVERSE_GEAR } from '@carstasy/shared-types';
 import type { StepTelemetry, VehicleEnvironment, VehicleSimState } from '@carstasy/physics';
-import { perfectShiftWindow } from '@carstasy/physics';
+import { carstasyWindow } from '@carstasy/physics';
 import type { FixedStepClock } from '@carstasy/utilities';
 import { metresPerSecondToKph } from '@carstasy/utilities';
 import { labelled, registerDebugSection } from './debug-hud.js';
@@ -85,7 +85,7 @@ function buildLines(sources: VehicleDebugSources): string[] {
   const axes = sources.getAxes();
   const environment = sources.getEnvironment();
   const clock = sources.getClock();
-  const shiftWindow = perfectShiftWindow(model);
+  const shiftWindow = carstasyWindow(model);
 
   const lines: string[] = [];
 
@@ -139,23 +139,23 @@ function buildLines(sources: VehicleDebugSources): string[] {
   lines.push(
     labelled('WINDOW', `${shiftWindow.lowRpm.toFixed(0)}-${shiftWindow.highRpm.toFixed(0)}`, 8),
   );
-  lines.push(labelled('LANDED', String(state.perfectShiftCount), 8));
+  lines.push(labelled('LANDED', String(state.carstasyCount), 8));
   if (telemetry !== null) {
-    const shift = telemetry.perfectShift;
+    const shift = telemetry.shift;
     lines.push(
-      labelled('ARMED', shift.armed ? 'YES' : 'NO', 8),
+      labelled('ARMED', shift.carstasyArmed ? 'YES' : 'NO', 8),
     );
-    if (state.perfectShiftRewardSeconds > 0) {
+    if (state.carstasyRewardSeconds > 0) {
       lines.push(
         labelled(
           'REWARD',
-          `${state.perfectShiftRewardTorqueNm.toFixed(0)} NM ${state.perfectShiftRewardSeconds.toFixed(2)}S`,
+          `${state.carstasyRewardTorqueNm.toFixed(0)} NM ${state.carstasyRewardSeconds.toFixed(2)}S`,
           8,
         ),
       );
     }
-    if (shift.missReason !== null) {
-      lines.push(labelled('MISSED', shift.missReason.replace(/_/g, ' ').toUpperCase(), 8));
+    if (shift.carstasyMissReason !== null) {
+      lines.push(labelled('MISSED', shift.carstasyMissReason.replace(/_/g, ' ').toUpperCase(), 8));
     }
   }
 

@@ -31,8 +31,6 @@ export interface PlayerSettings {
   // HUD
   /** Displayed speed unit in the driving HUD. */
   speedUnit: SpeedUnit;
-  /** Show shift-grade feedback & coaching on the driving bar (Manual mode). */
-  shiftCoaching: boolean;
   /** Show compact on-screen quick controls hint strip. */
   showControlsHint: boolean;
   /** Show F3 left/right developer telemetry columns on the bottom bar. */
@@ -57,7 +55,6 @@ export const DEFAULT_PLAYER_SETTINGS: Readonly<PlayerSettings> = Object.freeze({
   cameraEffects: true,
   speedStreaks: true,
   speedUnit: 'kph',
-  shiftCoaching: true,
   showControlsHint: true,
   debugTelemetry: false,
   muted: false,
@@ -100,7 +97,6 @@ function sanitise(raw: Partial<Record<keyof PlayerSettings, unknown>>): PlayerSe
     cameraEffects: bool(raw.cameraEffects, DEFAULT_PLAYER_SETTINGS.cameraEffects),
     speedStreaks: bool(raw.speedStreaks, DEFAULT_PLAYER_SETTINGS.speedStreaks),
     speedUnit: unit ?? DEFAULT_PLAYER_SETTINGS.speedUnit,
-    shiftCoaching: bool(raw.shiftCoaching, DEFAULT_PLAYER_SETTINGS.shiftCoaching),
     showControlsHint: bool(raw.showControlsHint, DEFAULT_PLAYER_SETTINGS.showControlsHint),
     debugTelemetry: bool(raw.debugTelemetry, DEFAULT_PLAYER_SETTINGS.debugTelemetry),
     muted: bool(raw.muted, DEFAULT_PLAYER_SETTINGS.muted),
