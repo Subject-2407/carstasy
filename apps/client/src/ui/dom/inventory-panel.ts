@@ -26,10 +26,12 @@ import {
   getItem,
   getPart,
   getPartKit,
+  getPartSlotInfo,
   hasPart,
+  partConditionOf,
   resolvePartDisplayName,
 } from '@carstasy/game-data';
-import type { PartSlot, VehicleSetup } from '@carstasy/shared-types';
+import type { PartSlot, PartState, VehicleSetup } from '@carstasy/shared-types';
 import { Meter, Panel, el } from './overlay.js';
 import type { ActiveVehicleView, OverlayContext } from './overlay-context.js';
 
@@ -199,8 +201,10 @@ export class InventoryPanel {
     }
 
     const vehicle = this.context.activeVehicle();
+    const ambientC = this.context.world().ambientTemperatureC;
 
-    for (const entry of inventory.lines) {
+    for (let entryIndex = 0; entryIndex < inventory.lines.length; entryIndex++) {
+      const entry = inventory.lines[entryIndex]!;
       const definition = getItem(entry.itemId);
       if (definition === null) continue;
 
@@ -234,15 +238,25 @@ export class InventoryPanel {
         kit !== null ? `${kitPartCount} parts · ${definition.description}` : definition.description;
       main.append(title, el('span', 'cst-item__note', subtitle));
 
+      if (part !== null) {
+        const statusRow = this.renderPartStatusChips(part.slot, entry.partState, ambientC);
+        if (statusRow !== null) main.append(statusRow);
+      }
+
       const aside = el('span', 'cst-item__aside');
       aside.textContent = `${entry.quantity > 1 ? `×${entry.quantity}  ` : ''}${definition.massKg} kg`;
       row.append(main, aside);
 
       const actions = el('span', 'cst-item__aside');
+      const capturedIndex = entryIndex;
       if (part !== null && vehicle !== null) {
         actions.append(
           this.action('Fit', () => {
-            const result = this.context.fitPart(part.id, entry.sourceVehicleModelId);
+            const result = this.context.fitPart(
+              part.id,
+              entry.sourceVehicleModelId,
+              capturedIndex,
+            );
             this.context.toast(
               result.ok
                 ? `Fitted ${displayName}`
@@ -270,7 +284,7 @@ export class InventoryPanel {
       }
       actions.append(
         this.action('Drop', () => {
-          this.context.dropItem(definition.id, 1, entry.sourceVehicleModelId);
+          this.context.dropItem(definition.id, 1, entry.sourceVehicleModelId, capturedIndex);
           this.context.toast(`Dropped ${displayName}`);
           this.render();
         }),
@@ -289,6 +303,7 @@ export class InventoryPanel {
     }
 
     this.panel.setTitle(`Inventory — ${vehicle.build.displayName}`);
+    const ambientC = this.context.world().ambientTemperatureC;
 
     for (const info of PART_SLOT_INFO) {
       const fittedId = vehicle.fitted[info.slot];
@@ -312,6 +327,12 @@ export class InventoryPanel {
           `${info.displayName} · ${PART_TIER_NAMES[part.tier]} · ${part.massKg} kg`,
         ),
       );
+      const statusRow = this.renderPartStatusChips(
+        info.slot,
+        vehicle.partStates[info.slot],
+        ambientC,
+      );
+      if (statusRow !== null) main.append(statusRow);
       row.append(main);
 
       const actions = el('span', 'cst-item__aside');
@@ -419,6 +440,62 @@ export class InventoryPanel {
     }
 
     this.tuneNode.append(list);
+  }
+
+  /**
+   * Render compact condition/damage and temperature chips for one physical part, driven
+   * purely by its slot metadata (`damageSubsystem`, `thermalSubsystem`).
+   */
+  private renderPartStatusChips(
+    slot: PartSlot,
+    state: PartState | undefined,
+    ambientC: number,
+  ): HTMLDivElement | null {
+    const info = getPartSlotInfo(slot);
+    if (info.damageSubsystem === undefined && info.thermalSubsystem === undefined) {
+      return null;
+    }
+
+    const wrap = el('div', 'cst-part-status');
+
+    if (info.damageSubsystem !== undefined) {
+      const damage = Math.max(0, Math.min(1, state?.damage ?? 0));
+      const healthPct = Math.round((1 - damage) * 100);
+      const condition = partConditionOf(damage);
+      const tone =
+        condition === 'healthy'
+          ? 'cst-chip--good'
+          : condition === 'worn'
+            ? 'cst-chip--warn'
+            : 'cst-chip--bad';
+      const label =
+        damage <= 0.005
+          ? '100% healthy'
+          : `${healthPct}% (${Math.round(damage * 100)}% dmg · ${condition})`;
+      wrap.append(el('span', `cst-chip ${tone}`, label));
+    }
+
+    if (info.thermalSubsystem !== undefined) {
+      const tempC = state?.temperatureC ?? ambientC;
+      const hotThreshold = info.thermalSubsystem === 'brakes' ? 220 : 98;
+      const warmThreshold = info.thermalSubsystem === 'brakes' ? 85 : 55;
+      const tone =
+        tempC >= hotThreshold
+          ? 'cst-chip--bad'
+          : tempC >= warmThreshold
+            ? 'cst-chip--warn'
+            : '';
+      const suffix = tempC >= hotThreshold ? ' HOT' : '';
+      wrap.append(
+        el(
+          'span',
+          tone.length > 0 ? `cst-chip ${tone}` : 'cst-chip',
+          `${Math.round(tempC)} °C${suffix}`,
+        ),
+      );
+    }
+
+    return wrap.childElementCount > 0 ? wrap : null;
   }
 
   private action(label: string, onClick: () => void): HTMLButtonElement {

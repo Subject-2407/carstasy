@@ -35,10 +35,13 @@
 
 import { PartSlot } from '@carstasy/shared-types';
 import type {
+  FittedPartStates,
   FittedParts,
   PartDefinition,
   PartFitIssue,
   PartId,
+  PartState,
+  Tick,
   Vehicle,
   VehicleId,
   VehicleModel,
@@ -46,22 +49,25 @@ import type {
 } from '@carstasy/shared-types';
 import type { ResolvedVehicle } from '@carstasy/game-data';
 import {
-  UNDAMAGED,
+  REFERENCE_AIR_TEMPERATURE_C,
   checkPartFit,
   clampSetup,
+  createInitialPartStates,
+  deriveVehicleDamageFromParts,
   fitPart,
-  getPart,
+  hasNotablePartState,
   removePart,
+  repairPartStates,
   resolveSetupLimits,
   resolveVehicleBuild,
+  thermalSubsystemOfSlot,
 } from '@carstasy/game-data';
 import type { ImpactReport, VehicleSimState, WearStress } from '@carstasy/physics';
 import {
-  accumulateImpactDamage,
-  accumulateWear,
+  accumulatePartImpactDamage,
+  accumulatePartWear,
   applyDamage,
   createVehicleSimState,
-  repairDamage,
 } from '@carstasy/physics';
 
 export interface OwnedVehicleOptions {
@@ -95,13 +101,31 @@ function paintedLoadout(fitted: FittedParts, paint: PartId | undefined): FittedP
   return { ...fitted, [PartSlot.PaintColour]: paint };
 }
 
+/** Optional physical context when fitting or removing a part. */
+export interface PartSwapOptions {
+  /** Carried wear/damage & temperature of the incoming part (omitted = brand-new ambient part). */
+  incomingState?: PartState;
+  /** Current world ambient air temperature in °C (used for fresh thermal parts). */
+  ambientTemperatureC?: number;
+  /** Current deterministic simulation tick (stamped on removed thermal parts for passive cooling). */
+  currentTick?: Tick;
+}
+
 /** The outcome of trying to bolt something on, so the caller can say why not. */
 export interface FitResult {
   ok: boolean;
   /** What came off, if anything. It goes back in the player's hands. */
   removed: PartId | null;
+  /** Physical damage & temperature of the displaced part, when noteworthy. */
+  removedState?: PartState;
   /** Empty when it fitted. Otherwise every reason, so the UI can show the first. */
   issues: readonly PartFitIssue[];
+}
+
+/** Outcome of unbolting an optional part from a slot. */
+export interface UnfitResult {
+  removed: PartId;
+  removedState?: PartState;
 }
 
 export class OwnedVehicle {
@@ -121,16 +145,20 @@ export class OwnedVehicle {
     this.id = options.id;
     this.baseModel = options.model;
 
+    const initialFitted = paintedLoadout(
+      options.fitted ?? options.model.stockParts,
+      options.paint,
+    );
+    const initialPartStates = createInitialPartStates(initialFitted);
+
     this.data = {
       id: options.id,
       ownerId: 'local_player',
       modelId: options.model.id,
-      fitted: paintedLoadout(
-        options.fitted ?? options.model.stockParts,
-        options.paint,
-      ),
+      fitted: initialFitted,
+      partStates: initialPartStates,
       setup: options.setup ?? options.model.defaultSetup,
-      damage: { ...UNDAMAGED, brokenLights: [] },
+      damage: deriveVehicleDamageFromParts(initialFitted, initialPartStates),
       wear: 0,
       mileageM: 0,
       energyMj: options.model.energy.capacityMj,
@@ -178,6 +206,21 @@ export class OwnedVehicle {
     return this.resolved.paintPaletteId;
   }
 
+  /**
+   * Snapshot of every fitted part's live physical state (`damage` + live `temperatureC`
+   * for thermal slots like engine, brakes, and tyres).
+   */
+  livePartStates(currentTick?: Tick): FittedPartStates {
+    const base = this.partStates;
+    const out: Partial<Record<PartSlot, PartState>> = {};
+    for (const [slotKey, partId] of Object.entries(this.data.fitted)) {
+      if (partId === undefined) continue;
+      const slot = slotKey as PartSlot;
+      out[slot] = this.snapshotSlotState(slot, base[slot], currentTick);
+    }
+    return Object.freeze(out);
+  }
+
   // -------------------------------------------------------------------------
   // Changing the car
   // -------------------------------------------------------------------------
@@ -187,31 +230,87 @@ export class OwnedVehicle {
    *
    * Refuses rather than half-fitting: a car with a turbo and no fuel system to feed it
    * is not a partial success, and letting it through would mean every downstream system
-   * had to cope with a configuration the compatibility rules already said was invalid
-   *.
+   * had to cope with a configuration the compatibility rules already said was invalid.
+   *
+   * Swaps per-part physical state cleanly: the displaced part leaves with its real damage
+   * and live temperature, while the incoming part's own condition and temperature take
+   * effect immediately on the car.
    */
-  fit(part: PartDefinition): FitResult {
+  fit(part: PartDefinition, options: PartSwapOptions = {}): FitResult {
     const issues = checkPartFit(this.baseModel, this.data.fitted, part);
     if (issues.length > 0) return { ok: false, removed: null, issues };
 
+    const ambientC = options.ambientTemperatureC ?? REFERENCE_AIR_TEMPERATURE_C;
     const displaced = this.data.fitted[part.slot] ?? null;
-    this.data = { ...this.data, fitted: fitPart(this.data.fitted, part) };
+    const prevPartStates = this.partStates;
+    const displacedSnapshot =
+      displaced !== null
+        ? this.snapshotSlotState(part.slot, prevPartStates[part.slot], options.currentTick)
+        : undefined;
+    const removedState = hasNotablePartState(displacedSnapshot, ambientC)
+      ? displacedSnapshot
+      : undefined;
+
+    const nextFitted = fitPart(this.data.fitted, part);
+    const incomingDamage = options.incomingState?.damage ?? 0;
+    const nextPartStates: FittedPartStates = Object.freeze({
+      ...prevPartStates,
+      [part.slot]: { damage: incomingDamage },
+    });
+    const nextDamage = deriveVehicleDamageFromParts(nextFitted, nextPartStates);
+
+    this.data = {
+      ...this.data,
+      fitted: nextFitted,
+      partStates: nextPartStates,
+      damage: nextDamage,
+    };
+
+    // Apply incoming part's physical temperature to the vehicle's live thermal subsystem.
+    this.applyThermalOnSlotSwap(part.slot, options.incomingState?.temperatureC ?? ambientC);
+
     this.rederive();
-    return { ok: true, removed: displaced, issues: [] };
+    return {
+      ok: true,
+      removed: displaced,
+      ...(removedState !== undefined ? { removedState } : {}),
+      issues: [],
+    };
   }
 
   /**
-   * Take a part off, and hand it back.
+   * Take a part off, and hand it back along with its live condition & temperature.
    *
    * A required slot refuses — a car with no gearbox is not a build — and the caller
-   * gets `removed: null`, which is what the garage shows as a greyed-out button.
+   * gets `null`, which is what the garage shows as a greyed-out button.
    */
-  unfit(slot: PartSlot): PartId | null {
+  unfit(slot: PartSlot, options: PartSwapOptions = {}): UnfitResult | null {
     const result = removePart(this.data.fitted, slot);
     if (result.removed === null) return null;
-    this.data = { ...this.data, fitted: result.fitted };
+
+    const ambientC = options.ambientTemperatureC ?? REFERENCE_AIR_TEMPERATURE_C;
+    const prevPartStates = this.partStates;
+    const removedSnapshot = this.snapshotSlotState(slot, prevPartStates[slot], options.currentTick);
+    const removedState = hasNotablePartState(removedSnapshot, ambientC)
+      ? removedSnapshot
+      : undefined;
+
+    const nextPartStatesMutable: Partial<Record<PartSlot, PartState>> = { ...prevPartStates };
+    delete nextPartStatesMutable[slot];
+    const nextPartStates: FittedPartStates = Object.freeze(nextPartStatesMutable);
+    const nextDamage = deriveVehicleDamageFromParts(result.fitted, nextPartStates);
+
+    this.data = {
+      ...this.data,
+      fitted: result.fitted,
+      partStates: nextPartStates,
+      damage: nextDamage,
+    };
     this.rederive();
-    return result.removed;
+    return {
+      removed: result.removed,
+      ...(removedState !== undefined ? { removedState } : {}),
+    };
   }
 
   /** Change a tuning value. Silently clamped to what the fitted hardware allows. */
@@ -237,32 +336,43 @@ export class OwnedVehicle {
    * thousand.
    */
   wear(stress: WearStress, deltaSeconds: number): void {
-    const next = accumulateWear(
-      this.data.damage,
+    const prevPartStates = this.partStates;
+    const nextPartStates = accumulatePartWear(
+      this.data.fitted,
+      prevPartStates,
       stress,
       this.resolved.model.chassis.structuralToughness,
       deltaSeconds,
     );
-    this.data = { ...this.data, damage: next };
+    if (nextPartStates === prevPartStates) return;
+
+    const next = deriveVehicleDamageFromParts(this.data.fitted, nextPartStates);
+    this.data = { ...this.data, partStates: nextPartStates, damage: next };
     if (this.damageMovedMeaningfully(next)) this.rederiveDamage();
   }
 
   /** Take an impact. Damage results are the server's; this is the prediction. */
   impact(report: ImpactReport): void {
+    const nextPartStates = accumulatePartImpactDamage(
+      this.data.fitted,
+      this.partStates,
+      report,
+      this.resolved.model.chassis.structuralToughness,
+    );
+    const nextDamage = deriveVehicleDamageFromParts(this.data.fitted, nextPartStates);
     this.data = {
       ...this.data,
-      damage: accumulateImpactDamage(
-        this.data.damage,
-        report,
-        this.resolved.model.chassis.structuralToughness,
-      ),
+      partStates: nextPartStates,
+      damage: nextDamage,
     };
     this.rederiveDamage();
   }
 
-  /** Put right some or all of the mechanical damage. `1` is a full garage repair. */
+  /** Put right some or all of the mechanical damage on fitted parts. `1` is a full garage repair. */
   repair(strength: number): void {
-    this.data = { ...this.data, damage: repairDamage(this.data.damage, strength) };
+    const nextPartStates = repairPartStates(this.data.fitted, this.partStates, strength);
+    const nextDamage = deriveVehicleDamageFromParts(this.data.fitted, nextPartStates);
+    this.data = { ...this.data, partStates: nextPartStates, damage: nextDamage };
     this.rederiveDamage();
   }
 
@@ -334,6 +444,11 @@ export class OwnedVehicle {
   private rederive(): void {
     this.resolved = resolveVehicleBuild(this.baseModel, this.data.fitted, this.data.setup);
     this.rederiveDamage();
+    // Keep engine RPM inside a newly fitted engine's rev ceiling so swapping down from a
+    // high-revving engine does not immediately over-rev the replacement block.
+    if (this.state.engineRpm > this.simulationModel.engine.redlineRpm) {
+      this.state.engineRpm = this.simulationModel.engine.redlineRpm;
+    }
     /*
      * A bigger tank does not fill itself, and a smaller one cannot hold what was in the
      * old one. Clamping rather than refilling is the honest behaviour: fitting a race
@@ -353,5 +468,45 @@ export class OwnedVehicle {
   /** Only the damage changed: the build is still good, the derated model is not. */
   private rederiveDamage(): void {
     this.simulationModel = applyDamage(this.resolved.model, this.data.damage);
+    this.lastDerivedDamage = Math.max(
+      this.data.damage.engine,
+      this.data.damage.transmission,
+      this.data.damage.brakes,
+      this.data.damage.suspension,
+      this.data.damage.tyres,
+    );
+  }
+
+  private get partStates(): FittedPartStates {
+    return this.data.partStates ?? createInitialPartStates(this.data.fitted, this.data.damage);
+  }
+
+  private snapshotSlotState(
+    slot: PartSlot,
+    stored: PartState | undefined,
+    currentTick?: Tick,
+  ): PartState {
+    const damage = stored?.damage ?? 0;
+    const thermal = thermalSubsystemOfSlot(slot);
+    if (thermal === undefined) return { damage };
+    const temp =
+      thermal === 'engine'
+        ? this.state.engineTemperatureC
+        : thermal === 'brakes'
+          ? this.state.brakeTemperatureC
+          : this.state.tyreTemperatureC;
+    return {
+      damage,
+      temperatureC: Math.round(temp * 10) / 10,
+      ...(currentTick !== undefined ? { lastThermalTick: currentTick } : {}),
+    };
+  }
+
+  private applyThermalOnSlotSwap(slot: PartSlot, temperatureC: number): void {
+    const thermal = thermalSubsystemOfSlot(slot);
+    if (thermal === undefined) return;
+    if (thermal === 'engine') this.state.engineTemperatureC = temperatureC;
+    else if (thermal === 'brakes') this.state.brakeTemperatureC = temperatureC;
+    else if (thermal === 'tyres') this.state.tyreTemperatureC = temperatureC;
   }
 }

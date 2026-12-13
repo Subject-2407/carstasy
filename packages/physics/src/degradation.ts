@@ -24,10 +24,15 @@
  * the client's prediction and the server's verdict, and the two agree by construction.
  */
 
+import { PART_SLOTS, PartSlot } from '@carstasy/shared-types';
 import type {
+  FittedParts,
+  FittedPartStates,
+  PartState,
   VehicleDamage,
   VehicleModel,
 } from '@carstasy/shared-types';
+import { BROKEN_LIGHT_DAMAGE_THRESHOLD, getPartSlotInfo } from '@carstasy/game-data';
 import { clamp01 } from '@carstasy/utilities';
 import type { ImpactReport } from './collision.js';
 
@@ -160,6 +165,8 @@ export interface WearStress {
   tyreScrubM: number;
   /** How far past the redline the engine was held, rpm. `0` when behaved. */
   overRevRpm: number;
+  /** True on a tick where a gear change crunched without disengaging the clutch. */
+  gearCrunched?: boolean;
 }
 
 /** No stress at all. What a parked car produces. */
@@ -169,6 +176,7 @@ export const NO_WEAR_STRESS: Readonly<WearStress> = Object.freeze({
   clutchSlipEnergyJ: 0,
   tyreScrubM: 0,
   overRevRpm: 0,
+  gearCrunched: false,
 });
 
 /**
@@ -185,6 +193,8 @@ const WEAR_PER_SECOND = Object.freeze({
   clutchSlip: 1.2e-7,
   tyreScrub: 4.5e-5,
   overRev: 2.4e-6,
+  /** Direct discrete dog-ring/synchro wear from one clutchless gear crunch. */
+  gearCrunch: 0.015,
 });
 
 /**
@@ -217,11 +227,136 @@ export function accumulateWear(
     ),
     transmission: addIntegral(
       damage.transmission,
-      stress.clutchSlipEnergyJ * WEAR_PER_SECOND.clutchSlip,
+      stress.clutchSlipEnergyJ * WEAR_PER_SECOND.clutchSlip +
+        (stress.gearCrunched === true ? WEAR_PER_SECOND.gearCrunch : 0),
     ),
     brakes: addRate(damage.brakes, stress.brakeHeatStress * WEAR_PER_SECOND.brakeHeat),
     tyres: addIntegral(damage.tyres, stress.tyreScrubM * WEAR_PER_SECOND.tyreScrub),
   };
+}
+
+/**
+ * Route one tick of measured stress directly onto the specific fitted parts that absorbed it.
+ *
+ * - Overheating & over-revving wear the `engine` block (and heavy over-revving also adds
+ *   secondary wear to `engine_internals`).
+ * - Clutch slip wears the `clutch` plate; clutchless gear crunches wear the `gearbox`.
+ * - Brake fade heat wears `brakes`; tyre scrub wears `tyre`.
+ *
+ * Pure & fast-path zero-allocation when no wear occurred this tick.
+ */
+export function accumulatePartWear(
+  fitted: FittedParts,
+  partStates: FittedPartStates,
+  stress: WearStress,
+  structuralToughness: number,
+  deltaSeconds: number,
+): FittedPartStates {
+  const resilience = structuralToughness > 0 ? 1 / structuralToughness : 1;
+  const engineDelta =
+    (stress.engineHeatStress * WEAR_PER_SECOND.engineHeat +
+      stress.overRevRpm * WEAR_PER_SECOND.overRev) *
+    resilience *
+    deltaSeconds;
+  const internalsDelta = stress.overRevRpm * WEAR_PER_SECOND.overRev * 0.45 * resilience * deltaSeconds;
+  const clutchDelta = stress.clutchSlipEnergyJ * WEAR_PER_SECOND.clutchSlip * resilience;
+  const gearboxDelta =
+    stress.gearCrunched === true ? WEAR_PER_SECOND.gearCrunch * resilience : 0;
+  const brakesDelta = stress.brakeHeatStress * WEAR_PER_SECOND.brakeHeat * resilience * deltaSeconds;
+  const tyresDelta = stress.tyreScrubM * WEAR_PER_SECOND.tyreScrub * resilience;
+
+  if (
+    engineDelta <= 0 &&
+    internalsDelta <= 0 &&
+    clutchDelta <= 0 &&
+    gearboxDelta <= 0 &&
+    brakesDelta <= 0 &&
+    tyresDelta <= 0
+  ) {
+    return partStates;
+  }
+
+  let next: Partial<Record<PartSlot, PartState>> | null = null;
+  const apply = (slot: PartSlot, delta: number): void => {
+    if (delta <= 0 || fitted[slot] === undefined) return;
+    const prev = partStates[slot] ?? { damage: 0 };
+    const updated = clamp01(prev.damage + delta);
+    if (updated === prev.damage) return;
+    if (next === null) next = { ...partStates };
+    next[slot] = { ...prev, damage: updated };
+  };
+
+  apply(PartSlot.Engine, engineDelta);
+  apply(PartSlot.EngineInternals, internalsDelta);
+  apply(PartSlot.Clutch, clutchDelta);
+  apply(PartSlot.Gearbox, gearboxDelta);
+  apply(PartSlot.Brakes, brakesDelta);
+  apply(PartSlot.Tyre, tyresDelta);
+
+  return next === null ? partStates : Object.freeze(next);
+}
+
+/**
+ * Route collision impact damage directly onto the currently fitted parts.
+ *
+ * Driven by `PART_SLOT_INFO` metadata (`damageSubsystem`): mechanical slots absorb their
+ * subsystem's impact share (`engine`, `gearbox`, `brakes`, `suspension`, `tyre`), every
+ * fitted exterior panel absorbs cosmetic impact damage, and a severe hit shatters the
+ * fitted `headlight` part past `BROKEN_LIGHT_DAMAGE_THRESHOLD`.
+ */
+export function accumulatePartImpactDamage(
+  fitted: FittedParts,
+  partStates: FittedPartStates,
+  impact: ImpactReport,
+  structuralToughness: number,
+): FittedPartStates {
+  const resilience = structuralToughness > 0 ? 1 / structuralToughness : 1;
+  const severity = clamp01(impact.severity) * resilience;
+  if (severity <= 0) return partStates;
+
+  const next: Partial<Record<PartSlot, PartState>> = { ...partStates };
+
+  for (const slot of PART_SLOTS) {
+    if (fitted[slot] === undefined) continue;
+    const info = getPartSlotInfo(slot);
+    if (info.damageSubsystem === undefined) continue;
+    const prev = partStates[slot] ?? { damage: 0 };
+    let delta = 0;
+
+    switch (info.damageSubsystem) {
+      case 'engine':
+        delta = slot === PartSlot.Engine ? severity * 0.35 : 0;
+        break;
+      case 'transmission':
+        delta = slot === PartSlot.Gearbox ? severity * 0.12 : 0;
+        break;
+      case 'brakes':
+        delta = severity * 0.1;
+        break;
+      case 'suspension':
+        delta = severity * 0.4;
+        break;
+      case 'tyres':
+        delta = severity * 0.15;
+        break;
+      case 'cosmetic':
+        delta = severity * 0.8;
+        break;
+      case 'headlight':
+        if (severity > 0.45) {
+          delta = Math.max(0, BROKEN_LIGHT_DAMAGE_THRESHOLD + 0.25 - prev.damage);
+        }
+        break;
+      case 'taillight':
+        break;
+    }
+
+    if (delta > 0) {
+      next[slot] = { ...prev, damage: clamp01(prev.damage + delta) };
+    }
+  }
+
+  return Object.freeze(next);
 }
 
 /**

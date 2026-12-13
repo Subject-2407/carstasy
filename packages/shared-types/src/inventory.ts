@@ -24,6 +24,7 @@
 
 import type { AreaId, ItemId, PartId, Tick, VehicleModelId, WorldItemId } from './ids.js';
 import type { ItemKind, PartTier } from './enums.js';
+import type { PartState } from './part.js';
 
 /**
  * What one kind of item *is*.
@@ -92,6 +93,11 @@ export interface InventoryEntry {
    * `'vehicle_sedan_001'` so a removed stock bumper keeps its `"Touya Seiran"` identity).
    */
   sourceVehicleModelId?: VehicleModelId;
+  /**
+   * Individual wear/damage and temperature carried by this part instance (`maxStack: 1`).
+   * Omitted on brand-new ambient parts and on non-part items.
+   */
+  partState?: PartState;
 }
 
 /**
@@ -117,6 +123,8 @@ export interface WorldItem {
   droppedAtTick: Tick;
   /** Origin vehicle model for dropped factory/OEM parts, preserving car identity on pickup. */
   sourceVehicleModelId?: VehicleModelId;
+  /** Individual wear/damage and temperature carried by a dropped part. */
+  partState?: PartState;
 }
 
 /**

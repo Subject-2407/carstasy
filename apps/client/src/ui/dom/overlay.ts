@@ -210,6 +210,24 @@ function overlayStyles(): string {
 .cst-tier--t3 { color: var(--cst-good); border-color: currentColor; }
 .cst-tier--t4 { color: var(--cst-warn); border-color: currentColor; }
 .cst-tier--t5 { color: var(--cst-bad); border-color: currentColor; }
+.cst-part-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.cst-chip {
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px solid var(--cst-edge);
+  border-radius: 2px;
+  color: var(--cst-dim);
+}
+.cst-chip--good { color: var(--cst-good); border-color: color-mix(in srgb, var(--cst-good) 55%, transparent); }
+.cst-chip--warn { color: var(--cst-warn); border-color: color-mix(in srgb, var(--cst-warn) 65%, transparent); }
+.cst-chip--bad { color: var(--cst-bad); border-color: color-mix(in srgb, var(--cst-bad) 75%, transparent); }
 
 .cst-empty { padding: 12px 9px; color: var(--cst-dim); }
 .cst-foot {

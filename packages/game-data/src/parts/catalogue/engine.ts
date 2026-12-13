@@ -172,7 +172,14 @@ export const ENGINE_PARTS: readonly PartDefinition[] = Object.freeze([
     compatibility: { fuelTypes: ['petrol'] },
     sprite: null,
     // The reference the other three colour against: no gain, no bias, no filtering.
-    audio: { family: 'engine', profile: 'i4_smooth', gain: 1, pitchScale: 1, brightnessHz: 5200 },
+    audio: {
+      family: 'engine',
+      profile: 'i4_smooth',
+      bankId: 'i4_25',
+      gain: 1,
+      pitchScale: 1,
+      brightnessHz: 5200,
+    },
     iconAssetId: 'ui_part_engine_stock',
   },
 
@@ -262,6 +269,7 @@ export const ENGINE_PARTS: readonly PartDefinition[] = Object.freeze([
     audio: {
       family: 'engine',
       profile: 'i4_eager',
+      bankId: 'i4_20',
       gain: 0.94,
       pitchScale: 1.08,
       brightnessHz: 6000,
@@ -351,6 +359,7 @@ export const ENGINE_PARTS: readonly PartDefinition[] = Object.freeze([
     audio: {
       family: 'engine',
       profile: 'v6_broad',
+      bankId: 'v6_35',
       gain: 1.14,
       pitchScale: 0.93,
       brightnessHz: 4800,
@@ -458,6 +467,7 @@ export const ENGINE_PARTS: readonly PartDefinition[] = Object.freeze([
     audio: {
       family: 'engine',
       profile: 'v8_deep',
+      bankId: 'v8_50',
       gain: 1.38,
       pitchScale: 0.8,
       brightnessHz: 3400,

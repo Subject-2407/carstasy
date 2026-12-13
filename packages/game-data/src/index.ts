@@ -25,6 +25,7 @@ export * from './oem-parts.js';
 export * from './vehicle-build.js';
 export * from './energy.js';
 export * from './condition.js';
+export * from './part-state.js';
 export * from './items.js';
 export * from './generation-profiles.js';
 export * from './avatar/index.js';

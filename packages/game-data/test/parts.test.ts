@@ -22,15 +22,25 @@ import {
   checkPartFit,
   clampSetup,
   composeEngineIdentity,
+  coolPartState,
+  createInitialPartStates,
+  deriveVehicleDamageFromParts,
   fitPart,
   getPart,
   partsForSlot,
   removePart,
+  repairPartStates,
   resolveSetupLimits,
   resolveVehicleBuild,
   validatePartCatalogue,
 } from '../src/index.js';
-import { addToInventory, getItem, inventoryMassKg, removeFromInventory } from '../src/items.js';
+import {
+  addToInventory,
+  coolInventoryEntries,
+  getItem,
+  inventoryMassKg,
+  removeFromInventory,
+} from '../src/items.js';
 import { getPaletteColour } from '../src/palette.js';
 
 const stock = resolveVehicleBuild(VEHICLE_SEDAN_001);
@@ -617,5 +627,137 @@ describe('the bag', () => {
   it('keeps an unknown id rather than losing the whole bag over it', () => {
     expect(getItem('part_from_a_newer_build')).toBeNull();
     expect(inventoryMassKg([{ itemId: 'part_from_a_newer_build', kind: 'part', quantity: 1 }])).toBe(0);
+  });
+});
+
+describe('modular audio resolution', () => {
+  it('activates optional families (turbo, nitrous) when hardware is fitted instead of multiplying by zero', () => {
+    const stock = resolveVehicleBuild(VEHICLE_SEDAN_001, VEHICLE_SEDAN_001.stockParts);
+    const stockTurbo = stock.audio.find((entry) => entry.family === 'turbo');
+    expect(stockTurbo?.gain).toBe(0);
+
+    const turboBuild = resolveVehicleBuild(
+      VEHICLE_SEDAN_001,
+      fitPart(
+        fitPart(VEHICLE_SEDAN_001.stockParts, getPart('part_fuel_system_uprated_pump')),
+        getPart('part_forced_induction_turbo_small'),
+      ),
+    );
+    const activeTurbo = turboBuild.audio.find((entry) => entry.family === 'turbo');
+    expect(activeTurbo?.gain).toBeGreaterThan(0.5);
+    expect(activeTurbo?.pitchScale).toBeGreaterThan(1);
+  });
+
+  it('keeps the lowest brightness corner in the exhaust gas path and opens up on aftermarket systems', () => {
+    const stock = resolveVehicleBuild(VEHICLE_SEDAN_001, VEHICLE_SEDAN_001.stockParts);
+    const stockExhaust = stock.audio.find((entry) => entry.family === 'exhaust');
+    expect(stockExhaust?.brightnessHz).toBe(1900);
+
+    // Titanium behind the stock cast-iron log is capped at the manifold's 5200 Hz corner.
+    const titaniumOnly = resolveVehicleBuild(
+      VEHICLE_SEDAN_001,
+      fitPart(VEHICLE_SEDAN_001.stockParts, getPart('part_exhaust_titanium')),
+    );
+    expect(titaniumOnly.audio.find((entry) => entry.family === 'exhaust')?.brightnessHz).toBe(5200);
+
+    // Adding race headers frees the path up to the titanium silencer's 8600 Hz corner.
+    const sportBuild = resolveVehicleBuild(
+      VEHICLE_SEDAN_001,
+      fitPart(
+        fitPart(VEHICLE_SEDAN_001.stockParts, getPart('part_exhaust_titanium')),
+        getPart('part_headers_equal_length_race'),
+      ),
+    );
+    const sportExhaust = sportBuild.audio.find((entry) => entry.family === 'exhaust');
+    expect(sportExhaust?.brightnessHz).toBe(8600);
+    expect(sportExhaust?.gain).toBeGreaterThan(stockExhaust?.gain ?? 0);
+    // Preserves BOTH exhaust and header profile tokens instead of overwriting the exhaust profile.
+    expect(sportExhaust?.profiles).toEqual(['titanium', 'equal_length']);
+  });
+
+  it('resolves distinct part-owned audio banks for every engine in the catalogue', () => {
+    const cases: readonly [string, string][] = [
+      ['part_engine_stock', 'i4_25'],
+      ['part_engine_2_0_turbo_four', 'i4_20'],
+      ['part_engine_3_5_v6', 'v6_35'],
+      ['part_engine_5_0_v8', 'v8_50'],
+    ];
+    for (const [partId, expectedBank] of cases) {
+      const built = resolveVehicleBuild(
+        VEHICLE_SEDAN_001,
+        fitPart(VEHICLE_SEDAN_001.stockParts, getPart(partId)),
+      );
+      const engine = built.audio.find((entry) => entry.family === 'engine');
+      const exhaust = built.audio.find((entry) => entry.family === 'exhaust');
+      const intake = built.audio.find((entry) => entry.family === 'intake');
+      expect(engine?.bankId, partId).toBe(expectedBank);
+      expect(exhaust?.bankId, partId).toBe(expectedBank);
+      expect(intake?.bankId, partId).toBe(expectedBank);
+    }
+  });
+});
+
+describe('per-part condition and passive thermal cooling', () => {
+  it('derives vehicle subsystem damage directly from fitted parts and updates on repair', () => {
+    const fitted = VEHICLE_SEDAN_001.stockParts;
+    const states = {
+      ...createInitialPartStates(fitted),
+      engine: { damage: 0.6 },
+      clutch: { damage: 0.45 },
+      gearbox: { damage: 0.1 },
+      headlight: { damage: 0.75 },
+    };
+    const damage = deriveVehicleDamageFromParts(fitted, states);
+    expect(damage.engine).toBeCloseTo(0.6);
+    // Transmission takes worst of fitted clutch & gearbox.
+    expect(damage.transmission).toBeCloseTo(0.45);
+    expect(damage.brokenLights).toEqual(['headlight']);
+
+    // Roadside repair kit heals mechanical parts, leaves broken lamps until full repair.
+    const patched = deriveVehicleDamageFromParts(fitted, repairPartStates(fitted, states, 0.3));
+    expect(patched.engine).toBeCloseTo(0.3);
+    expect(patched.transmission).toBeCloseTo(0.15);
+    expect(patched.brokenLights).toEqual(['headlight']);
+
+    // Full garage repair clears everything including lamps.
+    const full = deriveVehicleDamageFromParts(fitted, repairPartStates(fitted, states, 1));
+    expect(full.engine).toBe(0);
+    expect(full.transmission).toBe(0);
+    expect(full.brokenLights).toEqual([]);
+  });
+
+  it('passively cools hot off-vehicle parts toward ambient without overshooting', () => {
+    const hot = { damage: 0.25, temperatureC: 112, lastThermalTick: 0 };
+    const after30s = coolPartState(hot, 'engine', 20, 60 * 30);
+    expect(after30s?.temperatureC).toBeDefined();
+    expect(after30s!.temperatureC!).toBeLessThan(112);
+    expect(after30s!.temperatureC!).toBeGreaterThan(20);
+    expect(after30s?.damage).toBe(0.25);
+
+    // After a long idle period it settles cleanly at ambient (temperature cleared, damage kept).
+    const afterHours = coolPartState(hot, 'engine', 20, 60 * 3600);
+    expect(afterHours?.temperatureC).toBeUndefined();
+    expect(afterHours?.damage).toBe(0.25);
+  });
+
+  it('keeps individual part states separate in inventory and removes the targeted entry', () => {
+    const worn = { damage: 0.62, temperatureC: 98, lastThermalTick: 0 };
+    const bag1 = addToInventory([], 'part_engine_stock', 1, 1000, 'vehicle_sedan_001', worn).entries;
+    const bag2 = addToInventory(bag1, 'part_engine_stock', 1, 1000, 'vehicle_sedan_001').entries;
+    expect(bag2).toHaveLength(2);
+    expect(bag2[0]?.partState?.damage).toBeCloseTo(0.62);
+    expect(bag2[1]?.partState).toBeUndefined();
+
+    // Selecting entry index 1 removes the brand-new copy and leaves the worn one intact.
+    const removedFresh = removeFromInventory(bag2, 'part_engine_stock', 1, undefined, 1);
+    expect(removedFresh.removed).toBe(1);
+    expect(removedFresh.removedEntry?.partState).toBeUndefined();
+    expect(removedFresh.entries).toHaveLength(1);
+    expect(removedFresh.entries[0]?.partState?.damage).toBeCloseTo(0.62);
+
+    // Cooling inventory entries lowers the worn hot engine's temperature deterministically.
+    const cooled = coolInventoryEntries(removedFresh.entries, 20, 60 * 60);
+    expect(cooled.changed).toBe(true);
+    expect(cooled.entries[0]?.partState?.temperatureC).toBeLessThan(98);
   });
 });

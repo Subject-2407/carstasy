@@ -27,7 +27,11 @@
  */
 
 import { PART_SLOTS, PartSlot, PartSlotGroup } from '@carstasy/shared-types';
-import type { PartCategory } from '@carstasy/shared-types';
+import type {
+  PartCategory,
+  PartDamageSubsystem,
+  PartThermalSubsystem,
+} from '@carstasy/shared-types';
 
 /**
  * Where the base body sprite sits in the stack.
@@ -76,6 +80,18 @@ export interface PartSlotInfo {
    * vehicle to have been drawn the same way as the first one.
    */
   required: boolean;
+  /**
+   * Vehicle damage channel this slot contributes to when fitted.
+   * Omitted on slots that do not accumulate mechanical/cosmetic damage (e.g. paint colour, decals).
+   */
+  damageSubsystem?: PartDamageSubsystem;
+  /** Thermal subsystem whose physical temperature lives on this component (`engine`, `brakes`, `tyres`). */
+  thermalSubsystem?: PartThermalSubsystem;
+  /**
+   * Newtonian passive cooling rate (`1/s`) toward ambient air while this part sits off-vehicle
+   * (in inventory or on the ground). Omitted on non-thermal slots.
+   */
+  passiveCoolingPerSecond?: number;
   description: string;
 }
 
@@ -97,6 +113,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'hybrid',
     spriteLayer: 24,
     required: true,
+    damageSubsystem: 'cosmetic',
     description: 'The nose. An aggressive one moves air; all of them change the face.',
   },
   [PartSlot.RearBumper]: {
@@ -106,6 +123,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'hybrid',
     spriteLayer: 26,
     required: true,
+    damageSubsystem: 'cosmetic',
     description: 'The tail, and where a diffuser has something to bolt to.',
   },
   [PartSlot.SideSkirt]: {
@@ -115,6 +133,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'hybrid',
     spriteLayer: 22,
     required: false,
+    damageSubsystem: 'cosmetic',
     description: 'Seals the air under the car. Looks lower even when it is not.',
   },
   [PartSlot.Hood]: {
@@ -124,6 +143,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'hybrid',
     spriteLayer: 32,
     required: true,
+    damageSubsystem: 'cosmetic',
     description: 'Material decides mass and toughness; vents decide how hot it stays.',
   },
   [PartSlot.Roof]: {
@@ -133,6 +153,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'hybrid',
     spriteLayer: 34,
     required: true,
+    damageSubsystem: 'cosmetic',
     description: 'The highest mass on the car, so the one that most moves its centre.',
   },
   [PartSlot.Fender]: {
@@ -142,6 +163,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'hybrid',
     spriteLayer: 28,
     required: false,
+    damageSubsystem: 'cosmetic',
     description: 'What a wide wheel needs before it will fit under the arch.',
   },
   /*
@@ -156,6 +178,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'hybrid',
     spriteLayer: 28,
     required: false,
+    damageSubsystem: 'cosmetic',
     description: 'The whole flank, arch lips included. What a flare bulges out of.',
   },
   [PartSlot.Grille]: {
@@ -165,6 +188,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'hybrid',
     spriteLayer: 25,
     required: false,
+    damageSubsystem: 'cosmetic',
     description: 'The front intake. Black on a red car, and how much air gets in.',
   },
   [PartSlot.Pillar]: {
@@ -174,6 +198,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'cosmetic',
     spriteLayer: 35,
     required: false,
+    damageSubsystem: 'cosmetic',
     description: 'Gloss black uprights and window frames. Not the painted surround.',
   },
   [PartSlot.Door]: {
@@ -183,6 +208,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'hybrid',
     spriteLayer: 30,
     required: true,
+    damageSubsystem: 'cosmetic',
     description: 'Heavy, and full of things a racer takes out.',
   },
   [PartSlot.RearQuarter]: {
@@ -192,6 +218,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'hybrid',
     spriteLayer: 27,
     required: false,
+    damageSubsystem: 'cosmetic',
     description: 'The wing over the back wheel, and the C-pillar that lands on it.',
   },
   [PartSlot.Boot]: {
@@ -201,6 +228,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'hybrid',
     spriteLayer: 29,
     required: false,
+    damageSubsystem: 'cosmetic',
     description: 'The rear deck. Where a ducktail goes, and where weight comes off.',
   },
   [PartSlot.Rocker]: {
@@ -210,6 +238,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'hybrid',
     spriteLayer: 21,
     required: false,
+    damageSubsystem: 'cosmetic',
     description: 'The sill between the arches — structure, not trim. A skirt bolts to it.',
   },
   [PartSlot.BodyKit]: {
@@ -219,6 +248,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'hybrid',
     spriteLayer: 36,
     required: false,
+    damageSubsystem: 'cosmetic',
     description: 'A matched set, bought once. Resolves into the panels it replaces.',
   },
   [PartSlot.Spoiler]: {
@@ -228,6 +258,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'hybrid',
     spriteLayer: 48,
     required: false,
+    damageSubsystem: 'cosmetic',
     description: 'Rear downforce, bought with drag. Stability at the cost of top end.',
   },
   [PartSlot.FrontSplitter]: {
@@ -237,6 +268,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'hybrid',
     spriteLayer: 12,
     required: false,
+    damageSubsystem: 'cosmetic',
     description: 'Front downforce. Balances a big wing, and hates a high kerb.',
   },
   [PartSlot.RearDiffuser]: {
@@ -246,6 +278,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'hybrid',
     spriteLayer: 10,
     required: false,
+    damageSubsystem: 'cosmetic',
     description: 'Downforce with far less drag than a wing, and far less of it.',
   },
   [PartSlot.Mirror]: {
@@ -255,6 +288,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'cosmetic',
     spriteLayer: 46,
     required: true,
+    damageSubsystem: 'cosmetic',
     description: 'Almost entirely a look. The cheapest change to a silhouette.',
   },
   [PartSlot.Seat]: {
@@ -296,6 +330,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'cosmetic',
     spriteLayer: 62,
     required: true,
+    damageSubsystem: 'headlight',
     description: 'Colour and throw. The lens lights over the housing, day or night.',
   },
   [PartSlot.Taillight]: {
@@ -305,6 +340,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'cosmetic',
     spriteLayer: 60,
     required: true,
+    damageSubsystem: 'taillight',
     description: 'What the car behind sees of your braking.',
   },
   [PartSlot.Decal]: {
@@ -394,6 +430,9 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'performance',
     spriteLayer: null,
     required: true,
+    damageSubsystem: 'engine',
+    thermalSubsystem: 'engine',
+    passiveCoolingPerSecond: 0.008,
     description: 'The torque curve itself, and half of what the car sounds like.',
   },
   [PartSlot.Intake]: {
@@ -466,6 +505,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'performance',
     spriteLayer: null,
     required: true,
+    damageSubsystem: 'engine',
     description: 'Pistons, rods and crank. What the engine will survive.',
   },
   [PartSlot.Clutch]: {
@@ -475,6 +515,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'performance',
     spriteLayer: null,
     required: true,
+    damageSubsystem: 'transmission',
     description: 'How much torque holds and how quickly. The manual mechanic, in a part.',
   },
   [PartSlot.Gearbox]: {
@@ -484,6 +525,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'performance',
     spriteLayer: null,
     required: true,
+    damageSubsystem: 'transmission',
     description: 'Ratios, and therefore where every shift leaves the engine.',
   },
   [PartSlot.Differential]: {
@@ -511,6 +553,7 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'performance',
     spriteLayer: null,
     required: true,
+    damageSubsystem: 'suspension',
     description: 'Stiffness, and how low the car is allowed to go.',
   },
   [PartSlot.Brakes]: {
@@ -520,6 +563,9 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'hybrid',
     spriteLayer: 43,
     required: true,
+    damageSubsystem: 'brakes',
+    thermalSubsystem: 'brakes',
+    passiveCoolingPerSecond: 0.022,
     description: 'Stopping force, and how many stops before it goes away.',
   },
   [PartSlot.Tyre]: {
@@ -529,6 +575,9 @@ const SLOT_INFO: Readonly<Record<PartSlot, PartSlotInfo>> = Object.freeze({
     typicalCategory: 'performance',
     spriteLayer: null,
     required: true,
+    damageSubsystem: 'tyres',
+    thermalSubsystem: 'tyres',
+    passiveCoolingPerSecond: 0.018,
     description: 'Compound, not tier. The one part with no universally right answer.',
   },
   [PartSlot.Nitrous]: {

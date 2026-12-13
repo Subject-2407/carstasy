@@ -98,8 +98,19 @@ export interface ResolvedSpriteLayer {
 /** One mixed audio family, after every contributing part has had its say. */
 export interface ResolvedAudioFamily {
   family: VehicleAudioFamily;
-  /** Composed identity token, e.g. `v8_aggressive`. Selects the source material. */
+  /** Composed identity token, e.g. `v8_50_v8_deep`. Selects the source material. */
   profile: string;
+  /**
+   * Every contributing part's individual audio profile token (e.g. `['titanium', 'equal_length']`
+   * when both an exhaust and headers speak to `exhaust`), in `PART_SLOTS` order.
+   */
+  profiles: readonly string[];
+  /**
+   * Acoustic sample bank token for this family (e.g. `'i4_25'`, `'i4_20'`, `'v6_35'`, `'v8_50'`),
+   * sourced directly from the fitted part's `audio.bankId` (or the fitted engine's bank for
+   * gas-path families `engine`/`exhaust`/`intake`), never hardcoded to a car model.
+   */
+  bankId: string;
   gain: number;
   pitchScale: number;
   /**
@@ -972,29 +983,57 @@ function resolveAudio(
   powertrain: PowertrainSpec,
   parts: readonly PartDefinition[],
 ): readonly ResolvedAudioFamily[] {
-  const base = powertrainAudioToken(powertrain);
+  // Primary acoustic bank comes from the fitted engine part itself (never the car chassis),
+  // falling back to `powertrainAudioToken(powertrain)` when an engine part omits `bankId`.
+  const enginePartBank = parts.find(
+    (part) => part.audio?.family === VehicleAudioFamily.Engine && part.audio.bankId !== undefined,
+  )?.audio?.bankId;
+  const base = enginePartBank ?? powertrainAudioToken(powertrain);
+
   const resolved = new Map<VehicleAudioFamily, ResolvedAudioFamily>();
   for (const family of VEHICLE_AUDIO_FAMILIES) {
     const defaults = AUDIO_FAMILY_DEFAULTS[family];
     resolved.set(family, {
       family,
       profile: base,
+      profiles: Object.freeze([]),
+      bankId: base,
       gain: defaults.gain,
       pitchScale: 1,
       brightnessHz: defaults.brightnessHz,
     });
   }
 
+  const touched = new Set<VehicleAudioFamily>();
+
   for (const part of parts) {
     if (part.audio === null) continue;
     const current = resolved.get(part.audio.family);
     if (current === undefined) continue;
+    const firstTouch = !touched.has(part.audio.family);
+    touched.add(part.audio.family);
+
+    // Optional add-on families (turbo, nitrous, damage) default to gain 0 when no
+    // hardware is fitted. The first contributing part activates the family at its own
+    // gain instead of multiplying by zero, and any further part multiplies on top.
+    // Similarly, `AUDIO_FAMILY_DEFAULTS.brightnessHz` is the fallback only when no
+    // part speaks to a family — once parts are fitted, the path's corner is the
+    // minimum across the fitted parts (still commutative and order-independent).
+    const startsSilent = AUDIO_FAMILY_DEFAULTS[part.audio.family].gain === 0;
+    const baseGain = startsSilent && firstTouch ? 1 : current.gain;
+    const nextBrightnessHz = firstTouch
+      ? part.audio.brightnessHz
+      : Math.min(current.brightnessHz, part.audio.brightnessHz);
+    const nextProfiles = Object.freeze([...current.profiles, part.audio.profile]);
+
     resolved.set(part.audio.family, {
       family: part.audio.family,
       profile: `${base}_${part.audio.profile}`,
-      gain: current.gain * part.audio.gain,
+      profiles: nextProfiles,
+      bankId: part.audio.bankId ?? current.bankId,
+      gain: baseGain * part.audio.gain,
       pitchScale: current.pitchScale * part.audio.pitchScale,
-      brightnessHz: Math.min(current.brightnessHz, part.audio.brightnessHz),
+      brightnessHz: nextBrightnessHz,
     });
   }
 

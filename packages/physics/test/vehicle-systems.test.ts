@@ -15,6 +15,8 @@ import {
   PART_CATALOGUE,
   REFERENCE_AIR_TEMPERATURE_C,
   VEHICLE_SEDAN_001 as model,
+  createInitialPartStates,
+  deriveVehicleDamageFromParts,
   fitPart,
   getPart,
   resolveVehicleBuild,
@@ -34,7 +36,13 @@ import {
 } from '../src/thermal.js';
 import { advanceBoost, boostTorqueScale, shouldBlowOff, targetBoostBar } from '../src/induction.js';
 import { stepNitrous } from '../src/nitrous.js';
-import { applyDamage, accumulateWear, repairDamage } from '../src/degradation.js';
+import {
+  accumulatePartImpactDamage,
+  accumulatePartWear,
+  accumulateWear,
+  applyDamage,
+  repairDamage,
+} from '../src/degradation.js';
 import { bestSlipstreamFraction, computeSlipstreamFraction } from '../src/slipstream.js';
 
 const DT = FIXED_TIMESTEP_SECONDS;
@@ -678,5 +686,52 @@ describe('realism regressions', () => {
     });
     const pulled = stepVehicle(cruising, frame({ handbrake: true }), model, DRY, DT);
     expect(pulled.state.motionState).toBe(VehicleMotionState.Drift);
+  });
+
+  it('routes wear onto individual physical parts (clutch slip vs gearbox crunch vs engine heat)', () => {
+    const fitted = model.stockParts;
+    const fresh = createInitialPartStates(fitted);
+
+    // Slipping the clutch wears `clutch` only, not `gearbox`.
+    const slipped = accumulatePartWear(
+      fitted,
+      fresh,
+      { engineHeatStress: 0, brakeHeatStress: 0, clutchSlipEnergyJ: 500_000, tyreScrubM: 0, overRevRpm: 0 },
+      1,
+      1,
+    );
+    expect(slipped.clutch?.damage ?? 0).toBeGreaterThan(0);
+    expect(slipped.gearbox?.damage ?? 0).toBe(0);
+
+    // Crunching a gear wears `gearbox` only, not `clutch`.
+    const crunched = accumulatePartWear(
+      fitted,
+      fresh,
+      {
+        engineHeatStress: 0,
+        brakeHeatStress: 0,
+        clutchSlipEnergyJ: 0,
+        tyreScrubM: 0,
+        overRevRpm: 0,
+        gearCrunched: true,
+      },
+      1,
+      DT,
+    );
+    expect(crunched.gearbox?.damage ?? 0).toBeGreaterThan(0);
+    expect(crunched.clutch?.damage ?? 0).toBe(0);
+
+    // Collision damages engine, gearbox, panels, and shatters headlight on hard impact.
+    const crashed = accumulatePartImpactDamage(
+      fitted,
+      fresh,
+      { severity: 0.7, closingSpeedMs: 14, side: 'front', spinTurns: 0 },
+      1,
+    );
+    const dmg = deriveVehicleDamageFromParts(fitted, crashed);
+    expect(dmg.engine).toBeGreaterThan(0.2);
+    expect(dmg.transmission).toBeGreaterThan(0.05);
+    expect(dmg.cosmetic).toBeGreaterThan(0.4);
+    expect(dmg.brokenLights).toEqual(['headlight']);
   });
 });

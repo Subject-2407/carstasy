@@ -44,7 +44,7 @@
  * a negative number.
  */
 
-import type { LicenseId, PartId, VehicleModelId } from './ids.js';
+import type { LicenseId, PartId, Tick, VehicleModelId } from './ids.js';
 import type {
   Aspiration,
   DriveType,
@@ -410,6 +410,14 @@ export interface PartAudioSpec {
   family: VehicleAudioFamily;
   /** Identity token folded into the vehicle's composed audio profile name. */
   profile: string;
+  /**
+   * Optional acoustic sample bank identifier (e.g. `'i4_25'`, `'i4_20'`, `'v6_35'`, `'v8_50'`).
+   *
+   * Lets any engine or sound-producing part declare its own sample bank directly in data
+   * so vehicle audio comes from the fitted parts rather than the car chassis. When omitted,
+   * the resolver falls back to the fitted engine's bank or powertrain token.
+   */
+  bankId?: string;
   /** Linear gain on that family. `1` leaves it where the base vehicle had it. */
   gain: number;
   /** Playback-rate bias on that family. Above `1` is brighter and busier. */
@@ -422,6 +430,49 @@ export interface PartAudioSpec {
    * without either of them being louder.
    */
   brightnessHz: number;
+}
+
+/**
+ * Vehicle damage channel a part slot contributes to when fitted.
+ *
+ * Declared once per slot in `@carstasy/game-data` so wear routing, collision damage,
+ * and swapping damaged parts stay completely data-driven without slot switch-lists.
+ */
+export type PartDamageSubsystem =
+  | 'engine'
+  | 'transmission'
+  | 'brakes'
+  | 'suspension'
+  | 'tyres'
+  | 'cosmetic'
+  | 'headlight'
+  | 'taillight';
+
+/** Thermal subsystem a part slot physically owns when fitted. */
+export type PartThermalSubsystem = 'engine' | 'brakes' | 'tyres';
+
+/**
+ * Mutable condition & thermal state carried by one physical part instance.
+ *
+ * Travels with the part everywhere it goes — bolted onto a vehicle (`Vehicle.partStates`),
+ * carried in the player's bag (`InventoryEntry.partState`), or lying on the street
+ * (`WorldItem.partState`). Swapping an engine, gearbox, clutch, brakes, suspension, tyres,
+ * headlight, or body panel immediately applies that part's own condition and temperature
+ * to the vehicle and preserves the displaced part's real state.
+ */
+export interface PartState {
+  /** `0..1` physical wear/damage on this specific component (`0` = pristine, `1` = destroyed). */
+  damage: number;
+  /**
+   * Physical component temperature in °C (for thermal slots: engine, brakes, tyres).
+   * Omitted on non-thermal parts and on fresh parts sitting at ambient temperature.
+   */
+  temperatureC?: number;
+  /**
+   * Simulation tick at which `temperatureC` was last updated while off-vehicle (in bag
+   * or on the ground), enabling deterministic passive cooling without a wall clock.
+   */
+  lastThermalTick?: Tick;
 }
 
 // ---------------------------------------------------------------------------

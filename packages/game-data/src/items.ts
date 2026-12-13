@@ -23,9 +23,13 @@ import type {
   PartId,
   PartKitDefinition,
   PartKitEntry,
+  PartState,
   PartTier,
+  Tick,
   VehicleModelId,
 } from '@carstasy/shared-types';
+import { FIXED_TIMESTEP_SECONDS } from './constants.js';
+import { coolPartState, hasNotablePartState } from './part-state.js';
 import { getPart, hasPart } from './parts/index.js';
 
 // ---------------------------------------------------------------------------
@@ -316,6 +320,7 @@ export function addToInventory(
   quantity: number,
   capacityKg: number,
   sourceVehicleModelId?: VehicleModelId,
+  partState?: PartState,
 ): { entries: readonly InventoryEntry[]; added: number; overflow: number } {
   const item = getItem(itemId);
   if (item === null || quantity <= 0) return { entries, added: 0, overflow: quantity };
@@ -326,27 +331,36 @@ export function addToInventory(
   const overflow = quantity - remaining;
   if (remaining === 0) return { entries, added: 0, overflow };
 
+  const preservedState =
+    item.kind === ItemKind.Part && hasNotablePartState(partState) ? { ...partState! } : undefined;
   const next = entries.map((entry) => ({ ...entry }));
-  for (const entry of next) {
-    if (
-      entry.itemId !== itemId ||
-      entry.sourceVehicleModelId !== sourceVehicleModelId ||
-      remaining === 0
-    ) {
-      continue;
+  // Items carrying individual part state never stack into existing lines (parts already have maxStack=1).
+  if (preservedState === undefined) {
+    for (const entry of next) {
+      if (
+        entry.itemId !== itemId ||
+        entry.sourceVehicleModelId !== sourceVehicleModelId ||
+        entry.partState !== undefined ||
+        remaining === 0
+      ) {
+        continue;
+      }
+      const room = item.maxStack - entry.quantity;
+      if (room <= 0) continue;
+      const moved = Math.min(room, remaining);
+      entry.quantity += moved;
+      remaining -= moved;
     }
-    const room = item.maxStack - entry.quantity;
-    if (room <= 0) continue;
-    const moved = Math.min(room, remaining);
-    entry.quantity += moved;
-    remaining -= moved;
   }
   while (remaining > 0) {
     const moved = Math.min(item.maxStack, remaining);
-    const created: InventoryEntry =
-      sourceVehicleModelId !== undefined
-        ? { itemId, kind: item.kind, quantity: moved, sourceVehicleModelId }
-        : { itemId, kind: item.kind, quantity: moved };
+    const created: InventoryEntry = {
+      itemId,
+      kind: item.kind,
+      quantity: moved,
+      ...(sourceVehicleModelId !== undefined ? { sourceVehicleModelId } : {}),
+      ...(preservedState !== undefined ? { partState: { ...preservedState } } : {}),
+    };
     next.push(created);
     remaining -= moved;
   }
@@ -357,6 +371,10 @@ export function addToInventory(
 /**
  * Take something out of the bag.
  *
+ * When `entryIndex` is provided and matches `itemId`, removes from that exact line so
+ * players carrying multiple copies of the same part with different wear/temperature can
+ * pick the specific one they want to fit or drop.
+ *
  * Empty stacks are dropped rather than left at zero: a bag full of invisible
  * zero-quantity lines is the sort of thing that only shows up as a UI that scrolls
  * past the end of itself.
@@ -366,9 +384,36 @@ export function removeFromInventory(
   itemId: ItemId,
   quantity: number,
   sourceVehicleModelId?: VehicleModelId,
-): { entries: readonly InventoryEntry[]; removed: number } {
+  entryIndex?: number,
+): { entries: readonly InventoryEntry[]; removed: number; removedEntry?: InventoryEntry } {
   let remaining = quantity;
   const next: InventoryEntry[] = [];
+  let removedEntry: InventoryEntry | undefined;
+
+  // Prefer the targeted line when an explicit index was requested (e.g. clicking a specific part row).
+  if (
+    entryIndex !== undefined &&
+    entryIndex >= 0 &&
+    entryIndex < entries.length &&
+    entries[entryIndex]?.itemId === itemId
+  ) {
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i]!;
+      if (i !== entryIndex || remaining === 0) {
+        next.push(entry);
+        continue;
+      }
+      const taken = Math.min(entry.quantity, remaining);
+      remaining -= taken;
+      removedEntry = { ...entry, quantity: taken };
+      if (entry.quantity - taken > 0) next.push({ ...entry, quantity: entry.quantity - taken });
+    }
+    return {
+      entries: next,
+      removed: quantity - remaining,
+      ...(removedEntry !== undefined ? { removedEntry } : {}),
+    };
+  }
 
   for (const entry of entries) {
     const matchesOrigin =
@@ -379,10 +424,63 @@ export function removeFromInventory(
     }
     const taken = Math.min(entry.quantity, remaining);
     remaining -= taken;
+    if (removedEntry === undefined) removedEntry = { ...entry, quantity: taken };
     if (entry.quantity - taken > 0) next.push({ ...entry, quantity: entry.quantity - taken });
   }
 
-  return { entries: next, removed: quantity - remaining };
+  return {
+    entries: next,
+    removed: quantity - remaining,
+    ...(removedEntry !== undefined ? { removedEntry } : {}),
+  };
+}
+
+/**
+ * Passively cool any hot carried parts toward `ambientTemperatureC` on deterministic ticks.
+ *
+ * Returns the original array reference when nothing cooled, avoiding unnecessary UI renders.
+ */
+export function coolInventoryEntries(
+  entries: readonly InventoryEntry[],
+  ambientTemperatureC: number,
+  currentTick: Tick,
+  tickDurationSeconds = FIXED_TIMESTEP_SECONDS,
+): { entries: readonly InventoryEntry[]; changed: boolean } {
+  let changed = false;
+  let next: InventoryEntry[] | null = null;
+
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    if (entry.partState?.temperatureC === undefined || !hasPart(entry.itemId)) continue;
+    const slot = getPart(entry.itemId).slot;
+    const cooled = coolPartState(
+      entry.partState,
+      slot,
+      ambientTemperatureC,
+      currentTick,
+      tickDurationSeconds,
+    );
+    if (cooled === entry.partState) continue;
+
+    if (next === null) next = entries.slice();
+    const keepState = hasNotablePartState(cooled, ambientTemperatureC) ? cooled : undefined;
+    if (keepState !== undefined) {
+      next[i] = { ...entry, partState: keepState };
+    } else {
+      const stripped: InventoryEntry = {
+        itemId: entry.itemId,
+        kind: entry.kind,
+        quantity: entry.quantity,
+        ...(entry.sourceVehicleModelId !== undefined
+          ? { sourceVehicleModelId: entry.sourceVehicleModelId }
+          : {}),
+      };
+      next[i] = stripped;
+    }
+    changed = true;
+  }
+
+  return { entries: next ?? entries, changed };
 }
 
 /**
