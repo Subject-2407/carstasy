@@ -90,6 +90,13 @@ export class SettingsPanel {
       (s) => s.speedStreaks,
       (value) => updatePlayerSettings({ speedStreaks: value }),
     );
+    this.addToggle(
+      gfx.root.querySelector('.cst-section__rows') as HTMLElement,
+      'Vignette',
+      'Subtle edge shading on the game viewport',
+      (s) => s.vignette,
+      (value) => updatePlayerSettings({ vignette: value }),
+    );
 
     const hud = new Section(this.panel.body, 'HUD', true);
     const hudRows = hud.root.querySelector('.cst-section__rows') as HTMLElement;
