@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   VIGNETTE_BASE_ALPHA,
+  VIGNETTE_IMPACT_BOOST_ALPHA,
   VIGNETTE_WIND_BOOST_ALPHA,
+  decayVignetteImpact,
+  impactDecaySecondsFor,
+  impactOverlayAlphaFor,
   vignetteAlphaFor,
   vignetteRectFor,
 } from '../src/world/screen-vignette.js';
@@ -28,9 +32,34 @@ describe('screen-vignette', () => {
   });
 
   it('scales opacity subtly with speed wind and clamps out-of-range inputs', () => {
+    const expectedMaxWind = Math.min(1, VIGNETTE_BASE_ALPHA + VIGNETTE_WIND_BOOST_ALPHA);
     expect(vignetteAlphaFor(0)).toBeCloseTo(VIGNETTE_BASE_ALPHA, 5);
     expect(vignetteAlphaFor(-0.5)).toBeCloseTo(VIGNETTE_BASE_ALPHA, 5);
-    expect(vignetteAlphaFor(1)).toBeCloseTo(VIGNETTE_BASE_ALPHA + VIGNETTE_WIND_BOOST_ALPHA, 5);
-    expect(vignetteAlphaFor(2)).toBeCloseTo(VIGNETTE_BASE_ALPHA + VIGNETTE_WIND_BOOST_ALPHA, 5);
+    expect(vignetteAlphaFor(1)).toBeCloseTo(expectedMaxWind, 5);
+    expect(vignetteAlphaFor(2)).toBeCloseTo(expectedMaxWind, 5);
+  });
+
+  it('boosts opacity on crash impacts and decays smoothly back to 0', () => {
+    const midHit = vignetteAlphaFor(0, 0.5);
+    const fullHit = vignetteAlphaFor(0, 1);
+    expect(midHit).toBeCloseTo(VIGNETTE_BASE_ALPHA + 0.5 * VIGNETTE_IMPACT_BOOST_ALPHA, 5);
+    expect(fullHit).toBeCloseTo(
+      Math.min(1, VIGNETTE_BASE_ALPHA + VIGNETTE_IMPACT_BOOST_ALPHA),
+      5,
+    );
+    expect(vignetteAlphaFor(1, 1)).toBeLessThanOrEqual(1);
+
+    expect(impactOverlayAlphaFor(0)).toBe(0);
+    expect(impactOverlayAlphaFor(0.5)).toBeGreaterThan(0.5);
+    expect(impactOverlayAlphaFor(1)).toBe(1);
+
+    expect(impactDecaySecondsFor(0.1)).toBeLessThan(impactDecaySecondsFor(0.5));
+    expect(impactDecaySecondsFor(0.5)).toBeLessThan(impactDecaySecondsFor(1));
+
+    let pulse = 1;
+    for (let i = 0; i < 150; i++) {
+      pulse = decayVignetteImpact(pulse, 1 / 60, impactDecaySecondsFor(1));
+    }
+    expect(pulse).toBe(0);
   });
 });

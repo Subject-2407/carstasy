@@ -184,7 +184,20 @@ export function zoomHeadroomPx(floorY: number): number {
   return Math.ceil(floorY * (1 / CAMERA_ZOOM_MIN - 1)) + 2 * CAMERA_SHAKE_MAX_PX;
 }
 
-/** How close the limiter is, `0..1`. */
+/** Peak amplitude allowed for short collision impulses (stays within the 2× overscan margin). */
+const IMPULSE_SHAKE_MAX_PX = CAMERA_SHAKE_MAX_PX * 2;
+
+/**
+ * Adaptive camera shake parameters for a vehicle collision of `severity` (`0..1`).
+ * Light bumps give a brief, small jolt; high-speed wrecks deliver a strong, longer rattle.
+ */
+export function impactCameraShakeFor(severity: number): { amplitudePx: number; durationS: number } {
+  const s = clamp(severity, 0, 1);
+  if (s <= 0) return { amplitudePx: 0, durationS: 0 };
+  const amplitudePx = 1.2 + Math.pow(s, 0.9) * (IMPULSE_SHAKE_MAX_PX - 1.2);
+  const durationS = 0.12 + Math.pow(s, 0.85) * 0.46;
+  return { amplitudePx, durationS };
+}
 function revTension(dynamics: CameraDynamics | null | undefined): number {
   if (dynamics === null || dynamics === undefined || dynamics.redlineRpm <= 0) return 0;
   return smoothstep(0.85, 1, dynamics.engineRpm / dynamics.redlineRpm);
@@ -442,7 +455,7 @@ export class FollowCamera {
   /** Trigger a short decaying screen-shake impulse (e.g. collision impact or Carstasy shift). */
   addImpulseShake(amplitudePx: number, durationS: number): void {
     if (!this.shakeEnabled || amplitudePx <= 0 || durationS <= 0) return;
-    const clamped = Math.min(CAMERA_SHAKE_MAX_PX, amplitudePx);
+    const clamped = Math.min(IMPULSE_SHAKE_MAX_PX, amplitudePx);
     if (clamped >= this.impulseAmplitudePx || this.impulseRemainingS <= 0) {
       this.impulseAmplitudePx = clamped;
       this.impulseDurationS = durationS;
@@ -615,8 +628,9 @@ export class FollowCamera {
       this.impulseRemainingS = Math.max(0, this.impulseRemainingS - deltaSeconds);
       if (this.shakeEnabled && this.impulseDurationS > 0) {
         const decay = this.impulseRemainingS / this.impulseDurationS;
-        amplitude = Math.min(CAMERA_SHAKE_MAX_PX, Math.max(amplitude, this.impulseAmplitudePx * decay));
-        this.shakePhase += deltaSeconds * 28;
+        const impulseNow = this.impulseAmplitudePx * decay * Math.sqrt(decay);
+        amplitude = Math.min(IMPULSE_SHAKE_MAX_PX, Math.max(amplitude, impulseNow));
+        this.shakePhase += deltaSeconds * (24 + (impulseNow / IMPULSE_SHAKE_MAX_PX) * 18);
       }
     }
 
