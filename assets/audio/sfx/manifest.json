@@ -1,0 +1,247 @@
+{
+  "generatedBy": "tools/audio-forge ingest-cc0 (real CC0 1.0 recordings, see assets/audio/sources.json)",
+  "sampleRateHz": 48000,
+  "clips": {
+    "engine_start": {
+      "file": "engine_start_01.wav",
+      "loop": false,
+      "durationSeconds": 1.87,
+      "sourceIds": [
+        "fs_start_outside"
+      ]
+    },
+    "key_on": {
+      "file": "key_on_01.wav",
+      "loop": false,
+      "durationSeconds": 0.395,
+      "sourceIds": [
+        "fs_stop_key"
+      ]
+    },
+    "engine_stop": {
+      "file": "engine_stop_01.wav",
+      "loop": false,
+      "durationSeconds": 1.3715,
+      "sourceIds": [
+        "fs_stop_key"
+      ]
+    },
+    "door_open": {
+      "file": "door_open_01.wav",
+      "loop": false,
+      "durationSeconds": 0.7398,
+      "sourceIds": [
+        "oga_door_open"
+      ]
+    },
+    "door_close": {
+      "file": "door_close_01.wav",
+      "loop": false,
+      "durationSeconds": 0.3067,
+      "sourceIds": [
+        "oga_door_close"
+      ]
+    },
+    "wind_loop": {
+      "file": "wind_loop_01.wav",
+      "loop": true,
+      "durationSeconds": 12.7,
+      "sourceIds": [
+        "br_wind_desert"
+      ]
+    },
+    "wind_gust": {
+      "file": "wind_gust_01.wav",
+      "loop": true,
+      "durationSeconds": 10.3,
+      "sourceIds": [
+        "storm_arwen_2022"
+      ]
+    },
+    "shift_click": {
+      "file": "shift_click_01.wav",
+      "loop": false,
+      "durationSeconds": 0.1799,
+      "sourceIds": [
+        "oga_metal_clasp"
+      ]
+    },
+    "shift_clunk": {
+      "file": "shift_clunk_01.wav",
+      "loop": false,
+      "durationSeconds": 0.2809,
+      "sourceIds": [
+        "lav_metal_close"
+      ]
+    },
+    "shift_short_01": {
+      "file": "shift_short_01.wav",
+      "loop": false,
+      "durationSeconds": 0.3927,
+      "sourceIds": [
+        "local_gear_shifting"
+      ]
+    },
+    "shift_short_02": {
+      "file": "shift_short_02.wav",
+      "loop": false,
+      "durationSeconds": 0.3296,
+      "sourceIds": [
+        "local_gear_shifting"
+      ]
+    },
+    "shift_short_03": {
+      "file": "shift_short_03.wav",
+      "loop": false,
+      "durationSeconds": 0.3761,
+      "sourceIds": [
+        "local_gear_shifting"
+      ]
+    },
+    "shift_long_01": {
+      "file": "shift_long_01.wav",
+      "loop": false,
+      "durationSeconds": 0.8936,
+      "sourceIds": [
+        "local_gear_shifting"
+      ]
+    },
+    "shift_long_02": {
+      "file": "shift_long_02.wav",
+      "loop": false,
+      "durationSeconds": 0.8264,
+      "sourceIds": [
+        "local_gear_shifting"
+      ]
+    },
+    "shift_long_03": {
+      "file": "shift_long_03.wav",
+      "loop": false,
+      "durationSeconds": 0.4601,
+      "sourceIds": [
+        "local_gear_shifting"
+      ]
+    },
+    "carstasy_latch": {
+      "file": "carstasy_latch_01.wav",
+      "loop": false,
+      "durationSeconds": 0.2464,
+      "sourceIds": [
+        "lav_lock_open",
+        "oga_metal_clink1"
+      ]
+    },
+    "road_glide": {
+      "file": "road_glide_01.wav",
+      "loop": true,
+      "durationSeconds": 7.5,
+      "sourceIds": [
+        "fs_glide_highway"
+      ]
+    },
+    "tyre_gravel": {
+      "file": "tyre_gravel_01.wav",
+      "loop": true,
+      "durationSeconds": 3.2,
+      "sourceIds": [
+        "br_tires_gravel"
+      ]
+    },
+    "tyre_skid_01": {
+      "file": "tyre_skid_01.wav",
+      "loop": true,
+      "durationSeconds": 2.4,
+      "sourceIds": [
+        "fs_skid_johnny"
+      ]
+    },
+    "tyre_skid_02": {
+      "file": "tyre_skid_02.wav",
+      "loop": true,
+      "durationSeconds": 2.6,
+      "sourceIds": [
+        "fs_skid_johnny"
+      ]
+    },
+    "tyre_skid_03": {
+      "file": "tyre_skid_03.wav",
+      "loop": true,
+      "durationSeconds": 2.1,
+      "sourceIds": [
+        "fs_skid_johnny"
+      ]
+    },
+    "tyre_skid_04": {
+      "file": "tyre_skid_04.wav",
+      "loop": true,
+      "durationSeconds": 2.5,
+      "sourceIds": [
+        "fs_skid_johnny"
+      ]
+    },
+    "crash_01": {
+      "file": "crash_01.wav",
+      "loop": false,
+      "durationSeconds": 0.954,
+      "sourceIds": [
+        "fs_crash_logic"
+      ]
+    },
+    "crash_02": {
+      "file": "crash_02.wav",
+      "loop": false,
+      "durationSeconds": 1.8699,
+      "sourceIds": [
+        "fs_crash_magnus"
+      ]
+    },
+    "crash_03": {
+      "file": "crash_03.wav",
+      "loop": false,
+      "durationSeconds": 1.642,
+      "sourceIds": [
+        "fs_crash_squareal"
+      ]
+    },
+    "turbo_spool": {
+      "file": "turbo_spool_01.wav",
+      "loop": true,
+      "durationSeconds": 0.95,
+      "sourceIds": [
+        "fs_turbo_bov"
+      ]
+    },
+    "turbo_bov": {
+      "file": "turbo_bov_01.wav",
+      "loop": false,
+      "durationSeconds": 0.97,
+      "sourceIds": [
+        "fs_turbo_bov"
+      ]
+    },
+    "shift_grade_good": {
+      "file": "shift_grade_good_01.wav",
+      "loop": false,
+      "durationSeconds": 0.7635,
+      "sourceIds": [
+        "fs_whoosh_good"
+      ]
+    },
+    "shift_grade_perfect": {
+      "file": "shift_grade_perfect_01.wav",
+      "loop": false,
+      "durationSeconds": 1.4179,
+      "sourceIds": [
+        "fs_whoosh_carstasy"
+      ]
+    },
+    "shift_grade_carstasy": {
+      "file": "shift_grade_carstasy_01.wav",
+      "loop": false,
+      "durationSeconds": 0.7137,
+      "sourceIds": [
+        "fs_whoosh_perfect"
+      ]
+    }
+  }
+}

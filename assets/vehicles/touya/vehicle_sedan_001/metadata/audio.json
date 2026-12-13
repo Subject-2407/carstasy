@@ -1,7 +1,7 @@
 {
   "vehicleId": "vehicle_sedan_001",
   "brandId": "touya",
-  "generatedBy": "tools/audio-forge — regenerate with pnpm assets:forge",
+  "generatedBy": "tools/audio-forge ingest-cc0 (real CC0 1.0 recordings)",
   "sampleRateHz": 48000,
   "cylinders": 4,
   "firingOrderDivisor": 30,
@@ -13,40 +13,40 @@
       "file": "idle_01.wav",
       "rpm": 750,
       "fundamentalHz": 25,
-      "loopSeconds": 0.76,
-      "cycles": 19
+      "loopSeconds": 0.88,
+      "cycles": 22
     },
     {
       "name": "low",
       "file": "low_01.wav",
-      "rpm": 2081,
-      "fundamentalHz": 69.3667,
-      "loopSeconds": 0.605479,
-      "cycles": 42
+      "rpm": 1292,
+      "fundamentalHz": 43.0667,
+      "loopSeconds": 0.72,
+      "cycles": 31
     },
     {
       "name": "mid",
       "file": "mid_01.wav",
-      "rpm": 3473,
-      "fundamentalHz": 115.7667,
-      "loopSeconds": 0.501,
-      "cycles": 58
+      "rpm": 2224,
+      "fundamentalHz": 74.1333,
+      "loopSeconds": 0.6,
+      "cycles": 44
     },
     {
       "name": "high",
       "file": "high_01.wav",
-      "rpm": 4985,
-      "fundamentalHz": 166.1667,
-      "loopSeconds": 0.451354,
-      "cycles": 75
+      "rpm": 3830,
+      "fundamentalHz": 127.6667,
+      "loopSeconds": 0.5,
+      "cycles": 64
     },
     {
       "name": "redline",
       "file": "redline_01.wav",
       "rpm": 6596,
       "fundamentalHz": 219.8667,
-      "loopSeconds": 0.40025,
-      "cycles": 88
+      "loopSeconds": 0.44,
+      "cycles": 97
     }
   ]
 }

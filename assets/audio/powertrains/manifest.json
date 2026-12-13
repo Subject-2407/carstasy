@@ -1,0 +1,562 @@
+{
+  "generatedBy": "tools/audio-forge ingest-cc0 (real CC0 1.0 recordings, see assets/audio/sources.json)",
+  "sampleRateHz": 48000,
+  "banks": {
+    "i4_20": {
+      "bankId": "i4_20",
+      "layout": "inline",
+      "cylinders": 4,
+      "displacementLitres": 2,
+      "firingOrderDivisor": 30,
+      "sampleRateHz": 48000,
+      "idleRpm": 800,
+      "redlineRpm": 7400,
+      "startFile": "start_01.wav",
+      "stems": {
+        "engine": [
+          {
+            "name": "idle",
+            "file": "idle_01.wav",
+            "rpm": 800,
+            "fundamentalHz": 26.6667,
+            "loopSeconds": 0.88,
+            "cycles": 23
+          },
+          {
+            "name": "low",
+            "file": "low_01.wav",
+            "rpm": 1385,
+            "fundamentalHz": 46.1667,
+            "loopSeconds": 0.72,
+            "cycles": 33
+          },
+          {
+            "name": "mid",
+            "file": "mid_01.wav",
+            "rpm": 2396,
+            "fundamentalHz": 79.8667,
+            "loopSeconds": 0.6,
+            "cycles": 48
+          },
+          {
+            "name": "high",
+            "file": "high_01.wav",
+            "rpm": 4147,
+            "fundamentalHz": 138.2333,
+            "loopSeconds": 0.5,
+            "cycles": 69
+          },
+          {
+            "name": "redline",
+            "file": "redline_01.wav",
+            "rpm": 7178,
+            "fundamentalHz": 239.2667,
+            "loopSeconds": 0.44,
+            "cycles": 105
+          }
+        ],
+        "exhaust": [
+          {
+            "name": "idle",
+            "file": "idle_01.wav",
+            "rpm": 800,
+            "fundamentalHz": 26.6667,
+            "loopSeconds": 0.88,
+            "cycles": 23
+          },
+          {
+            "name": "low",
+            "file": "low_01.wav",
+            "rpm": 1385,
+            "fundamentalHz": 46.1667,
+            "loopSeconds": 0.72,
+            "cycles": 33
+          },
+          {
+            "name": "mid",
+            "file": "mid_01.wav",
+            "rpm": 2396,
+            "fundamentalHz": 79.8667,
+            "loopSeconds": 0.6,
+            "cycles": 48
+          },
+          {
+            "name": "high",
+            "file": "high_01.wav",
+            "rpm": 4147,
+            "fundamentalHz": 138.2333,
+            "loopSeconds": 0.5,
+            "cycles": 69
+          },
+          {
+            "name": "redline",
+            "file": "redline_01.wav",
+            "rpm": 7178,
+            "fundamentalHz": 239.2667,
+            "loopSeconds": 0.44,
+            "cycles": 105
+          }
+        ],
+        "intake": [
+          {
+            "name": "idle",
+            "file": "idle_01.wav",
+            "rpm": 800,
+            "fundamentalHz": 26.6667,
+            "loopSeconds": 0.88,
+            "cycles": 23
+          },
+          {
+            "name": "low",
+            "file": "low_01.wav",
+            "rpm": 1385,
+            "fundamentalHz": 46.1667,
+            "loopSeconds": 0.72,
+            "cycles": 33
+          },
+          {
+            "name": "mid",
+            "file": "mid_01.wav",
+            "rpm": 2396,
+            "fundamentalHz": 79.8667,
+            "loopSeconds": 0.6,
+            "cycles": 48
+          },
+          {
+            "name": "high",
+            "file": "high_01.wav",
+            "rpm": 4147,
+            "fundamentalHz": 138.2333,
+            "loopSeconds": 0.5,
+            "cycles": 69
+          },
+          {
+            "name": "redline",
+            "file": "redline_01.wav",
+            "rpm": 7178,
+            "fundamentalHz": 239.2667,
+            "loopSeconds": 0.44,
+            "cycles": 105
+          }
+        ]
+      }
+    },
+    "i4_25": {
+      "bankId": "i4_25",
+      "layout": "inline",
+      "cylinders": 4,
+      "displacementLitres": 2.5,
+      "firingOrderDivisor": 30,
+      "sampleRateHz": 48000,
+      "idleRpm": 750,
+      "redlineRpm": 6800,
+      "startFile": "start_01.wav",
+      "stems": {
+        "engine": [
+          {
+            "name": "idle",
+            "file": "idle_01.wav",
+            "rpm": 750,
+            "fundamentalHz": 25,
+            "loopSeconds": 0.88,
+            "cycles": 22
+          },
+          {
+            "name": "low",
+            "file": "low_01.wav",
+            "rpm": 1292,
+            "fundamentalHz": 43.0667,
+            "loopSeconds": 0.72,
+            "cycles": 31
+          },
+          {
+            "name": "mid",
+            "file": "mid_01.wav",
+            "rpm": 2224,
+            "fundamentalHz": 74.1333,
+            "loopSeconds": 0.6,
+            "cycles": 44
+          },
+          {
+            "name": "high",
+            "file": "high_01.wav",
+            "rpm": 3830,
+            "fundamentalHz": 127.6667,
+            "loopSeconds": 0.5,
+            "cycles": 64
+          },
+          {
+            "name": "redline",
+            "file": "redline_01.wav",
+            "rpm": 6596,
+            "fundamentalHz": 219.8667,
+            "loopSeconds": 0.44,
+            "cycles": 97
+          }
+        ],
+        "exhaust": [
+          {
+            "name": "idle",
+            "file": "idle_01.wav",
+            "rpm": 750,
+            "fundamentalHz": 25,
+            "loopSeconds": 0.88,
+            "cycles": 22
+          },
+          {
+            "name": "low",
+            "file": "low_01.wav",
+            "rpm": 1292,
+            "fundamentalHz": 43.0667,
+            "loopSeconds": 0.72,
+            "cycles": 31
+          },
+          {
+            "name": "mid",
+            "file": "mid_01.wav",
+            "rpm": 2224,
+            "fundamentalHz": 74.1333,
+            "loopSeconds": 0.6,
+            "cycles": 44
+          },
+          {
+            "name": "high",
+            "file": "high_01.wav",
+            "rpm": 3830,
+            "fundamentalHz": 127.6667,
+            "loopSeconds": 0.5,
+            "cycles": 64
+          },
+          {
+            "name": "redline",
+            "file": "redline_01.wav",
+            "rpm": 6596,
+            "fundamentalHz": 219.8667,
+            "loopSeconds": 0.44,
+            "cycles": 97
+          }
+        ],
+        "intake": [
+          {
+            "name": "idle",
+            "file": "idle_01.wav",
+            "rpm": 750,
+            "fundamentalHz": 25,
+            "loopSeconds": 0.88,
+            "cycles": 22
+          },
+          {
+            "name": "low",
+            "file": "low_01.wav",
+            "rpm": 1292,
+            "fundamentalHz": 43.0667,
+            "loopSeconds": 0.72,
+            "cycles": 31
+          },
+          {
+            "name": "mid",
+            "file": "mid_01.wav",
+            "rpm": 2224,
+            "fundamentalHz": 74.1333,
+            "loopSeconds": 0.6,
+            "cycles": 44
+          },
+          {
+            "name": "high",
+            "file": "high_01.wav",
+            "rpm": 3830,
+            "fundamentalHz": 127.6667,
+            "loopSeconds": 0.5,
+            "cycles": 64
+          },
+          {
+            "name": "redline",
+            "file": "redline_01.wav",
+            "rpm": 6596,
+            "fundamentalHz": 219.8667,
+            "loopSeconds": 0.44,
+            "cycles": 97
+          }
+        ]
+      }
+    },
+    "v6_35": {
+      "bankId": "v6_35",
+      "layout": "v",
+      "cylinders": 6,
+      "displacementLitres": 3.5,
+      "firingOrderDivisor": 20,
+      "sampleRateHz": 48000,
+      "idleRpm": 680,
+      "redlineRpm": 6900,
+      "startFile": "start_01.wav",
+      "stems": {
+        "engine": [
+          {
+            "name": "idle",
+            "file": "idle_01.wav",
+            "rpm": 680,
+            "fundamentalHz": 34,
+            "loopSeconds": 0.88,
+            "cycles": 30
+          },
+          {
+            "name": "low",
+            "file": "low_01.wav",
+            "rpm": 1204,
+            "fundamentalHz": 60.2,
+            "loopSeconds": 0.72,
+            "cycles": 43
+          },
+          {
+            "name": "mid",
+            "file": "mid_01.wav",
+            "rpm": 2133,
+            "fundamentalHz": 106.65,
+            "loopSeconds": 0.6,
+            "cycles": 64
+          },
+          {
+            "name": "high",
+            "file": "high_01.wav",
+            "rpm": 3779,
+            "fundamentalHz": 188.95,
+            "loopSeconds": 0.5,
+            "cycles": 94
+          },
+          {
+            "name": "redline",
+            "file": "redline_01.wav",
+            "rpm": 6693,
+            "fundamentalHz": 334.65,
+            "loopSeconds": 0.44,
+            "cycles": 147
+          }
+        ],
+        "exhaust": [
+          {
+            "name": "idle",
+            "file": "idle_01.wav",
+            "rpm": 680,
+            "fundamentalHz": 34,
+            "loopSeconds": 0.88,
+            "cycles": 30
+          },
+          {
+            "name": "low",
+            "file": "low_01.wav",
+            "rpm": 1204,
+            "fundamentalHz": 60.2,
+            "loopSeconds": 0.72,
+            "cycles": 43
+          },
+          {
+            "name": "mid",
+            "file": "mid_01.wav",
+            "rpm": 2133,
+            "fundamentalHz": 106.65,
+            "loopSeconds": 0.6,
+            "cycles": 64
+          },
+          {
+            "name": "high",
+            "file": "high_01.wav",
+            "rpm": 3779,
+            "fundamentalHz": 188.95,
+            "loopSeconds": 0.5,
+            "cycles": 94
+          },
+          {
+            "name": "redline",
+            "file": "redline_01.wav",
+            "rpm": 6693,
+            "fundamentalHz": 334.65,
+            "loopSeconds": 0.44,
+            "cycles": 147
+          }
+        ],
+        "intake": [
+          {
+            "name": "idle",
+            "file": "idle_01.wav",
+            "rpm": 680,
+            "fundamentalHz": 34,
+            "loopSeconds": 0.88,
+            "cycles": 30
+          },
+          {
+            "name": "low",
+            "file": "low_01.wav",
+            "rpm": 1204,
+            "fundamentalHz": 60.2,
+            "loopSeconds": 0.72,
+            "cycles": 43
+          },
+          {
+            "name": "mid",
+            "file": "mid_01.wav",
+            "rpm": 2133,
+            "fundamentalHz": 106.65,
+            "loopSeconds": 0.6,
+            "cycles": 64
+          },
+          {
+            "name": "high",
+            "file": "high_01.wav",
+            "rpm": 3779,
+            "fundamentalHz": 188.95,
+            "loopSeconds": 0.5,
+            "cycles": 94
+          },
+          {
+            "name": "redline",
+            "file": "redline_01.wav",
+            "rpm": 6693,
+            "fundamentalHz": 334.65,
+            "loopSeconds": 0.44,
+            "cycles": 147
+          }
+        ]
+      }
+    },
+    "v8_50": {
+      "bankId": "v8_50",
+      "layout": "v",
+      "cylinders": 8,
+      "displacementLitres": 5,
+      "firingOrderDivisor": 15,
+      "sampleRateHz": 48000,
+      "idleRpm": 620,
+      "redlineRpm": 6400,
+      "startFile": "start_01.wav",
+      "stems": {
+        "engine": [
+          {
+            "name": "idle",
+            "file": "idle_01.wav",
+            "rpm": 620,
+            "fundamentalHz": 41.3333,
+            "loopSeconds": 0.88,
+            "cycles": 36
+          },
+          {
+            "name": "low",
+            "file": "low_01.wav",
+            "rpm": 1103,
+            "fundamentalHz": 73.5333,
+            "loopSeconds": 0.72,
+            "cycles": 53
+          },
+          {
+            "name": "mid",
+            "file": "mid_01.wav",
+            "rpm": 1962,
+            "fundamentalHz": 130.8,
+            "loopSeconds": 0.6,
+            "cycles": 78
+          },
+          {
+            "name": "high",
+            "file": "high_01.wav",
+            "rpm": 3490,
+            "fundamentalHz": 232.6667,
+            "loopSeconds": 0.5,
+            "cycles": 116
+          },
+          {
+            "name": "redline",
+            "file": "redline_01.wav",
+            "rpm": 6208,
+            "fundamentalHz": 413.8667,
+            "loopSeconds": 0.44,
+            "cycles": 182
+          }
+        ],
+        "exhaust": [
+          {
+            "name": "idle",
+            "file": "idle_01.wav",
+            "rpm": 620,
+            "fundamentalHz": 41.3333,
+            "loopSeconds": 0.88,
+            "cycles": 36
+          },
+          {
+            "name": "low",
+            "file": "low_01.wav",
+            "rpm": 1103,
+            "fundamentalHz": 73.5333,
+            "loopSeconds": 0.72,
+            "cycles": 53
+          },
+          {
+            "name": "mid",
+            "file": "mid_01.wav",
+            "rpm": 1962,
+            "fundamentalHz": 130.8,
+            "loopSeconds": 0.6,
+            "cycles": 78
+          },
+          {
+            "name": "high",
+            "file": "high_01.wav",
+            "rpm": 3490,
+            "fundamentalHz": 232.6667,
+            "loopSeconds": 0.5,
+            "cycles": 116
+          },
+          {
+            "name": "redline",
+            "file": "redline_01.wav",
+            "rpm": 6208,
+            "fundamentalHz": 413.8667,
+            "loopSeconds": 0.44,
+            "cycles": 182
+          }
+        ],
+        "intake": [
+          {
+            "name": "idle",
+            "file": "idle_01.wav",
+            "rpm": 620,
+            "fundamentalHz": 41.3333,
+            "loopSeconds": 0.88,
+            "cycles": 36
+          },
+          {
+            "name": "low",
+            "file": "low_01.wav",
+            "rpm": 1103,
+            "fundamentalHz": 73.5333,
+            "loopSeconds": 0.72,
+            "cycles": 53
+          },
+          {
+            "name": "mid",
+            "file": "mid_01.wav",
+            "rpm": 1962,
+            "fundamentalHz": 130.8,
+            "loopSeconds": 0.6,
+            "cycles": 78
+          },
+          {
+            "name": "high",
+            "file": "high_01.wav",
+            "rpm": 3490,
+            "fundamentalHz": 232.6667,
+            "loopSeconds": 0.5,
+            "cycles": 116
+          },
+          {
+            "name": "redline",
+            "file": "redline_01.wav",
+            "rpm": 6208,
+            "fundamentalHz": 413.8667,
+            "loopSeconds": 0.44,
+            "cycles": 182
+          }
+        ]
+      }
+    }
+  }
+}
