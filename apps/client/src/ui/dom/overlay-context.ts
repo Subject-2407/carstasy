@@ -35,6 +35,7 @@ import type { ResolvedVehicle } from '@carstasy/game-data';
 import type { StepTelemetry, VehicleSimState } from '@carstasy/physics';
 import type { PlayerInventory } from '../../game/player-inventory.js';
 import type { CameraMode } from '../../game/camera.js';
+import type { VehicleWorkPolicy } from '../../game/vehicle-service.js';
 
 /** A snapshot of the car the panels are currently talking about. */
 export interface ActiveVehicleView {
@@ -113,6 +114,9 @@ export interface OverlayContext {
    */
   teleportTo(regionId: RegionId, areaId?: AreaId): void;
 
+  /** Whether the player may currently perform work under `policy` on the target car, and why not if refused. */
+  vehicleWorkStatus(policy: VehicleWorkPolicy): { readonly ok: boolean; readonly reason?: string };
+
   /**
    * Bolt a part from the bag onto the active car.
    *
@@ -125,8 +129,8 @@ export interface OverlayContext {
     sourceVehicleModelId?: VehicleModelId,
     entryIndex?: number,
   ): { ok: boolean; reasons: readonly string[] };
-  /** Take a part off and put it in the bag. `null` when the slot refuses. */
-  unfitPart(slot: PartSlot): PartId | null;
+  /** Take a part off and put it in the bag. Reports refusal reason when blocked. */
+  unfitPart(slot: PartSlot): { ok: boolean; removed: PartId | null; reason?: string };
 
   /** Use a consumable. Returns a message for the player, or `null` if nothing happened. */
   useItem(itemId: ItemId): string | null;
@@ -141,7 +145,7 @@ export interface OverlayContext {
   ): void;
 
   /** Change a tuning value on the active car. Clamped to what the hardware allows. */
-  tune(setup: Partial<VehicleSetup>): void;
+  tune(setup: Partial<VehicleSetup>): { ok: boolean; reason?: string };
   /*
    * There is no `setPaint`. Colour is a fitted part, so repainting a car is `fitPart`
    * with a `paint_colour` id — and a second verb that reached the same fact by another

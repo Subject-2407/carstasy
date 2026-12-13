@@ -139,6 +139,15 @@ import { ParallaxRenderer } from '../game/parallax.js';
 import { InputManager } from '../input/input-manager.js';
 import { TimeOfDay, isRealTimeDigit, timeStateForDigit } from '../game/time-of-day.js';
 import type { RegionClock } from '../game/time-of-day.js';
+import {
+  WORK_POLICY,
+  checkVehicleWork,
+  findNearestVehicleInReach,
+  policyForServiceItem,
+  policyForSlot,
+  policyForTuneSetup,
+} from '../game/vehicle-service.js';
+import type { VehicleWorkCheck, VehicleWorkPolicy } from '../game/vehicle-service.js';
 import { beaconLit, signGlowPulse } from '../world/prop-motion.js';
 import { SKY_TEXTURE_KEY, buildSkyTexture, skyZenithHex } from '../rendering/sky-gradient.js';
 import {
@@ -647,6 +656,8 @@ export class WorldScene extends Phaser.Scene {
   private activeInterior: InteriorDefinition | null = null;
   private pendingInterior: string | null = null;
   private boardingOffer: BoardingOffer | null = null;
+  /** Tracks `(targetId, modifyReason, serviceReason)` so an open Inventory panel refreshes live. */
+  private lastWorkSignature = '';
 
   constructor() {
     super(WORLD_SCENE_KEY);
@@ -1118,19 +1129,28 @@ export class WorldScene extends Phaser.Scene {
         void this.teleportTo(regionId, areaId);
       },
 
+      vehicleWorkStatus: (policy: VehicleWorkPolicy) => {
+        const result = this.checkVehicleWork(policy);
+        return result.ok ? { ok: true } : { ok: false, reason: result.reason };
+      },
+
       fitPart: (
         partId: PartId,
         sourceVehicleModelId?: VehicleModelId,
         entryIndex?: number,
       ) => {
-        const instance = active();
-        if (instance === null || !hasPart(partId)) {
-          return { ok: false, reasons: ['No car in range.'] };
+        if (!hasPart(partId)) {
+          return { ok: false, reasons: ['Unknown part.'] };
         }
+        const part = getPart(partId);
+        const check = this.checkVehicleWork(policyForSlot(part.slot));
+        if (!check.ok) {
+          return { ok: false, reasons: [check.reason] };
+        }
+        const instance = check.vehicle;
         if (PLAYER_INVENTORY.count(partId) === 0) {
           return { ok: false, reasons: ['You are not carrying one.'] };
         }
-        const part = getPart(partId);
         const ambientC = this.ambientTemperatureC();
         const currentTick = this.clock.tick;
 
@@ -1186,14 +1206,15 @@ export class WorldScene extends Phaser.Scene {
         return { ok: true, reasons: [] };
       },
 
-      unfitPart: (slot: PartSlot): PartId | null => {
-        const instance = active();
-        if (instance === null) return null;
+      unfitPart: (slot: PartSlot) => {
+        const check = this.checkVehicleWork(policyForSlot(slot));
+        if (!check.ok) return { ok: false, removed: null, reason: check.reason };
+        const instance = check.vehicle;
         const result = instance.owned.unfit(slot, {
           ambientTemperatureC: this.ambientTemperatureC(),
           currentTick: this.clock.tick,
         });
-        if (result === null) return null;
+        if (result === null) return { ok: false, removed: null, reason: 'That has to stay on.' };
         const removedOrigin = isFactoryPart(getPart(result.removed))
           ? instance.owned.baseModel.id
           : undefined;
@@ -1211,7 +1232,7 @@ export class WorldScene extends Phaser.Scene {
           this.vehicleAudio?.rebuild(instance.owned.build);
         }
         this.overlay?.vehicleChanged();
-        return result.removed;
+        return { ok: true, removed: result.removed };
       },
 
       useItem: (itemId: ItemId): string | null => this.useItem(itemId),
@@ -1233,12 +1254,14 @@ export class WorldScene extends Phaser.Scene {
         }
       },
 
-      tune: (setup: Partial<VehicleSetup>): void => {
-        const instance = active();
-        if (instance === null) return;
+      tune: (setup: Partial<VehicleSetup>) => {
+        const check = this.checkVehicleWork(policyForTuneSetup(setup));
+        if (!check.ok) return { ok: false, reason: check.reason };
+        const instance = check.vehicle;
         instance.owned.tune(setup);
         instance.view.rebuild(instance.owned.build);
         this.overlay?.vehicleChanged();
+        return { ok: true };
       },
 
       cameraMode: (): CameraMode => this.camera.mode,
@@ -1317,9 +1340,10 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private useItem(itemId: ItemId): string | null {
-    const instance = this.describedVehicle();
-    if (instance === null) return 'No car in range.';
     if (PLAYER_INVENTORY.count(itemId) === 0) return 'You are not carrying one.';
+    const check = this.checkVehicleWork(policyForServiceItem(itemId));
+    if (!check.ok) return check.reason;
+    const instance = check.vehicle;
 
     const { owned } = instance;
     const electric = owned.simModel.powertrain.fuelType === 'electric';
@@ -2195,8 +2219,37 @@ export class WorldScene extends Phaser.Scene {
    * disappears in i10" actually was — an uncaught exception halting the whole scene's
    * update loop, not a HUD-sizing issue.
    */
+  /** Project scene vehicles into the pure shape expected by `vehicle-service`. */
+  private serviceableVehicles(): {
+    readonly id: string;
+    readonly positionM: number;
+    readonly lateralM: number;
+    readonly velocityMs: number;
+    readonly engineRunning: boolean;
+    readonly instance: VehicleInstance;
+  }[] {
+    return this.vehicles.map((instance) => ({
+      id: instance.id,
+      positionM: instance.owned.state.positionM,
+      lateralM: instance.owned.state.lateralM,
+      velocityMs: instance.owned.state.velocityMs,
+      engineRunning: instance.owned.state.engineRunning,
+      instance,
+    }));
+  }
+
+  /** Generalized check for whether the player may perform work under `policy` on a vehicle. */
+  private checkVehicleWork(policy: VehicleWorkPolicy): VehicleWorkCheck<VehicleInstance> {
+    const result = checkVehicleWork(this.avatar, this.serviceableVehicles(), policy);
+    if (!result.ok) return result;
+    return { ok: true, vehicle: result.vehicle.instance };
+  }
+
   private describedVehicle(): VehicleInstance | null {
-    return this.riddenVehicle() ?? this.vehicles[0] ?? null;
+    const ridden = this.riddenVehicle();
+    if (ridden !== null) return ridden;
+    const nearby = findNearestVehicleInReach(this.avatar, this.serviceableVehicles());
+    return nearby?.instance ?? this.vehicles[0] ?? null;
   }
 
   // -------------------------------------------------------------------------
@@ -2418,18 +2471,8 @@ export class WorldScene extends Phaser.Scene {
       this.avatar.targetLateralM = clamped.yM;
     }
 
-    /*
-     * Getting in turns the key. A player who has just walked across a road to reach a
-     * car should not then have to discover a second button to make it go — and the
-     * starter still exists on its own control for the far more interesting case, which
-     * is recovering from a stall.
-     */
-    if (result.telemetry.enteredVehicle && ridden !== null && !ridden.owned.state.engineRunning) {
-      ridden.owned.state.engineRunning = true;
-      ridden.owned.state.electricalOn = true;
-      ridden.owned.state.engineRpm = ridden.owned.simModel.engine.idleRpm;
-      this.pendingAudioEvents.engineStarted = true;
-    }
+    // Getting in preserves the car's current engine state — if the engine is off, it stays
+    // off until the player cranks the ignition themselves.
 
     // Getting out leaves the car where it stands rather than idling away without a
     // driver. The engine keeps running; that is the player's business.
@@ -3743,6 +3786,15 @@ export class WorldScene extends Phaser.Scene {
   private renderPrompt(deltaSeconds: number): void {
     const riding = isRiding(this.avatar.state);
     this.overlay?.setDrivingContext(riding);
+    // Keep an open Inventory/Tuning panel in sync when proximity, boarding, speed, or engine state changes.
+    const strictCheck = this.checkVehicleWork(WORK_POLICY.outsideEngineOff);
+    const outsideCheck = this.checkVehicleWork(WORK_POLICY.outsideAnyEngine);
+    const cabinCheck = this.checkVehicleWork(WORK_POLICY.cabinOrOutside);
+    const workSignature = `${this.describedVehicle()?.id ?? ''}|${strictCheck.ok ? '1' : strictCheck.reason}|${outsideCheck.ok ? '1' : outsideCheck.reason}|${cabinCheck.ok ? '1' : cabinCheck.reason}`;
+    if (workSignature !== this.lastWorkSignature) {
+      this.lastWorkSignature = workSignature;
+      this.overlay?.vehicleChanged();
+    }
     const vehicle = riding ? this.riddenVehicle() : null;
     const showExitPrompt = this.vehiclePrompt.update(
       riding && (vehicle?.owned.state.engineRunning ?? false),

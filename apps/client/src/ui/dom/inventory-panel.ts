@@ -34,6 +34,12 @@ import {
 import type { PartSlot, PartState, VehicleSetup } from '@carstasy/shared-types';
 import { Meter, Panel, el } from './overlay.js';
 import type { ActiveVehicleView, OverlayContext } from './overlay-context.js';
+import {
+  policyForServiceItem,
+  policyForSlot,
+  policyForTuneField,
+  policyForTuneSetup,
+} from '../../game/vehicle-service.js';
 
 type Tab = 'carrying' | 'fitted' | 'tuning';
 
@@ -250,21 +256,24 @@ export class InventoryPanel {
       const actions = el('span', 'cst-item__aside');
       const capturedIndex = entryIndex;
       if (part !== null && vehicle !== null) {
-        actions.append(
-          this.action('Fit', () => {
-            const result = this.context.fitPart(
-              part.id,
-              entry.sourceVehicleModelId,
-              capturedIndex,
-            );
-            this.context.toast(
-              result.ok
-                ? `Fitted ${displayName}`
-                : (result.reasons[0] ?? 'It will not go on.'),
-            );
-            this.render();
-          }),
-        );
+        const slotStatus = this.context.vehicleWorkStatus(policyForSlot(part.slot));
+        const fitButton = this.action('Fit', () => {
+          const result = this.context.fitPart(
+            part.id,
+            entry.sourceVehicleModelId,
+            capturedIndex,
+          );
+          this.context.toast(
+            result.ok
+              ? `Fitted ${displayName}`
+              : (result.reasons[0] ?? 'It will not go on.'),
+          );
+          this.render();
+        });
+        if (!slotStatus.ok && slotStatus.reason !== undefined) {
+          fitButton.title = slotStatus.reason;
+        }
+        actions.append(fitButton);
       } else if (kit !== null) {
         actions.append(
           this.action('Open', () => {
@@ -274,13 +283,16 @@ export class InventoryPanel {
           }),
         );
       } else if (part === null) {
-        actions.append(
-          this.action('Use', () => {
-            const message = this.context.useItem(definition.id);
-            this.context.toast(message ?? 'Nothing to use it on.');
-            this.render();
-          }),
-        );
+        const itemStatus = this.context.vehicleWorkStatus(policyForServiceItem(definition.id));
+        const useButton = this.action('Use', () => {
+          const message = this.context.useItem(definition.id);
+          this.context.toast(message ?? 'Nothing to use it on.');
+          this.render();
+        });
+        if (!itemStatus.ok && itemStatus.reason !== undefined) {
+          useButton.title = itemStatus.reason;
+        }
+        actions.append(useButton);
       }
       actions.append(
         this.action('Drop', () => {
@@ -344,13 +356,18 @@ export class InventoryPanel {
          */
         actions.append(el('span', undefined, 'required'));
       } else {
-        actions.append(
-          this.action('Remove', () => {
-            const removed = this.context.unfitPart(info.slot as PartSlot);
-            this.context.toast(removed === null ? 'That has to stay on.' : `Removed ${displayName}`);
-            this.render();
-          }),
-        );
+        const slotStatus = this.context.vehicleWorkStatus(policyForSlot(info.slot as PartSlot));
+        const removeButton = this.action('Remove', () => {
+          const result = this.context.unfitPart(info.slot as PartSlot);
+          this.context.toast(
+            result.ok ? `Removed ${displayName}` : (result.reason ?? 'That has to stay on.'),
+          );
+          this.render();
+        });
+        if (!slotStatus.ok && slotStatus.reason !== undefined) {
+          removeButton.title = slotStatus.reason;
+        }
+        actions.append(removeButton);
       }
       row.append(actions);
       this.listNode.append(row);
@@ -367,6 +384,9 @@ export class InventoryPanel {
     }
 
     this.panel.setTitle(`Tuning — ${vehicle.build.displayName}`);
+    const resetStatus = this.context.vehicleWorkStatus(
+      policyForTuneSetup(vehicle.build.model.defaultSetup),
+    );
 
     const summary = el('div', 'cst-tune-summary');
     const ratingsNode = el('span');
@@ -378,9 +398,13 @@ export class InventoryPanel {
 
     const resetBtn = el('button', 'cst-btn', 'Reset Stock');
     resetBtn.type = 'button';
+    resetBtn.disabled = !resetStatus.ok;
+    if (!resetStatus.ok && resetStatus.reason !== undefined) {
+      resetBtn.title = resetStatus.reason;
+    }
     resetBtn.addEventListener('click', () => {
-      this.context.tune(vehicle.build.model.defaultSetup);
-      this.context.toast('Setup restored to stock');
+      const result = this.context.tune(vehicle.build.model.defaultSetup);
+      this.context.toast(result.ok ? 'Setup restored to stock' : (result.reason ?? 'Cannot tune right now.'));
       this.renderTuning();
     });
     summary.append(ratingsNode, resetBtn);
@@ -408,15 +432,21 @@ export class InventoryPanel {
       input.min = String(range.min);
       input.max = String(range.max);
       input.step = String(field.step);
+      const fieldStatus = this.context.vehicleWorkStatus(policyForTuneField(field.key));
       input.value = String(currentValue);
-      input.disabled = locked;
+      input.disabled = locked || !fieldStatus.ok;
 
       input.addEventListener('input', () => {
         const parsed = Number.parseFloat(input.value);
         if (!Number.isFinite(parsed)) return;
         this.tuningInProgress = true;
-        this.context.tune({ [field.key]: parsed });
+        const result = this.context.tune({ [field.key]: parsed });
         this.tuningInProgress = false;
+        if (!result.ok) {
+          if (result.reason !== undefined) this.context.toast(result.reason);
+          this.renderTuning();
+          return;
+        }
         const latest = this.context.activeVehicle();
         if (latest !== null) {
           valNode.textContent = field.format(latest.setup[field.key], latest);
@@ -427,6 +457,8 @@ export class InventoryPanel {
 
       if (locked) {
         row.append(el('div', 'cst-tune-row__locked', field.lockedHint));
+      } else if (!fieldStatus.ok && fieldStatus.reason !== undefined) {
+        row.append(el('div', 'cst-tune-row__locked', fieldStatus.reason));
       } else {
         const bounds = el('div', 'cst-tune-row__bounds');
         bounds.append(
