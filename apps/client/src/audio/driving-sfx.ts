@@ -52,23 +52,23 @@ interface ShiftGradeFeedbackProfile {
 const SHIFT_GRADE_FEEDBACK: Readonly<Record<ShiftFeedbackGrade, ShiftGradeFeedbackProfile>> = {
   good: {
     clipId: 'shift_grade_good',
-    gain: 0.88,
+    gain: 1.5,
     rate: 1.0,
-    fadeInS: 0.018,
-    fadeOutS: 0.18,
-    delayS: 0,
-  },
-  perfect: {
-    clipId: 'shift_grade_perfect',
-    gain: 1.07,
-    rate: 1.02,
     fadeInS: 0.015,
     fadeOutS: 0.16,
     delayS: 0,
   },
+  perfect: {
+    clipId: 'shift_grade_perfect',
+    gain: 1.5,
+    rate: 1.02,
+    fadeInS: 0.018,
+    fadeOutS: 0.18,
+    delayS: 0,
+  },
   carstasy: {
     clipId: 'shift_grade_carstasy',
-    gain: 0.85,
+    gain: 1.5,
     rate: 1.04,
     fadeInS: 0.015,
     fadeOutS: 0.2,
@@ -402,9 +402,9 @@ export class DrivingSfx {
     enginePitch = 1,
     engineGain = 1,
     sampleKeyOverride?: string,
-  ): { holdSeconds: number; fadeInSeconds: number } {
+  ): { holdSeconds: number; fadeInSeconds: number; totalSeconds: number } {
     if (this.destroyed || this.masterLevel <= 0.001 || !this.ensureGraph()) {
-      return { holdSeconds: 0, fadeInSeconds: 0 };
+      return { holdSeconds: 0, fadeInSeconds: 0, totalSeconds: 0 };
     }
     const ctx = this.ctx!;
     const bus = this.masterBus!;
@@ -440,13 +440,14 @@ export class DrivingSfx {
     });
 
     if (!played) {
-      return { holdSeconds: crankDelayS, fadeInSeconds: 0.15 };
+      return { holdSeconds: crankDelayS, fadeInSeconds: 0.15, totalSeconds: crankDelayS + 0.15 };
     }
 
     this.engineStartSampleLockS = crankDelayS + startDurationS;
     return {
       holdSeconds: crankDelayS + crankBodyS,
       fadeInSeconds: tailCrossfadeS,
+      totalSeconds: crankDelayS + startDurationS,
     };
   }
 
@@ -512,7 +513,7 @@ export class DrivingSfx {
     if (crunched) {
       // Clutchless crunch: metallic double-clack + harsh gear-teeth grind
       this.oneShots.play(ctx, bus, 'shift_clunk', {
-        gain: 0.78 * gainScale,
+        gain: 0.86 * gainScale,
         rate: 1.25 * pitch,
         cutoffHz: 8000,
       });
@@ -568,8 +569,8 @@ export class DrivingSfx {
     const shiftRate =
       (isDct ? 1.12 : isSequential ? 1.06 : isAuto ? 0.96 : 1.0) * pitch * dirPitch;
     const shiftGain = Math.min(
-      2.12,
-      (revMatched ? 1.94 : 1.76) * gainScale * mechanicalWeight,
+      2.33,
+      (revMatched ? 2.13 : 1.94) * gainScale * mechanicalWeight,
     );
 
     const playedRealShift =
@@ -588,13 +589,13 @@ export class DrivingSfx {
     const playedClick =
       playedRealShift ||
       this.oneShots.play(ctx, bus, 'shift_click', {
-        gain: 0.56 * gainScale * mechanicalWeight,
+        gain: 0.62 * gainScale * mechanicalWeight,
         rate: (isDct ? 1.18 : isSequential ? 1.08 : isAuto ? 0.96 : 1.0) * pitch * dirPitch,
       });
     const playedClunk =
       playedRealShift ||
       this.oneShots.play(ctx, bus, 'shift_clunk', {
-        gain: (revMatched ? 0.78 : 0.64) * gainScale * mechanicalWeight,
+        gain: (revMatched ? 0.86 : 0.7) * gainScale * mechanicalWeight,
         rate: (isSequential ? 1.12 : isDct ? 1.16 : isAuto ? 0.92 : 0.98) * pitch * dirPitch,
         ...(isAuto ? { cutoffHz: 7200 } : {}),
         delayS: stageDelayS,
@@ -973,7 +974,7 @@ export class DrivingSfx {
           ? Math.pow(combined, 0.65) * tyreGain * pavedWeight * ampMod
           : 0;
       const skidRate =
-        (input.brakeLockup ? 0.92 : 0.96 + drift * 0.14) * (0.88 + slipSpeed * 0.34) * pitch;
+        (input.brakeLockup ? 0.74 : 0.78 + drift * 0.1) * (0.88 + slipSpeed * 0.28) * pitch;
       const skidCutoff = wet
         ? (6800 + slipSpeed * 4500) * pitch
         : ice
@@ -981,7 +982,7 @@ export class DrivingSfx {
           : (7200 + slipSpeed * 5200 + drift * 2200) * pitch;
       this.tyreSkidPool.update(dt, now, {
         level: skidLevel,
-        rate: Math.min(1.65, Math.max(0.72, skidRate)),
+        rate: Math.min(1.3, Math.max(0.58, skidRate)),
         cutoffHz: Math.min(16500, Math.max(4800, skidCutoff)),
       });
     }
@@ -1053,16 +1054,16 @@ export class DrivingSfx {
   ): void {
     if (this.roadGlideSample === null || !this.roadGlideSample.isRealSample) return;
     const speed = clamp01(input.speedRatio);
-    // Strictly silent when idle / stopped / barely creeping (< ~11 km/h)
-    if (speed < 0.06) {
-      this.roadGlideSample.gain.gain.setTargetAtTime(0, now, 0.05);
+    // Strictly silent only when stopped / dead idle (< ~2.7 km/h), fading smoothly at very low speed
+    if (speed < 0.015) {
+      this.roadGlideSample.gain.gain.setTargetAtTime(0, now, 0.06);
       return;
     }
 
-    const speedCurve = Math.pow(clamp01((speed - 0.06) / 0.78), 1.25);
+    const speedCurve = Math.pow(clamp01((speed - 0.015) / 0.535), 0.65);
     const tyreGain = Math.min(1.4, Math.max(0.55, tyre.gain));
     // Normal grounded presence while engine is running; clearly higher when gliding engine-off
-    const modeWeight = input.engineRunning ? 0.42 : 1.15;
+    const modeWeight = input.engineRunning ? 0.42 : 1.38;
     const level = speedCurve * tyreGain * modeWeight;
 
     const wet = input.surface === SurfaceType.WetAsphalt;

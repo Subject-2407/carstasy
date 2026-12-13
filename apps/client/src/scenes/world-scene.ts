@@ -237,8 +237,8 @@ const VEHICLE_CAMERA_CENTRE_M = 0.7;
 const SHIFT_GRADE_CAMERA_KICK: Partial<
   Readonly<Record<ShiftGrade, { amplitudePx: number; durationS: number }>>
 > = {
-  good: { amplitudePx: 3, durationS: 0.14 },
-  perfect: { amplitudePx: 5.5, durationS: 0.21 },
+  good: { amplitudePx: 5.2, durationS: 0.19 },
+  perfect: { amplitudePx: 6.8, durationS: 0.24 },
   carstasy: { amplitudePx: 8, durationS: 0.28 },
 };
 
@@ -592,6 +592,8 @@ export class WorldScene extends Phaser.Scene {
   private disposeSettings: (() => void) | null = null;
   private pendingImpacts: Array<{ xM: number; lateralM: number; altitudeM: number; severity: number }> = [];
   private pendingAudioEvents: VehicleAudioEvents = {};
+  /** Requires releasing the ignition key after a blocked press so holding through cooldown never double-toggles. */
+  private ignitionMustRelease = false;
   private lastHandbrakeHeld = false;
   private lastAppliedThrottle = 0;
   private lastAppliedClutch = 0;
@@ -2289,6 +2291,16 @@ export class WorldScene extends Phaser.Scene {
           settings.transmissionMode === 'auto',
           FIXED_TIMESTEP_SECONDS,
         );
+        const ignitionBusy =
+          (this.vehicleAudio?.isIgnitionTransitioning() ?? false) ||
+          this.pendingAudioEvents.engineStarted === true ||
+          this.pendingAudioEvents.engineStopped === true;
+        if (!vehicleFrame.startEngine) {
+          this.ignitionMustRelease = false;
+        } else if (ignitionBusy || this.ignitionMustRelease) {
+          this.ignitionMustRelease = true;
+          vehicleFrame = { ...vehicleFrame, startEngine: false };
+        }
       }
       const previousGear = vehicle.owned.state.gear;
       const result = stepVehicle(
