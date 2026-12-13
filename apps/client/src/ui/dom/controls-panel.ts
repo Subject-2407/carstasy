@@ -25,16 +25,24 @@ function drivingRowsFor(settings: Readonly<PlayerSettings>): readonly ControlRow
   const isSideView = settings.drivingLayout === 'side_view';
   const primary: ControlRow[] = isSideView
     ? [
-        { action: 'Drive / Brake (by facing)', keys: 'D / A  or  → / ←', gamepad: 'RT / LT' },
+        {
+          action: isAuto ? 'Drive / Brake & Reverse (by facing)' : 'Drive / Brake (by facing)',
+          keys: 'D / A  or  → / ←',
+          gamepad: 'RT / LT',
+        },
         { action: 'Lane Up / Down', keys: 'W / S  or  ↑ / ↓', gamepad: 'D-Up / D-Down' },
       ]
     : [
-        { action: 'Throttle / Brake', keys: 'W / S', gamepad: 'RT / LT' },
+        {
+          action: isAuto ? 'Throttle / Brake & Reverse' : 'Throttle / Brake',
+          keys: 'W / S',
+          gamepad: 'RT / LT',
+        },
         { action: 'Lane Steer', keys: 'A / D  or  ← / →', gamepad: 'D-Left / D-Right' },
       ];
 
   const shifting: ControlRow[] = isAuto
-    ? [{ action: 'Toggle Reverse', keys: 'R', gamepad: 'D-Down' }]
+    ? [{ action: 'Toggle Reverse (optional)', keys: 'R', gamepad: 'D-Down' }]
     : [
         { action: 'Clutch Pedal', keys: 'Left Shift', gamepad: 'LB' },
         { action: 'Shift Up / Down', keys: 'E / Q', gamepad: 'RB / X' },
@@ -206,17 +214,20 @@ export class ControlsHintBar {
     }
 
     const isSideView = settings.drivingLayout === 'side_view';
-    const moveKeys = isSideView ? 'D/A Drive/Brake · W/S Lane' : 'W/S Gas/Brake · A/D Lane';
     const uturnKeys = isSideView ? 'Alt+W/S U-Turn' : 'Alt+A/D U-Turn';
 
     if (settings.transmissionMode === 'auto') {
+      const autoMoveKeys = isSideView
+        ? 'D/A Drive/Rev · W/S Lane'
+        : 'W/S Gas/Rev · A/D Lane';
       this.textNode.append(
         el('span', 'cst-hint-bar__tag', 'Auto'),
-        document.createTextNode(`${moveKeys} · R Reverse · Space Handbrake · ${uturnKeys} · G Start`),
+        document.createTextNode(`${autoMoveKeys} · Space Handbrake · ${uturnKeys} · G Start`),
       );
       return;
     }
 
+    const moveKeys = isSideView ? 'D/A Drive/Brake · W/S Lane' : 'W/S Gas/Brake · A/D Lane';
     this.textNode.append(
       el('span', 'cst-hint-bar__tag', 'Manual'),
       document.createTextNode(`${moveKeys} · Shift Clutch · E/Q Shift · R Rev · ${uturnKeys} · O Settings`),

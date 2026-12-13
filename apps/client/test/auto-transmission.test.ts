@@ -1,19 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
+  Facing,
   NEUTRAL_GEAR,
   NEUTRAL_INPUT_FRAME,
   REVERSE_GEAR,
   TransmissionType,
+  VehicleMotionState,
   type VehicleModel,
 } from '@carstasy/shared-types';
 import { FIXED_TIMESTEP_SECONDS, VEHICLE_SEDAN_001 } from '@carstasy/game-data';
 import {
   createVehicleSimState,
   DRY_ASPHALT_ENVIRONMENT,
+  forwardSpeedMs,
   ShiftGrade,
   stepVehicle,
 } from '@carstasy/physics';
 import { AutoTransmissionDriver } from '../src/game/auto-transmission.js';
+import { remapDrivingInput } from '../src/game/driving-input.js';
 
 const DT = FIXED_TIMESTEP_SECONDS;
 
@@ -59,7 +63,7 @@ describe('AutoTransmissionDriver', () => {
     expect(grades.every((g) => g === ShiftGrade.Normal)).toBe(true);
   });
 
-  it('brakes to a complete stop without stalling and downshifts back to 1st', () => {
+  it('brakes to a complete stop without stalling and downshifts back to 1st when brake is released at rest', () => {
     const driver = new AutoTransmissionDriver();
     let state = createVehicleSimState(VEHICLE_SEDAN_001, {
       gear: 4,
@@ -68,7 +72,9 @@ describe('AutoTransmissionDriver', () => {
     });
 
     for (let tick = 1; tick <= 60 * 6; tick++) {
-      const raw = { ...NEUTRAL_INPUT_FRAME, seq: tick, tick, brake: 1 };
+      // Hold brake until stopped, then release at rest like stopping at a light.
+      const braking = Math.abs(state.velocityMs) > 0.2;
+      const raw = { ...NEUTRAL_INPUT_FRAME, seq: tick, tick, brake: braking ? 1 : 0 };
       const applied = driver.apply(raw, state, VEHICLE_SEDAN_001, true, DT);
       const res = stepVehicle(state, applied, VEHICLE_SEDAN_001, DRY_ASPHALT_ENVIRONMENT);
       state = res.state;
@@ -80,7 +86,150 @@ describe('AutoTransmissionDriver', () => {
     expect(state.engineRunning).toBe(true);
   });
 
-  it('allows toggling reverse from a stop and reversing without stalling', () => {
+  it('reverses immediately when holding S (brake) from a standstill in Neutral or 1st', () => {
+    for (const startGear of [NEUTRAL_GEAR, 1]) {
+      const driver = new AutoTransmissionDriver();
+      let state = createVehicleSimState(VEHICLE_SEDAN_001, {
+        gear: startGear,
+        engineRpm: VEHICLE_SEDAN_001.engine.idleRpm,
+        velocityMs: 0,
+      });
+
+      for (let tick = 1; tick <= 60 * 2.5; tick++) {
+        const raw = { ...NEUTRAL_INPUT_FRAME, seq: tick, tick, brake: 1 };
+        const applied = driver.apply(raw, state, VEHICLE_SEDAN_001, true, DT);
+        const res = stepVehicle(state, applied, VEHICLE_SEDAN_001, DRY_ASPHALT_ENVIRONMENT);
+        state = res.state;
+        expect(state.engineRunning).toBe(true);
+      }
+
+      expect(state.gear).toBe(REVERSE_GEAR);
+      expect(state.velocityMs).toBeLessThan(-2);
+    }
+  });
+
+  it('brakes to a stop from forward speed, then shifts into Reverse and backs up when S stays held', () => {
+    const driver = new AutoTransmissionDriver();
+    let state = createVehicleSimState(VEHICLE_SEDAN_001, {
+      gear: 3,
+      engineRpm: 3200,
+      velocityMs: 14,
+    });
+
+    let sawBraking = false;
+    for (let tick = 1; tick <= 60 * 5; tick++) {
+      const raw = { ...NEUTRAL_INPUT_FRAME, seq: tick, tick, brake: 1 };
+      const applied = driver.apply(raw, state, VEHICLE_SEDAN_001, true, DT);
+      const res = stepVehicle(state, applied, VEHICLE_SEDAN_001, DRY_ASPHALT_ENVIRONMENT);
+      state = res.state;
+      if (state.motionState === VehicleMotionState.Braking) sawBraking = true;
+      expect(state.engineRunning).toBe(true);
+    }
+
+    expect(sawBraking).toBe(true);
+    expect(state.gear).toBe(REVERSE_GEAR);
+    expect(state.velocityMs).toBeLessThan(-2);
+  });
+
+  it('brakes to a stop from Reverse when holding W, then seamlessly shifts R -> N -> 1 and drives forward', () => {
+    const manualCar: VehicleModel = {
+      ...VEHICLE_SEDAN_001,
+      transmission: {
+        ...VEHICLE_SEDAN_001.transmission,
+        type: TransmissionType.Manual,
+        clutchEngagementSeconds: 0.12,
+      },
+    };
+    const driver = new AutoTransmissionDriver();
+    let state = createVehicleSimState(manualCar, {
+      gear: REVERSE_GEAR,
+      engineRpm: 2500,
+      velocityMs: -8,
+    });
+
+    let sawBraking = false;
+    let crunches = 0;
+    for (let tick = 1; tick <= 60 * 4; tick++) {
+      const raw = { ...NEUTRAL_INPUT_FRAME, seq: tick, tick, throttle: 1 };
+      const applied = driver.apply(raw, state, manualCar, true, DT);
+      const res = stepVehicle(state, applied, manualCar, DRY_ASPHALT_ENVIRONMENT);
+      state = res.state;
+      if (state.motionState === VehicleMotionState.Braking) sawBraking = true;
+      if (res.telemetry.gearChangeCrunched) crunches++;
+      expect(state.engineRunning).toBe(true);
+    }
+
+    expect(sawBraking).toBe(true);
+    expect(crunches).toBe(0);
+    expect(state.gear).toBeGreaterThanOrEqual(1);
+    expect(state.velocityMs).toBeGreaterThan(5);
+  });
+
+  it('supports holding S to reverse and W to drive forward when facing left and in side-view layout', () => {
+    const driver = new AutoTransmissionDriver();
+    let state = createVehicleSimState(VEHICLE_SEDAN_001, {
+      facing: Facing.Left,
+      gear: NEUTRAL_GEAR,
+      engineRpm: VEHICLE_SEDAN_001.engine.idleRpm,
+      velocityMs: 0,
+    });
+
+    // Side-View while facing Left: holding D (walk = +1) is opposite facing -> brake/reverse -> moves right (+velocityMs).
+    for (let tick = 1; tick <= 60 * 2.5; tick++) {
+      const raw = remapDrivingInput(
+        { ...NEUTRAL_INPUT_FRAME, seq: tick, tick, walk: 1 },
+        state.facing,
+        'side_view',
+      );
+      const applied = driver.apply(raw, state, VEHICLE_SEDAN_001, true, DT);
+      const res = stepVehicle(state, applied, VEHICLE_SEDAN_001, DRY_ASPHALT_ENVIRONMENT);
+      state = res.state;
+      expect(state.engineRunning).toBe(true);
+    }
+
+    expect(state.gear).toBe(REVERSE_GEAR);
+    expect(forwardSpeedMs(state.velocityMs, state.facing)).toBeLessThan(-2);
+    expect(state.velocityMs).toBeGreaterThan(2);
+
+    // Now hold A (walk = -1, matching Left facing): brakes to a stop, then shifts to 1st and drives left (-velocityMs).
+    for (let tick = 1; tick <= 60 * 4; tick++) {
+      const raw = remapDrivingInput(
+        { ...NEUTRAL_INPUT_FRAME, seq: tick, tick, walk: -1 },
+        state.facing,
+        'side_view',
+      );
+      const applied = driver.apply(raw, state, VEHICLE_SEDAN_001, true, DT);
+      const res = stepVehicle(state, applied, VEHICLE_SEDAN_001, DRY_ASPHALT_ENVIRONMENT);
+      state = res.state;
+      expect(state.engineRunning).toBe(true);
+    }
+
+    expect(state.gear).toBeGreaterThanOrEqual(1);
+    expect(forwardSpeedMs(state.velocityMs, state.facing)).toBeGreaterThan(5);
+    expect(state.velocityMs).toBeLessThan(-5);
+  });
+
+  it('prioritises braking without gear oscillation when both W and S are held together', () => {
+    const driver = new AutoTransmissionDriver();
+    let state = createVehicleSimState(VEHICLE_SEDAN_001, {
+      gear: 2,
+      engineRpm: 3000,
+      velocityMs: 12,
+    });
+
+    for (let tick = 1; tick <= 60 * 3; tick++) {
+      const raw = { ...NEUTRAL_INPUT_FRAME, seq: tick, tick, throttle: 1, brake: 1 };
+      const applied = driver.apply(raw, state, VEHICLE_SEDAN_001, true, DT);
+      const res = stepVehicle(state, applied, VEHICLE_SEDAN_001, DRY_ASPHALT_ENVIRONMENT);
+      state = res.state;
+      expect(state.engineRunning).toBe(true);
+    }
+
+    expect(Math.abs(state.velocityMs)).toBeLessThan(0.5);
+    expect(state.gear).toBe(1);
+  });
+
+  it('allows explicit R reverse toggle from a stop and reversing with S without stalling', () => {
     const driver = new AutoTransmissionDriver();
     let state = createVehicleSimState(VEHICLE_SEDAN_001, {
       gear: NEUTRAL_GEAR,
@@ -94,7 +243,7 @@ describe('AutoTransmissionDriver', () => {
         seq: tick,
         tick,
         toggleReverse: tick === 1,
-        throttle: tick > 25 ? 0.6 : 0,
+        brake: tick > 25 ? 0.6 : 0,
       };
       const applied = driver.apply(raw, state, VEHICLE_SEDAN_001, true, DT);
       const res = stepVehicle(state, applied, VEHICLE_SEDAN_001, DRY_ASPHALT_ENVIRONMENT);

@@ -42,6 +42,17 @@ describe('VehiclePromptTracker', () => {
     expect(tracker.update(true, 0, VEHICLE_EXIT_PROMPT_IDLE_S + 0.1)).toBe(false);
   });
 
+  it('does not flash the exit prompt during a brief stop to reverse', () => {
+    const tracker = new VehiclePromptTracker();
+    tracker.update(true, 0, 0.016);
+    tracker.update(true, 10, VEHICLE_EXIT_PROMPT_DRIVE_S + 0.1);
+    expect(tracker.update(true, 10, 0.5)).toBe(false);
+
+    // Pause briefly at 0 m/s (e.g. shifting into Reverse), then pull away backwards.
+    expect(tracker.update(true, 0, 0.8)).toBe(false);
+    expect(tracker.update(true, -3, 0.5)).toBe(false);
+  });
+
   it('resets when the player exits the car', () => {
     const tracker = new VehiclePromptTracker();
     tracker.update(true, 0, 0.016);

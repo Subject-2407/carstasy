@@ -265,6 +265,9 @@ export function createVehicleSimState(
    * spawned disagreeing. A *stall* never comes through here; it mutates a state that is
    * already running, which is exactly why it keeps its power.
    */
+  if (overrides.facing !== undefined && overrides.direction?.facing === undefined) {
+    state.direction.facing = overrides.facing;
+  }
   if (overrides.electricalOn === undefined) state.electricalOn = state.engineRunning;
   return state;
 }

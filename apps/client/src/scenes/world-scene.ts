@@ -2340,6 +2340,7 @@ export class WorldScene extends Phaser.Scene {
      * has just been hit.
      */
     const isDriving = isRiding(this.avatar.state);
+    if (!isDriving) this.autoTransmission.reset();
     for (const vehicle of this.vehicles) {
       vehicle.previousPose = {
         positionM: vehicle.owned.state.positionM,

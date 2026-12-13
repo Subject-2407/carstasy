@@ -1,8 +1,15 @@
 /**
  * Automatic transmission assist driver (Phaser-free).
  *
- * Translates player pedals (`throttle`, `brake`, `toggleReverse`, `startEngine`) into
- * clean `InputFrame` clutch and shift commands when the player chooses `Auto` mode.
+ * Translates player longitudinal pedals (`throttle` = forward, `brake` = brake/reverse)
+ * into clean `InputFrame` clutch, pedal, and shift commands when the player chooses
+ * `Auto` mode — matching standard automatic car-game controls:
+ *
+ * - Forward / Neutral: `throttle` drives forward (auto-shifting N -> 1..N); `brake`
+ *   brakes while moving forward, pauses briefly at rest, then shifts into Reverse.
+ *   Pressing `brake` from a standstill shifts into Reverse immediately.
+ * - Reverse: `brake` accelerates backwards; `throttle` brakes while moving backwards,
+ *   then seamlessly shifts `R -> N -> 1` and accelerates forward.
  *
  * Runs strictly on top of the same `InputFrame` interface a human player uses — never
  * mutates vehicle specs or physics. Upshifts stay brisk and throttle-responsive while
@@ -17,8 +24,10 @@ import {
 } from '@carstasy/shared-types';
 import {
   CLUTCH_CLOSED_THRESHOLD,
+  REVERSE_ENGAGE_MAX_SPEED_MS,
   SHIFT_CLUTCH_USED_THRESHOLD,
   carstasyWindow,
+  forwardSpeedMs,
   powerbandShiftWindow,
   projectShiftRpm,
   resolveTotalRatio,
@@ -29,6 +38,40 @@ import {
 import { clamp01 } from '@carstasy/utilities';
 
 const RPM_PER_RAD_PER_SECOND = 30 / Math.PI;
+const PEDAL_ACTIVE_THRESHOLD = 0.05;
+/** Signed travel speed below which Auto mode treats the car as slow enough to switch direction, m/s. */
+const DIRECTION_SWITCH_SPEED_MS = 0.35;
+/** Hold duration at rest after braking from forward speed before engaging Reverse, seconds. */
+const REVERSE_HOLD_DELAY_S = 0.22;
+/** Hold duration at rest after braking from reverse speed before engaging 1st, seconds. */
+const FORWARD_HOLD_DELAY_S = 0.12;
+
+/**
+ * Resolve the effective throttle and brake pedals sent to physics for Auto mode.
+ *
+ * In Reverse, the brake/reverse pedal (`S` / `LT`) becomes the accelerator and the
+ * forward pedal (`W` / `RT`) brakes. Holding both pedals always prioritises braking.
+ */
+function resolveAutoPedals(frame: InputFrame, gear: number): InputFrame {
+  const hasForward = frame.throttle > PEDAL_ACTIVE_THRESHOLD;
+  const hasReverse = frame.brake > PEDAL_ACTIVE_THRESHOLD;
+
+  if (gear === REVERSE_GEAR) {
+    if (hasReverse && !hasForward) {
+      return { ...frame, throttle: frame.brake, brake: 0 };
+    }
+    if (hasForward) {
+      return { ...frame, throttle: 0, brake: Math.max(frame.throttle, frame.brake) };
+    }
+    return { ...frame, throttle: 0, brake: 0 };
+  }
+
+  if (hasForward && hasReverse) {
+    return { ...frame, throttle: 0, brake: frame.brake };
+  }
+
+  return frame;
+}
 
 /**
  * Predictive clutch modulation for Auto gameplay mode.
@@ -108,7 +151,16 @@ const STOP_DOWNSHIFT_COOLDOWN_S = 0.14;
 export class AutoTransmissionDriver {
   private phase: Phase = 'idle';
   private pending: PendingAction = 'none';
+  /** When shifting out of Reverse on forward intent, chain `R -> N -> 1` in one declutch. */
+  private chainToFirst = false;
   private cooldownS = 0;
+  /**
+   * True when the player is holding the opposite-direction pedal to brake down from speed.
+   * Requires a short hold at rest before switching direction so coming to a stop never
+   * jolts the car the other way; pressing from rest switches immediately.
+   */
+  private brakingFromOpposite = false;
+  private directionHoldS = 0;
 
   /**
    * Transform a player `InputFrame` for one fixed physics tick.
@@ -132,8 +184,7 @@ export class AutoTransmissionDriver {
     // Dead engine: hold clutch automatically while the player holds Start Engine so [G]
     // always catches even if the car was left in gear.
     if (!state.engineRunning) {
-      this.phase = 'idle';
-      this.pending = 'none';
+      this.resetShiftState();
       return {
         ...frame,
         clutch: frame.startEngine ? 1 : frame.clutch,
@@ -145,19 +196,67 @@ export class AutoTransmissionDriver {
 
     const topGear = model.transmission.forwardRatios.length;
     const absSpeed = Math.abs(state.velocityMs);
+    const signedForwardSpeed = forwardSpeedMs(state.velocityMs, state.facing);
     const { idleRpm, redlineRpm } = model.engine;
     const hasClutchPedal = transmissionHasClutchPedal(model.transmission.type);
     const needsClutch = transmissionNeedsClutchToShift(model.transmission.type);
     const needsLaunchClutch = hasClutchPedal && state.gear === NEUTRAL_GEAR && absSpeed < 1.2;
 
-    // Reverse toggle request from the player (works at low speed, with auto-clutch).
-    if (frame.toggleReverse && absSpeed <= 1.5 && this.phase === 'idle') {
-      this.phase = 'declutching';
-      this.pending = 'reverse';
-    } else if (frame.shiftUp && state.gear === REVERSE_GEAR && absSpeed <= 1.5 && this.phase === 'idle') {
-      // Allow tapping E from Reverse to return to Neutral.
-      this.phase = 'declutching';
-      this.pending = 'up';
+    const hasForwardIntent =
+      frame.throttle > PEDAL_ACTIVE_THRESHOLD && frame.brake <= PEDAL_ACTIVE_THRESHOLD;
+    const hasReverseIntent =
+      frame.brake > PEDAL_ACTIVE_THRESHOLD && frame.throttle <= PEDAL_ACTIVE_THRESHOLD;
+    const effectiveFrame = resolveAutoPedals(frame, state.gear);
+
+    this.updateDirectionHold(
+      state.gear,
+      signedForwardSpeed,
+      hasForwardIntent,
+      hasReverseIntent,
+      dt,
+    );
+
+    if (this.phase === 'idle') {
+      // Explicit reverse toggle / neutral exit from player (works at low speed, with auto-clutch).
+      if (frame.toggleReverse && absSpeed <= REVERSE_ENGAGE_MAX_SPEED_MS) {
+        this.brakingFromOpposite = false;
+        this.directionHoldS = 0;
+        this.queueShift('reverse');
+      } else if (
+        frame.shiftUp &&
+        state.gear === REVERSE_GEAR &&
+        absSpeed <= REVERSE_ENGAGE_MAX_SPEED_MS
+      ) {
+        this.brakingFromOpposite = false;
+        this.directionHoldS = 0;
+        this.queueShift('up');
+      } else if (
+        !frame.handbrake &&
+        state.gear >= 0 &&
+        hasReverseIntent &&
+        signedForwardSpeed <= DIRECTION_SWITCH_SPEED_MS &&
+        absSpeed <= REVERSE_ENGAGE_MAX_SPEED_MS &&
+        (!this.brakingFromOpposite || this.directionHoldS >= REVERSE_HOLD_DELAY_S)
+      ) {
+        // Common auto-car reverse: holding S/Brake at rest (or holding briefly after braking
+        // to a stop) shifts directly into Reverse.
+        this.brakingFromOpposite = false;
+        this.directionHoldS = 0;
+        this.queueShift('reverse');
+      } else if (
+        !frame.handbrake &&
+        state.gear === REVERSE_GEAR &&
+        hasForwardIntent &&
+        signedForwardSpeed >= -DIRECTION_SWITCH_SPEED_MS &&
+        topGear >= 1 &&
+        (!this.brakingFromOpposite || this.directionHoldS >= FORWARD_HOLD_DELAY_S)
+      ) {
+        // Common auto-car forward recovery: pressing W/Gas from Reverse at rest (or after
+        // braking to a stop) seamlessly shifts R -> N -> 1.
+        this.brakingFromOpposite = false;
+        this.directionHoldS = 0;
+        this.queueShift('up', true);
+      }
     }
 
     // Active shift sequence: declutch -> shift -> release.
@@ -175,23 +274,35 @@ export class AutoTransmissionDriver {
         this.pending !== 'up' ||
         state.gear < 1 ||
         state.clutchOpenSeconds > model.carstasy.maxClutchOpenSeconds * 1.6;
+      const shiftBrake =
+        this.pending === 'up' && state.gear === REVERSE_GEAR ? 0 : effectiveFrame.brake;
       if (clutchOpenEnough && relaxedUpshiftReady) {
         const action = this.pending;
-        this.phase = 'releasing';
-        this.pending = 'none';
+        if (action === 'up' && state.gear === REVERSE_GEAR && this.chainToFirst) {
+          this.chainToFirst = false;
+          this.phase = 'declutching';
+          this.pending = 'up';
+        } else {
+          this.chainToFirst = false;
+          this.phase = 'releasing';
+          this.pending = 'none';
+        }
         this.cooldownS =
           action === 'down' && absSpeed < 1.0 ? STOP_DOWNSHIFT_COOLDOWN_S : SHIFT_COOLDOWN_S;
         return {
-          ...frame,
+          ...effectiveFrame,
+          brake: shiftBrake,
           clutch: clutchRequiredForThisShift ? 1 : 0,
-          throttle: action === 'down' && absSpeed >= 2.0 ? Math.max(frame.throttle, 0.25) : 0,
+          throttle:
+            action === 'down' && absSpeed >= 2.0 ? Math.max(effectiveFrame.throttle, 0.25) : 0,
           shiftUp: action === 'up',
           shiftDown: action === 'down',
           toggleReverse: action === 'reverse',
         };
       }
       return {
-        ...frame,
+        ...effectiveFrame,
+        brake: shiftBrake,
         clutch: 1,
         throttle: 0,
         shiftUp: false,
@@ -203,15 +314,15 @@ export class AutoTransmissionDriver {
     if (this.phase === 'releasing') {
       // Never drop the clutch into a stall if the car is stopped, braking, turning around,
       // or sliding backwards right after a shift.
-      const antiStallClutch = computeAntiStallClutch(frame, state, model);
+      const antiStallClutch = computeAntiStallClutch(effectiveFrame, state, model);
       const shiftSettled =
         state.shiftActuationRemainingSeconds <= 0 &&
         state.clutchEngagement >= CLUTCH_CLOSED_THRESHOLD;
-      if (antiStallClutch > 0.05 || shiftSettled) {
+      if (antiStallClutch > PEDAL_ACTIVE_THRESHOLD || shiftSettled) {
         this.phase = 'idle';
       }
       return {
-        ...frame,
+        ...effectiveFrame,
         clutch: antiStallClutch,
         shiftUp: false,
         shiftDown: false,
@@ -221,11 +332,10 @@ export class AutoTransmissionDriver {
 
     // Neutral: pull into 1st automatically as soon as the driver touches the throttle.
     if (state.gear === NEUTRAL_GEAR) {
-      if (frame.throttle > 0.05 && frame.brake < 0.05 && !frame.handbrake && topGear >= 1) {
-        this.phase = 'declutching';
-        this.pending = 'up';
+      if (hasForwardIntent && !frame.handbrake && topGear >= 1) {
+        this.queueShift('up');
         return {
-          ...frame,
+          ...effectiveFrame,
           clutch: 1,
           throttle: 0,
           shiftUp: false,
@@ -234,7 +344,7 @@ export class AutoTransmissionDriver {
         };
       }
       return {
-        ...frame,
+        ...effectiveFrame,
         clutch: 0,
         shiftUp: false,
         shiftDown: false,
@@ -248,8 +358,8 @@ export class AutoTransmissionDriver {
       // so Auto drives smoothly and briskly while Carstasy stays Manual-only.
       if (
         state.gear < topGear &&
-        frame.throttle > 0.1 &&
-        frame.brake < 0.05 &&
+        effectiveFrame.throttle > 0.1 &&
+        effectiveFrame.brake < PEDAL_ACTIVE_THRESHOLD &&
         state.clutchEngagement >= CLUTCH_CLOSED_THRESHOLD
       ) {
         const win = carstasyWindow(model);
@@ -260,14 +370,13 @@ export class AutoTransmissionDriver {
         // Good / Perfect / Carstasy to manual +/- control.
         const briskCap = needsClutch ? win.lowRpm - 200 : powerband.lowRpm - 100;
         const briskRpm = Math.max(cruiseRpm + 250, briskCap);
-        const throttleFactor = clamp01((frame.throttle - 0.15) / 0.75);
+        const throttleFactor = clamp01((effectiveFrame.throttle - 0.15) / 0.75);
         const upshiftRpm = cruiseRpm + (briskRpm - cruiseRpm) * throttleFactor;
 
         if (state.engineRpm >= upshiftRpm && Math.abs(state.slipRatio) <= 0.35) {
-          this.phase = 'declutching';
-          this.pending = 'up';
+          this.queueShift('up');
           return {
-            ...frame,
+            ...effectiveFrame,
             clutch: 1,
             throttle: 0,
             shiftUp: false,
@@ -291,16 +400,15 @@ export class AutoTransmissionDriver {
         const lowRpmDownshift =
           state.engineRpm < idleRpm + 750 && projectedLower < redlineRpm * 0.85;
         const kickdown =
-          frame.throttle >= 0.85 &&
-          frame.brake < 0.05 &&
+          effectiveFrame.throttle >= 0.85 &&
+          effectiveFrame.brake < PEDAL_ACTIVE_THRESHOLD &&
           state.engineRpm < redlineRpm * 0.45 &&
           projectedLower < redlineRpm * 0.8;
 
         if (stoppedOrSlowInHighGear || lowRpmDownshift || kickdown) {
-          this.phase = 'declutching';
-          this.pending = 'down';
+          this.queueShift('down');
           return {
-            ...frame,
+            ...effectiveFrame,
             clutch: 1,
             throttle: 0,
             shiftUp: false,
@@ -312,10 +420,10 @@ export class AutoTransmissionDriver {
     }
 
     // Predictive anti-stall & smooth launch clutch feathering for every driving manoeuvre.
-    const autoClutch = computeAntiStallClutch(frame, state, model);
+    const autoClutch = computeAntiStallClutch(effectiveFrame, state, model);
 
     return {
-      ...frame,
+      ...effectiveFrame,
       clutch: autoClutch,
       shiftUp: false,
       shiftDown: false,
@@ -324,8 +432,52 @@ export class AutoTransmissionDriver {
   }
 
   reset(): void {
+    this.resetShiftState();
+    this.cooldownS = 0;
+  }
+
+  private resetShiftState(): void {
     this.phase = 'idle';
     this.pending = 'none';
-    this.cooldownS = 0;
+    this.chainToFirst = false;
+    this.brakingFromOpposite = false;
+    this.directionHoldS = 0;
+  }
+
+  private queueShift(action: Exclude<PendingAction, 'none'>, chainToFirst = false): void {
+    this.phase = 'declutching';
+    this.pending = action;
+    this.chainToFirst = chainToFirst;
+  }
+
+  private updateDirectionHold(
+    gear: number,
+    signedForwardSpeed: number,
+    hasForwardIntent: boolean,
+    hasReverseIntent: boolean,
+    dt: number,
+  ): void {
+    if (gear === REVERSE_GEAR) {
+      if (!hasForwardIntent) {
+        this.brakingFromOpposite = false;
+        this.directionHoldS = 0;
+      } else if (signedForwardSpeed < -DIRECTION_SWITCH_SPEED_MS) {
+        this.brakingFromOpposite = true;
+        this.directionHoldS = 0;
+      } else if (this.brakingFromOpposite) {
+        this.directionHoldS += dt;
+      }
+      return;
+    }
+
+    if (!hasReverseIntent) {
+      this.brakingFromOpposite = false;
+      this.directionHoldS = 0;
+    } else if (signedForwardSpeed > DIRECTION_SWITCH_SPEED_MS) {
+      this.brakingFromOpposite = true;
+      this.directionHoldS = 0;
+    } else if (this.brakingFromOpposite) {
+      this.directionHoldS += dt;
+    }
   }
 }
