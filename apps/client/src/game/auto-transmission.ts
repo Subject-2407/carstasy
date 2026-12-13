@@ -22,6 +22,7 @@ import {
   powerbandShiftWindow,
   projectShiftRpm,
   resolveTotalRatio,
+  transmissionHasClutchPedal,
   transmissionNeedsClutchToShift,
   type VehicleSimState,
 } from '@carstasy/physics';
@@ -145,7 +146,9 @@ export class AutoTransmissionDriver {
     const topGear = model.transmission.forwardRatios.length;
     const absSpeed = Math.abs(state.velocityMs);
     const { idleRpm, redlineRpm } = model.engine;
+    const hasClutchPedal = transmissionHasClutchPedal(model.transmission.type);
     const needsClutch = transmissionNeedsClutchToShift(model.transmission.type);
+    const needsLaunchClutch = hasClutchPedal && state.gear === NEUTRAL_GEAR && absSpeed < 1.2;
 
     // Reverse toggle request from the player (works at low speed, with auto-clutch).
     if (frame.toggleReverse && absSpeed <= 1.5 && this.phase === 'idle') {
@@ -159,8 +162,9 @@ export class AutoTransmissionDriver {
 
     // Active shift sequence: declutch -> shift -> release.
     if (this.phase === 'declutching') {
+      const clutchRequiredForThisShift = needsClutch || needsLaunchClutch;
       const clutchOpenEnough =
-        !needsClutch || state.clutchEngagement <= SHIFT_CLUTCH_USED_THRESHOLD;
+        !clutchRequiredForThisShift || state.clutchEngagement <= SHIFT_CLUTCH_USED_THRESHOLD;
       // On forward upshifts with a manual clutch, keep a relaxed everyday shift cadence
       // past the Good/Perfect clutch threshold (1.5x) while staying well under Bad (2.5x),
       // so Auto mode only ever produces Normal shifts and leaves Good/Perfect/Carstasy to
@@ -179,7 +183,7 @@ export class AutoTransmissionDriver {
           action === 'down' && absSpeed < 1.0 ? STOP_DOWNSHIFT_COOLDOWN_S : SHIFT_COOLDOWN_S;
         return {
           ...frame,
-          clutch: needsClutch ? 1 : 0,
+          clutch: clutchRequiredForThisShift ? 1 : 0,
           throttle: action === 'down' && absSpeed >= 2.0 ? Math.max(frame.throttle, 0.25) : 0,
           shiftUp: action === 'up',
           shiftDown: action === 'down',

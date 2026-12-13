@@ -1325,4 +1325,46 @@ describe('electronics and governors', () => {
     expect(worstNoAbsSlip).toBeLessThan(-0.4);
     expect(worstAbsSlip).toBeGreaterThan(worstNoAbsSlip);
   });
+
+  it('keeps idle RPM smooth without dropping to 0 when shifting N->1 or N->R at standstill on clutchless boxes', () => {
+    for (const type of ['automatic', 'dual_clutch', 'cvt'] as const) {
+      const clutchlessModel: VehicleModel = {
+        ...model,
+        transmission: { ...model.transmission, type },
+      };
+      // Idle in Neutral at standstill, then shift N -> 1, then N -> R
+      let state = createVehicleSimState(clutchlessModel, {
+        gear: 0,
+        engineRunning: true,
+        engineRpm: clutchlessModel.engine.idleRpm,
+      });
+      state = run(state, {}, 30, DRY, clutchlessModel).state;
+
+      // Shift N -> 1 at standstill
+      const toFirst = stepVehicle(state, frame({ shiftUp: true }), clutchlessModel, DRY, DT).state;
+      expect(toFirst.gear).toBe(1);
+      expect(toFirst.engineRpm).toBeGreaterThan(clutchlessModel.engine.idleRpm * 0.85);
+      const settledFirst = run(toFirst, {}, 30, DRY, clutchlessModel).state;
+      expect(settledFirst.engineRpm).toBeGreaterThan(clutchlessModel.engine.idleRpm * 0.85);
+
+      // Back to Neutral, then shift N -> R at standstill
+      const backNeutral = stepVehicle(
+        settledFirst,
+        frame({ shiftDown: true }),
+        clutchlessModel,
+        DRY,
+        DT,
+      ).state;
+      expect(backNeutral.gear).toBe(0);
+      const toReverse = stepVehicle(
+        backNeutral,
+        frame({ shiftDown: true }),
+        clutchlessModel,
+        DRY,
+        DT,
+      ).state;
+      expect(toReverse.gear).toBe(-1);
+      expect(toReverse.engineRpm).toBeGreaterThan(clutchlessModel.engine.idleRpm * 0.85);
+    }
+  });
 });

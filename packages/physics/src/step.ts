@@ -364,8 +364,8 @@ export function stepVehicle(
     state.shiftActuationRemainingSeconds > shiftDurationSeconds * 0.5;
   const autoCouplingPedal =
     !hasClutchPedal &&
-    state.gear !== NEUTRAL_GEAR &&
-    (autoShiftReleaseActive ||
+    (state.gear === NEUTRAL_GEAR ||
+      autoShiftReleaseActive ||
       (Math.abs(state.velocityMs) < 1.2 && input.throttle < 0.05) ||
       (input.brake > 0.1 && state.engineRpm < engine.idleRpm + 250))
       ? 1
@@ -426,6 +426,15 @@ export function stepVehicle(
     // Measure this shift's clutch time, not the previous one's.
     state.shiftClutchOpenSeconds = state.clutchOpenSeconds;
     state.gear = gearChange.gear;
+    if (!hasClutchPedal && state.shiftFromGear === NEUTRAL_GEAR && state.gear !== NEUTRAL_GEAR) {
+      // Engaging 1st or Reverse from Neutral on a clutchless / torque-converter box must
+      // never rigidly lock the crank to stationary wheels on the shift tick (which would
+      // slam idle RPM to 0 before the auto-coupling opens). Start decoupled and let
+      // `advanceClutch` engage smoothly once throttle is applied.
+      if (Math.abs(state.velocityMs) < 1.2) {
+        state.clutchEngagement = 0;
+      }
+    }
     if (!needsClutchToShift && shiftDurationSeconds > 0 && state.gear !== NEUTRAL_GEAR) {
       state.shiftActuationRemainingSeconds = shiftDurationSeconds;
     }
@@ -1335,6 +1344,7 @@ export function stepVehicle(
     clutchSlipEnergyJ: Math.abs(solution.clutchTorqueNm * solution.slipRad) * dt,
     tyreScrubM: slipSpeedMs * dt,
     overRevRpm: Math.max(0, state.engineRpm - engine.redlineRpm),
+    gearCrunched: gearChangeCrunched,
   };
 
   state.tick = previous.tick + 1;
