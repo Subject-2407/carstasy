@@ -20,8 +20,8 @@ export const VEHICLE_DRIVING_SPEED_MS = 1.5;
 /** Speed threshold (m/s) considered come to a stop (~1.3 km/h). */
 export const VEHICLE_STOPPED_SPEED_MS = 0.35;
 
-/** How long the car must stay stopped after driving before re-showing the exit prompt. */
-export const VEHICLE_STOP_SETTLE_S = 0.45;
+/** How long the car must stay motionless after driving before re-showing the exit prompt. */
+export const VEHICLE_STOP_SETTLE_S = 2.0;
 
 export type InteractionKind = 'vehicle' | 'interior' | 'none';
 
