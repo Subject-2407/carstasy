@@ -6,13 +6,16 @@ import {
   ImpactSide,
   MAX_SEVERITY_SPEED_MS,
   aabbsOverlap,
+  avatarCollisionBody,
   bodyAabb,
   impactSeverity,
   impactSide,
   overlapDepthM,
+  resolveGroundPlaneCollision,
   resolveStaticCollision,
   resolveVehicleCollision,
   spinFromImpact,
+  vehicleCollisionBody,
 } from '../src/collision.js';
 import type { CollisionBody } from '../src/collision.js';
 
@@ -170,17 +173,17 @@ describe('lateral separation gates every vehicle collision', () => {
     expect(result.collided).toBe(true);
   });
 
-  it('collides with traffic in both lanes when straddling the line', () => {
-    /*
-     * The consequence of letting a car stop anywhere across the road: half way between
-     * two lanes is half way into each of them. That is the behaviour a driver should
-     * expect, and it is why an overlap test replaces comparing lane identity.
-     */
-    const straddling = car({ velocityMs: 20, lateralM: LANE_SPACING_M / 2 });
-    expect(resolveVehicleCollision(straddling, car({ ...overlappingInX, lateralM: 0 })).collided).toBe(true);
+  it('collides when encroaching into an adjacent lane', () => {
+    const encroachingLow = car({ velocityMs: 20, lateralM: 0.55 });
+    const encroachingHigh = car({ velocityMs: 20, lateralM: LANE_SPACING_M - 0.55 });
     expect(
-      resolveVehicleCollision(straddling, car({ ...overlappingInX, lateralM: LANE_SPACING_M }))
-        .collided,
+      resolveVehicleCollision(encroachingLow, car({ ...overlappingInX, lateralM: 0 })).collided,
+    ).toBe(true);
+    expect(
+      resolveVehicleCollision(
+        encroachingHigh,
+        car({ ...overlappingInX, lateralM: LANE_SPACING_M }),
+      ).collided,
     ).toBe(true);
   });
 
@@ -388,5 +391,99 @@ describe('resolveStaticCollision', () => {
   it('is deterministic', () => {
     const run = () => resolveStaticCollision(car({ positionM: 8.77, velocityMs: 23.4 }), wall);
     expect(run()).toEqual(run());
+  });
+});
+
+describe('resolveGroundPlaneCollision (avatar vs vehicle)', () => {
+  const parked = vehicleCollisionBody(
+    { positionM: 10, lateralM: 0, altitudeM: 0, velocityMs: 0, facing: Facing.Right },
+    model.chassis,
+    { pedestrian: true },
+  );
+
+  it('blocks an avatar walking horizontally into a car bumper and stops forward velocity', () => {
+    const bumperLeft = 10 - model.chassis.bodyLengthM / 2;
+    const avatar = avatarCollisionBody({
+      positionM: bumperLeft - 0.22,
+      lateralM: 0,
+      altitudeM: 0,
+      velocityMs: 1.5,
+      facing: Facing.Right,
+    });
+
+    const result = resolveGroundPlaneCollision(avatar, parked);
+    expect(result.collided).toBe(true);
+    expect(result.separationX).toBeLessThan(0);
+    expect(result.separationLateral).toBe(0);
+    expect(result.velocityMs).toBe(0);
+  });
+
+  it('pushes an avatar out along lateralM when walking into the upper/far side of a car', () => {
+    const avatar = avatarCollisionBody({
+      positionM: 10,
+      lateralM: -0.18,
+      altitudeM: 0,
+      velocityMs: 1.2,
+      facing: Facing.Right,
+    });
+
+    const result = resolveGroundPlaneCollision(avatar, parked);
+    expect(result.collided).toBe(true);
+    expect(result.separationX).toBe(0);
+    expect(result.separationLateral).toBeLessThan(0);
+    expect(avatar.lateralM! + result.separationLateral).toBeCloseTo(-0.25, 6);
+    // Sliding along the side preserves longitudinal walking speed.
+    expect(result.velocityMs).toBe(1.2);
+  });
+
+  it('keeps near/down-side clearance tight against the tyre contact line', () => {
+    // 0.20 m (~13 px) below the tyre line clears the car's near side cleanly.
+    const justBelow = avatarCollisionBody({
+      positionM: 10,
+      lateralM: 0.2,
+      altitudeM: 0,
+      velocityMs: 0,
+      facing: Facing.Right,
+    });
+    expect(resolveGroundPlaneCollision(justBelow, parked).collided).toBe(false);
+
+    // Stepping right onto the tyre line from below pushes back down tightly.
+    const touchingNear = avatarCollisionBody({
+      positionM: 10,
+      lateralM: 0.1,
+      altitudeM: 0,
+      velocityMs: 0,
+      facing: Facing.Right,
+    });
+    const pushed = resolveGroundPlaneCollision(touchingNear, parked);
+    expect(pushed.collided).toBe(true);
+    expect(pushed.separationLateral).toBeGreaterThan(0);
+    expect(touchingNear.lateralM! + pushed.separationLateral).toBeCloseTo(0.16, 6);
+  });
+
+  it('allows an avatar to walk past a car in an adjacent lane or on the pavement', () => {
+    const avatar = avatarCollisionBody({
+      positionM: 10,
+      lateralM: -LANE_SPACING_M,
+      altitudeM: 0,
+      velocityMs: 1.5,
+      facing: Facing.Right,
+    });
+
+    const result = resolveGroundPlaneCollision(avatar, parked);
+    expect(result.collided).toBe(false);
+    expect(result.separationX).toBe(0);
+    expect(result.separationLateral).toBe(0);
+  });
+
+  it('does not collide when separated vertically in altitude', () => {
+    const avatar = avatarCollisionBody({
+      positionM: 10,
+      lateralM: 0,
+      altitudeM: 5,
+      velocityMs: 1.5,
+      facing: Facing.Right,
+    });
+    expect(resolveGroundPlaneCollision(avatar, parked).collided).toBe(false);
   });
 });

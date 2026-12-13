@@ -595,6 +595,8 @@ export interface VehicleModel {
   displayName: string;
   /** Production model year this vehicle's specification represents, e.g. `2019`. */
   modelYear?: number;
+  /** Which side of the cabin the driver's seat sits on (`'left'` = LHD, `'right'` = RHD). Defaults to `'left'`. */
+  driverSide?: 'left' | 'right';
   manufacturer: BrandId;
   category: VehicleCategory;
   vehicleClass: VehicleClass;

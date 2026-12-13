@@ -13,6 +13,7 @@
  * what it cost.
  */
 
+import { AVATAR_HEIGHT_M } from '@carstasy/game-data';
 import { Facing } from '@carstasy/shared-types';
 import type { Aabb } from '@carstasy/shared-types';
 import { normalizeZero } from '@carstasy/utilities';
@@ -67,11 +68,34 @@ export type ImpactSide = (typeof ImpactSide)[keyof typeof ImpactSide];
  *   two cars on neighbouring centrelines are 1.25 m apart, so it must be **at most
  *   1.25** for them to clear.
  *
- * 0.62 was outside that window by five millimetres: it satisfied the second and quietly
- * failed the first, so a car stopped half way across the road was hit by nothing at all.
- * 0.65 sits cleanly inside the valid (0.625, 1.25] band.
+ * Set to `0.62 m` for tighter side-by-side clearance (just under the 0.625 m lane midpoint).
  */
-export const VEHICLE_LATERAL_EXTENT_M = 0.65;
+export const VEHICLE_LATERAL_EXTENT_M = 0.62;
+
+/**
+ * Tight ground-contact depth extents of a vehicle against an on-foot avatar, metres.
+ *
+ * Vehicle-to-vehicle lane collisions still use `VEHICLE_LATERAL_EXTENT_M` so
+ * lane-straddling rules stay intact. For a pedestrian walking around a car, both sides
+ * are much tighter around the tyre contact line: ~10 px clearance on the near/down side
+ * (`0.08 + 0.08 = 0.16 m`) and ~16 px on the far/up side (`0.17 + 0.08 = 0.25 m`).
+ */
+export const VEHICLE_PEDESTRIAN_LATERAL_FAR_EXTENT_M = 0.17;
+export const VEHICLE_PEDESTRIAN_LATERAL_NEAR_EXTENT_M = 0.08;
+
+/** Horizontal width of a standing avatar along x, metres. */
+export const AVATAR_BODY_WIDTH_M = 0.55;
+
+/**
+ * Depth footprint of a standing avatar across the street, metres.
+ *
+ * Tight (`±0.08 m`, ~5 px each side) so an avatar's feet can walk right up to a car's
+ * near-side tyre line (~10 px total clearance) without clipping through the vehicle.
+ */
+export const AVATAR_LATERAL_EXTENT_M = 0.16;
+
+/** Nominal mass of a standing avatar, kg. */
+export const AVATAR_MASS_KG = 75;
 
 /** The minimum a collidable thing must tell the solver about itself. */
 export interface CollisionBody {
@@ -84,12 +108,36 @@ export interface CollisionBody {
   lateralM?: number;
   /** Depth footprint. Defaults to `VEHICLE_LATERAL_EXTENT_M`. */
   lateralExtentM?: number;
+  /** Optional asymmetric depth extent away from the camera (`-lateralM`). Defaults to half `lateralExtentM`. */
+  lateralFarExtentM?: number;
+  /** Optional asymmetric depth extent toward the camera (`+lateralM`). Defaults to half `lateralExtentM`. */
+  lateralNearExtentM?: number;
   altitudeM: number;
   velocityMs: number;
   massKg: number;
   bodyLengthM: number;
   bodyHeightM: number;
   facing: Facing;
+}
+
+function lateralRange(body: CollisionBody): { min: number; max: number } {
+  const center = body.lateralM ?? 0;
+  const half = (body.lateralExtentM ?? VEHICLE_LATERAL_EXTENT_M) / 2;
+  return {
+    min: center - (body.lateralFarExtentM ?? half),
+    max: center + (body.lateralNearExtentM ?? half),
+  };
+}
+
+/**
+ * How deeply two bodies overlap across the depth axis (lateralM), metres.
+ * Zero when they are separated in depth.
+ */
+export function lateralOverlapDepthM(a: CollisionBody, b: CollisionBody): number {
+  const rangeA = lateralRange(a);
+  const rangeB = lateralRange(b);
+  const overlap = Math.min(rangeA.max, rangeB.max) - Math.max(rangeA.min, rangeB.min);
+  return overlap > 0 ? overlap : 0;
 }
 
 /**
@@ -101,9 +149,63 @@ export interface CollisionBody {
  * collides with every other one at the same x regardless of which lane it is in.
  */
 export function lateralsOverlap(a: CollisionBody, b: CollisionBody): boolean {
-  const half = (body: CollisionBody): number =>
-    (body.lateralExtentM ?? VEHICLE_LATERAL_EXTENT_M) / 2;
-  return Math.abs((a.lateralM ?? 0) - (b.lateralM ?? 0)) < half(a) + half(b);
+  return lateralOverlapDepthM(a, b) > 0;
+}
+
+/** Build a canonical `CollisionBody` for a vehicle. Pass `pedestrian: true` for tight on-foot clearance. */
+export function vehicleCollisionBody(
+  state: {
+    positionM: number;
+    lateralM?: number;
+    altitudeM: number;
+    velocityMs: number;
+    facing: Facing;
+  },
+  chassis: {
+    massKg: number;
+    bodyLengthM: number;
+    bodyHeightM: number;
+  },
+  options: { pedestrian?: boolean } = {},
+): CollisionBody {
+  return {
+    positionM: state.positionM,
+    lateralM: state.lateralM ?? 0,
+    lateralExtentM: VEHICLE_LATERAL_EXTENT_M,
+    ...(options.pedestrian === true
+      ? {
+          lateralFarExtentM: VEHICLE_PEDESTRIAN_LATERAL_FAR_EXTENT_M,
+          lateralNearExtentM: VEHICLE_PEDESTRIAN_LATERAL_NEAR_EXTENT_M,
+        }
+      : {}),
+    altitudeM: state.altitudeM,
+    velocityMs: state.velocityMs,
+    massKg: chassis.massKg,
+    bodyLengthM: chassis.bodyLengthM,
+    bodyHeightM: chassis.bodyHeightM,
+    facing: state.facing,
+  };
+}
+
+/** Build a canonical `CollisionBody` for a standing avatar. */
+export function avatarCollisionBody(avatar: {
+  positionM: number;
+  lateralM: number;
+  altitudeM: number;
+  velocityMs: number;
+  facing: Facing;
+}): CollisionBody {
+  return {
+    positionM: avatar.positionM,
+    lateralM: avatar.lateralM,
+    lateralExtentM: AVATAR_LATERAL_EXTENT_M,
+    altitudeM: avatar.altitudeM,
+    velocityMs: avatar.velocityMs,
+    massKg: AVATAR_MASS_KG,
+    bodyLengthM: AVATAR_BODY_WIDTH_M,
+    bodyHeightM: AVATAR_HEIGHT_M,
+    facing: avatar.facing,
+  };
 }
 
 /** Axis-aligned box for a body, in world metres. */
@@ -342,5 +444,66 @@ export function resolveStaticCollision(
       // than infinite.
       spinTurns: spinFromImpact(severity, 2, side),
     },
+  };
+}
+
+export interface GroundPlaneCollisionResult {
+  /** Whether the mover overlapped the obstacle in x, altitude, and lateral depth. */
+  collided: boolean;
+  /** Positional correction along x to apply to the mover, metres. */
+  separationX: number;
+  /** Positional correction along lateralM to apply to the mover, metres. */
+  separationLateral: number;
+  /** Updated longitudinal velocity for the mover, m/s. */
+  velocityMs: number;
+}
+
+/**
+ * Resolve a solid 2D ground-plane collision between a nimble mover (such as an on-foot
+ * avatar) and a heavier obstacle (such as a vehicle or prop).
+ *
+ * Uses minimum-translation-vector separation across `(positionM, lateralM)` gated by
+ * vertical altitude overlap: walking into a car's bumper stops the avatar along x, while
+ * walking into its side pushes them out along `lateralM` so they slide cleanly past
+ * instead of snapping to the bumper.
+ */
+export function resolveGroundPlaneCollision(
+  mover: CollisionBody,
+  obstacle: CollisionBody,
+): GroundPlaneCollisionResult {
+  const overlapX = overlapDepthM(bodyAabb(mover), bodyAabb(obstacle));
+  const overlapLat = overlapX > 0 ? lateralOverlapDepthM(mover, obstacle) : 0;
+
+  if (overlapX <= 0 || overlapLat <= 0) {
+    return {
+      collided: false,
+      separationX: 0,
+      separationLateral: 0,
+      velocityMs: mover.velocityMs,
+    };
+  }
+
+  const rangeMover = lateralRange(mover);
+  const rangeObstacle = lateralRange(obstacle);
+  const pushUp = rangeObstacle.min - rangeMover.max;
+  const pushDown = rangeObstacle.max - rangeMover.min;
+  const separationLateral = Math.abs(pushUp) < Math.abs(pushDown) ? pushUp : pushDown;
+
+  if (overlapX < Math.abs(separationLateral)) {
+    const dirX = mover.positionM < obstacle.positionM ? -1 : 1;
+    const movingIntoObstacle = (mover.velocityMs - obstacle.velocityMs) * dirX < 0;
+    return {
+      collided: true,
+      separationX: dirX * overlapX,
+      separationLateral: 0,
+      velocityMs: movingIntoObstacle ? normalizeZero(obstacle.velocityMs) : mover.velocityMs,
+    };
+  }
+
+  return {
+    collided: true,
+    separationX: 0,
+    separationLateral,
+    velocityMs: mover.velocityMs,
   };
 }

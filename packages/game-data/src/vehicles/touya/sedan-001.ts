@@ -391,6 +391,7 @@ export const VEHICLE_SEDAN_001: VehicleModel = Object.freeze({
   id: 'vehicle_sedan_001',
   displayName: 'Seiran',
   modelYear: 2019,
+  driverSide: 'left',
   manufacturer: 'touya',
   category: 'sedan',
   vehicleClass: classForTotalRating(ratings.total),
