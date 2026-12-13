@@ -36,7 +36,7 @@ export class SettingsPanel {
     this.addChoices<TransmissionMode>(
       drivingRows,
       'Transmission',
-      'Manual drives the car gearbox; Auto shifts & clutches for you',
+      'Manual drives the car gearbox; Auto shifts, clutches & reverses for you',
       [
         { value: 'manual', label: 'Manual' },
         { value: 'auto', label: 'Auto' },
