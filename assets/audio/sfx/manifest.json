@@ -222,17 +222,17 @@
     "shift_grade_good": {
       "file": "shift_grade_good_01.wav",
       "loop": false,
-      "durationSeconds": 0.7635,
+      "durationSeconds": 1.4179,
       "sourceIds": [
-        "fs_whoosh_good"
+        "fs_whoosh_carstasy"
       ]
     },
     "shift_grade_perfect": {
       "file": "shift_grade_perfect_01.wav",
       "loop": false,
-      "durationSeconds": 1.4179,
+      "durationSeconds": 0.7635,
       "sourceIds": [
-        "fs_whoosh_carstasy"
+        "fs_whoosh_good"
       ]
     },
     "shift_grade_carstasy": {
