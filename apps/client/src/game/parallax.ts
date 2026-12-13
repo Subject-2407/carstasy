@@ -28,6 +28,7 @@ import {
   tileCountFor,
   viewportPx,
 } from './parallax-layout.js';
+import { clampTileSpriteVerticalWrap } from '../world/tile-sprite-wrap.js';
 
 export interface ParallaxLayerView {
   readonly layer: ParallaxLayer;
@@ -124,12 +125,14 @@ export class ParallaxRenderer {
          * skyline stacked three deep up the screen is not a skyline.
          */
         const sourceHeight = scene.textures.get(key).getSourceImage().height;
-        return scene.add
+        const tileSprite = scene.add
           .tileSprite(-this.overscanPx, 0, this.viewportWidthPx + 2 * this.overscanPx, sourceHeight, key)
           .setOrigin(0, 0)
           .setScrollFactor(0)
           // Behind the layer's own placed objects, but within the same layer.
           .setDepth(depth - 1 + depthOffset);
+        clampTileSpriteVerticalWrap(tileSprite);
+        return tileSprite;
       };
 
       const key = options.textureFor?.(layer) ?? layer.assetId ?? null;
@@ -276,6 +279,7 @@ export class ParallaxRenderer {
     const view = this.views.get(id);
     if (view === undefined || view.tile === null || view.textureKey === null) return;
     view.tile.setTexture(view.textureKey);
+    clampTileSpriteVerticalWrap(view.tile);
   }
 
   /**

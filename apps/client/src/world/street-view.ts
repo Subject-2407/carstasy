@@ -89,6 +89,7 @@ import type { ObjectPool } from '../game/object-pool.js';
 
 import { emissiveGlowAlphaFor, roadLightAlphaFor } from './ambient-light.js';
 import { VFX_TEXTURES } from './light-textures.js';
+import { clampTileSpriteVerticalWrap } from './tile-sprite-wrap.js';
 /** Texture keys the street needs. Loaded as individual images, not from an atlas. */
 export const STREET_TEXTURES = Object.freeze({
   lane: ['road_asphalt_lane_01', 'road_asphalt_lane_02', 'road_asphalt_lane_03'],
@@ -506,6 +507,8 @@ export class StreetView {
      * which makes it look like a streaming bug rather than an art one.
      */
     tile.tilePositionX = Math.round(x);
+    tile.tilePositionY = 0;
+    clampTileSpriteVerticalWrap(tile);
     this.container.add(tile);
     content.tiles.push(tile);
     return tile;
