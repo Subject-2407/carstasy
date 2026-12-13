@@ -1,19 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { AVATAR_VEHICLE_REACH_M, LANE_SPACING_M, VEHICLE_SEDAN_001 } from '@carstasy/game-data';
-import { SeatRole } from '@carstasy/shared-types';
+import { Facing, SeatRole } from '@carstasy/shared-types';
 import type { SeatOccupancy } from '@carstasy/shared-types';
 import {
   DRIVER_SEAT_INDEX,
+  VEHICLE_DOOR_BOARDING_REACH_M,
   disembarkPosition,
+  doorWorldPosition,
+  driverLateralSign,
   freeSeat,
   isFull,
   isSeatTaken,
   reachDistanceM,
   resolveBoarding,
+  resolveDisembarkPosition,
   roleForSeat,
   seatCount,
+  vehicleDoorOffsetM,
+  vehicleSeatOffsetM,
 } from '../src/boarding.js';
 import type { BoardableVehicle } from '../src/boarding.js';
+import { vehicleCollisionBody } from '../src/collision.js';
 
 const seats = VEHICLE_SEDAN_001.seats;
 
@@ -164,5 +171,133 @@ describe('disembarking', () => {
     expect(disembarkPosition({ positionM: 0, lateralM: 0 }, { sideOffsetM: -2, behindOffsetM: 0 })).toEqual(
       { positionM: 0, lateralM: 2 },
     );
+  });
+});
+
+describe('door-anchored boarding', () => {
+  it('derives the door offset from sprite attachment metadata and mirrors it when facing left', () => {
+    const offsetM = vehicleDoorOffsetM(VEHICLE_SEDAN_001.sprite);
+    const rightDoor = doorWorldPosition({
+      positionM: 10,
+      lateralM: 0,
+      doorOffsetM: offsetM,
+      facing: Facing.Right,
+    });
+    const leftDoor = doorWorldPosition({
+      positionM: 10,
+      lateralM: 0,
+      doorOffsetM: offsetM,
+      facing: Facing.Left,
+    });
+    expect(rightDoor.positionM).toBeCloseTo(10 + offsetM, 6);
+    expect(leftDoor.positionM).toBeCloseTo(10 - offsetM, 6);
+  });
+
+  it('requires standing right next to the door when using VEHICLE_DOOR_BOARDING_REACH_M', () => {
+    const doorCar = car({
+      positionM: 10,
+      lateralM: 0,
+      doorOffsetM: vehicleDoorOffsetM(VEHICLE_SEDAN_001.sprite),
+      facing: Facing.Right,
+    });
+    const door = doorWorldPosition(doorCar);
+
+    // Standing right beside the door (near or far side) can board.
+    expect(
+      resolveBoarding({ positionM: door.positionM, lateralM: 0.2 }, [doorCar], {
+        reachM: VEHICLE_DOOR_BOARDING_REACH_M,
+      }),
+    ).not.toBeNull();
+    expect(
+      resolveBoarding({ positionM: door.positionM, lateralM: -0.3 }, [doorCar], {
+        reachM: VEHICLE_DOOR_BOARDING_REACH_M,
+      }),
+    ).not.toBeNull();
+
+    // Standing at the front bumper or an adjacent lane cannot board.
+    expect(
+      resolveBoarding({ positionM: 10 + 2.2, lateralM: 0 }, [doorCar], {
+        reachM: VEHICLE_DOOR_BOARDING_REACH_M,
+      }),
+    ).toBeNull();
+    expect(
+      resolveBoarding({ positionM: door.positionM, lateralM: LANE_SPACING_M }, [doorCar], {
+        reachM: VEHICLE_DOOR_BOARDING_REACH_M,
+      }),
+    ).toBeNull();
+  });
+});
+
+describe('resolveDisembarkPosition', () => {
+  const seatOffsetM = vehicleSeatOffsetM(VEHICLE_SEDAN_001.sprite);
+  const baseVehicle = {
+    positionM: 20,
+    lateralM: 0,
+    altitudeM: 0,
+    facing: Facing.Right,
+    bodyLengthM: VEHICLE_SEDAN_001.chassis.bodyLengthM,
+    driverSeatOffsetM: seatOffsetM,
+    driverSide: 'left' as const,
+  };
+  const obstacleAt = (positionM: number, lateralM: number) =>
+    vehicleCollisionBody(
+      { positionM, lateralM, altitudeM: 0, velocityMs: 0, facing: Facing.Right },
+      VEHICLE_SEDAN_001.chassis,
+      { pedestrian: true },
+    );
+
+  it('exits beside the driver seat on the driver side, mirroring for LHD/RHD and facing', () => {
+    expect(driverLateralSign('left', Facing.Right)).toBe(-1);
+    expect(driverLateralSign('left', Facing.Left)).toBe(1);
+    expect(driverLateralSign('right', Facing.Right)).toBe(1);
+    expect(driverLateralSign('right', Facing.Left)).toBe(-1);
+
+    const self = obstacleAt(20, 0);
+    const lhdRight = resolveDisembarkPosition(baseVehicle, [self]);
+    expect(lhdRight.positionM).toBeCloseTo(20 + seatOffsetM, 6);
+    expect(lhdRight.lateralM).toBeLessThan(0);
+
+    const lhdLeft = resolveDisembarkPosition({ ...baseVehicle, facing: Facing.Left }, [self]);
+    expect(lhdLeft.positionM).toBeCloseTo(20 - seatOffsetM, 6);
+    expect(lhdLeft.lateralM).toBeGreaterThan(0);
+
+    const rhdRight = resolveDisembarkPosition({ ...baseVehicle, driverSide: 'right' }, [self]);
+    expect(rhdRight.lateralM).toBeGreaterThan(0);
+  });
+
+  it('falls back to the opposite side when the driver side is blocked', () => {
+    const obstacles = [obstacleAt(20, 0), obstacleAt(20, -0.35)];
+    const spot = resolveDisembarkPosition(baseVehicle, obstacles);
+    expect(spot.positionM).toBeCloseTo(20 + seatOffsetM, 6);
+    expect(spot.lateralM).toBeGreaterThan(0);
+  });
+
+  it('falls back to a near diagonal when both sides are blocked', () => {
+    const obstacles = [obstacleAt(20, 0), obstacleAt(20, -0.35), obstacleAt(20, 0.35)];
+    const spot = resolveDisembarkPosition(baseVehicle, obstacles);
+    expect(Math.abs(spot.positionM - 20)).toBeGreaterThan(VEHICLE_SEDAN_001.chassis.bodyLengthM / 2);
+  });
+
+  it('finds the nearest empty space when completely boxed in on all sides', () => {
+    const len = VEHICLE_SEDAN_001.chassis.bodyLengthM;
+    const obstacles = [
+      obstacleAt(20, 0),
+      obstacleAt(20, -0.35),
+      obstacleAt(20, 0.35),
+      obstacleAt(20 + len, 0),
+      obstacleAt(20 + len, -0.35),
+      obstacleAt(20 + len, 0.35),
+      obstacleAt(20 - len, 0),
+      obstacleAt(20 - len, -0.35),
+      obstacleAt(20 - len, 0.35),
+    ];
+    const spot = resolveDisembarkPosition(baseVehicle, obstacles, {
+      minX: 0,
+      maxX: 100,
+      minLateral: -5,
+      maxLateral: 5,
+    });
+    // Must land outside every obstacle's pedestrian footprint.
+    expect(Math.abs(spot.lateralM) > 0.5 || Math.abs(spot.positionM - 20) > len).toBe(true);
   });
 });
