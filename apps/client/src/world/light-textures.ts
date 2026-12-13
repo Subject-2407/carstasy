@@ -8,6 +8,7 @@
 
 import Phaser from 'phaser';
 import { extractHeadlightAperture } from './headlight-aperture.js';
+import { VIGNETTE_TEXTURE_KEY } from './screen-vignette.js';
 export type { HeadlightAperture, HeadlightContourRow } from './headlight-aperture.js';
 export { extractHeadlightAperture } from './headlight-aperture.js';
 
@@ -182,6 +183,7 @@ export const VFX_TEXTURES = Object.freeze({
   smokePuff: 'vfx_smoke_puff',
   exhaustFlash: 'vfx_exhaust_flash',
   spark: 'vfx_spark',
+  vignette: VIGNETTE_TEXTURE_KEY,
 });
 
 /** Idempotently build all procedural VFX and light textures on the scene's TextureManager. */
@@ -192,6 +194,7 @@ export function ensureLightTextures(scene: Phaser.Scene): void {
   buildSmokePuff(scene);
   buildExhaustFlash(scene);
   buildSpark(scene);
+  buildVignette(scene);
 }
 
 function buildHeadlightBeam(scene: Phaser.Scene): void {
@@ -330,5 +333,36 @@ function buildSpark(scene: Phaser.Scene): void {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, 4, 2);
   canvasTex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+  canvasTex.refresh();
+}
+
+function buildVignette(scene: Phaser.Scene): void {
+  if (scene.textures.exists(VFX_TEXTURES.vignette)) return;
+  const size = 256;
+  const half = size / 2;
+  const canvasTex = scene.textures.createCanvas(VFX_TEXTURES.vignette, size, size);
+  if (canvasTex === null) return;
+  const ctx = canvasTex.getContext();
+
+  // Radial falloff from clear centre to softly darkened edges/corners (tinted at runtime from palette).
+  const outerRadius = Math.hypot(half, half);
+  const radial = ctx.createRadialGradient(half, half, half * 0.56, half, half, outerRadius);
+  radial.addColorStop(0, 'rgba(255,255,255,0)');
+  radial.addColorStop(0.55, 'rgba(255,255,255,0.12)');
+  radial.addColorStop(0.82, 'rgba(255,255,255,0.36)');
+  radial.addColorStop(1, 'rgba(255,255,255,0.62)');
+  ctx.fillStyle = radial;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle top & bottom horizontal edge bands so the upper sky and lower road edge frame cleanly.
+  const vertical = ctx.createLinearGradient(0, 0, 0, size);
+  vertical.addColorStop(0, 'rgba(255,255,255,0.58)');
+  vertical.addColorStop(0.14, 'rgba(255,255,255,0.18)');
+  vertical.addColorStop(0.24, 'rgba(255,255,255,0)');
+  vertical.addColorStop(0.89, 'rgba(255,255,255,0)');
+  vertical.addColorStop(0.95, 'rgba(255,255,255,0.14)');
+  vertical.addColorStop(1, 'rgba(255,255,255,0.42)');
+  ctx.fillStyle = vertical;
+  ctx.fillRect(0, 0, size, size);
   canvasTex.refresh();
 }

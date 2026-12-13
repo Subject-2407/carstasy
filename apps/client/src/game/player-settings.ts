@@ -27,6 +27,8 @@ export interface PlayerSettings {
   cameraEffects: boolean;
   /** High-speed wind streaks in Dynamic camera mode. */
   speedStreaks: boolean;
+  /** Subtle edge darkening around the game viewport (never covers the HUD). */
+  vignette: boolean;
 
   // HUD
   /** Displayed speed unit in the driving HUD. */
@@ -54,6 +56,7 @@ export const DEFAULT_PLAYER_SETTINGS: Readonly<PlayerSettings> = Object.freeze({
   particles: true,
   cameraEffects: true,
   speedStreaks: true,
+  vignette: true,
   speedUnit: 'kph',
   showControlsHint: true,
   debugTelemetry: false,
@@ -96,6 +99,7 @@ function sanitise(raw: Partial<Record<keyof PlayerSettings, unknown>>): PlayerSe
     particles: bool(raw.particles, DEFAULT_PLAYER_SETTINGS.particles),
     cameraEffects: bool(raw.cameraEffects, DEFAULT_PLAYER_SETTINGS.cameraEffects),
     speedStreaks: bool(raw.speedStreaks, DEFAULT_PLAYER_SETTINGS.speedStreaks),
+    vignette: bool(raw.vignette, DEFAULT_PLAYER_SETTINGS.vignette),
     speedUnit: unit ?? DEFAULT_PLAYER_SETTINGS.speedUnit,
     showControlsHint: bool(raw.showControlsHint, DEFAULT_PLAYER_SETTINGS.showControlsHint),
     debugTelemetry: bool(raw.debugTelemetry, DEFAULT_PLAYER_SETTINGS.debugTelemetry),

@@ -41,6 +41,8 @@ export interface DrivingHudSnapshot {
   shiftHighRpm: number;
   canUpshift: boolean;
   revLimiterLatched: boolean;
+  /** True while a rev-limiter lockout is still active in the current gear (shifts would grade Bad). */
+  gearHitRevLimiter: boolean;
   /** True only while a true hidden Carstasy surge is active (not everyday Good/Perfect). */
   carstasyActive: boolean;
   carstasyRewardSeconds: number;

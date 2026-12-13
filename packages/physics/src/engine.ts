@@ -24,7 +24,7 @@ const RPM_PER_RAD_PER_SECOND = 30 / Math.PI;
  * Without hysteresis the limiter would chatter on and off every tick at exactly the
  * redline, producing a buzz rather than the distinct stutter a limiter should have.
  */
-const REV_LIMITER_RELEASE_BAND_RPM = 250;
+export const REV_LIMITER_RELEASE_BAND_RPM = 250;
 
 /**
  * RPM below idle at which the governor saturates.

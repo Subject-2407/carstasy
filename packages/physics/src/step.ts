@@ -115,6 +115,7 @@ import type { VehicleSimState } from './state.js';
 import { cloneVehicleSimState } from './state.js';
 import {
   CLUTCH_CLOSED_THRESHOLD,
+  REV_LIMITER_CLEAR_MARGIN_RPM,
   REV_LIMITER_GRACE_SECONDS,
   SHIFT_CLUTCH_USED_THRESHOLD,
   CarstasyMiss,
@@ -618,6 +619,8 @@ export function stepVehicle(
     state.engineRunning = false;
     state.electricalOn = false;
     state.revLimiterLatched = false;
+    state.gearHitRevLimiter = false;
+    state.revLimiterSecondsInGear = 0;
     state.ignitionCranking = false;
     stopped = true;
   } else if (ignitionTurned) {
@@ -641,6 +644,8 @@ export function stepVehicle(
     state.engineRunning = true;
     state.engineRpm = starterRpm(engine);
     state.revLimiterLatched = false;
+    state.gearHitRevLimiter = false;
+    state.revLimiterSecondsInGear = 0;
     started = true;
   }
 
@@ -753,9 +758,14 @@ export function stepVehicle(
     if (state.revLimiterSecondsInGear >= REV_LIMITER_GRACE_SECONDS) {
       state.gearHitRevLimiter = true;
     }
-  } else if (!state.revLimiterLatched && state.engineRpm < engine.redlineRpm * 0.75) {
-    state.gearHitRevLimiter = false;
-    state.revLimiterSecondsInGear = 0;
+  } else if (!state.revLimiterLatched) {
+    if (state.engineRpm < engine.redlineRpm - REV_LIMITER_CLEAR_MARGIN_RPM) {
+      state.gearHitRevLimiter = false;
+      state.revLimiterSecondsInGear = 0;
+    } else if (!state.gearHitRevLimiter) {
+      // Decay sub-grace limiter kisses when off-limiter so separate brief touches don't accumulate.
+      state.revLimiterSecondsInGear = Math.max(0, state.revLimiterSecondsInGear - dt);
+    }
   }
 
   // --- 3. Tyre force from the state at the start of the tick ---------------
@@ -1213,6 +1223,8 @@ export function stepVehicle(
     state.engineRunning = false;
     state.engineRpm = 0;
     state.revLimiterLatched = false;
+    state.gearHitRevLimiter = false;
+    state.revLimiterSecondsInGear = 0;
     stalled = true;
   }
 

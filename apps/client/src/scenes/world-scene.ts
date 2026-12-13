@@ -139,6 +139,7 @@ import { handoffTarget } from '../game/camera-handoff.js';
 import type { CameraMode, CameraTarget } from '../game/camera.js';
 import { loadCameraMode, saveCameraMode } from '../game/camera-mode-store.js';
 import { SpeedStreaks } from '../world/speed-streaks.js';
+import { ScreenVignette } from '../world/screen-vignette.js';
 import { ChunkStreamer } from '../game/chunk-stream.js';
 import { InteriorLoader } from '../game/interior-loader.js';
 import { ObjectPool } from '../game/object-pool.js';
@@ -652,6 +653,7 @@ export class WorldScene extends Phaser.Scene {
    */
   private readonly camera = new FollowCamera({ floorY: hudTopPx });
   private streaks!: SpeedStreaks;
+  private vignette!: ScreenVignette;
   /** Free look latched on from the toolbar. The right mouse button holds it on as well. */
   private freeLookLatched = false;
   /** The right mouse button is down, having been pressed on the game. */
@@ -967,6 +969,7 @@ export class WorldScene extends Phaser.Scene {
 
     this.prompt = new InteractionPrompt(this);
     this.streaks = new SpeedStreaks(this);
+    this.vignette = new ScreenVignette(this);
     this.drivingVfx = new DrivingVfx(this, gameplay.container);
     this.vehicleFoley = new WorldVehicleFoley(this);
 
@@ -1036,6 +1039,7 @@ export class WorldScene extends Phaser.Scene {
       this.interiorView.destroy();
       this.prompt.destroy();
       this.streaks.destroy();
+      this.vignette.destroy();
       this.drivingVfx.destroy();
       this.parallax.destroy();
       this.worldItems.destroy();
@@ -2418,24 +2422,24 @@ export class WorldScene extends Phaser.Scene {
             result.state.carstasyRewardSeconds,
             FIXED_TIMESTEP_SECONDS,
           );
+          if (result.telemetry.shift.carstasyAwarded) {
+            this.pendingAudioEvents.carstasyLanded = true;
+          }
+          const shiftGrade = result.telemetry.shift.carstasyAwarded
+            ? 'carstasy'
+            : result.telemetry.shift.grade;
+          if (shiftGrade !== null) {
+            this.pendingAudioEvents.shiftGrade = shiftGrade;
+            const kick = SHIFT_GRADE_CAMERA_KICK[shiftGrade];
+            if (kick !== undefined) {
+              this.camera.addImpulseShake(kick.amplitudePx, kick.durationS);
+            }
+          }
+          if (result.telemetry.shift.grade === 'rev_match') {
+            this.pendingAudioEvents.revMatched = true;
+          }
         } else {
           this.shiftCoaching.reset();
-        }
-        if (result.telemetry.shift.carstasyAwarded) {
-          this.pendingAudioEvents.carstasyLanded = true;
-        }
-        const shiftGrade = result.telemetry.shift.carstasyAwarded
-          ? 'carstasy'
-          : result.telemetry.shift.grade;
-        if (shiftGrade !== null) {
-          this.pendingAudioEvents.shiftGrade = shiftGrade;
-          const kick = SHIFT_GRADE_CAMERA_KICK[shiftGrade];
-          if (kick !== undefined) {
-            this.camera.addImpulseShake(kick.amplitudePx, kick.durationS);
-          }
-        }
-        if (result.telemetry.shift.grade === 'rev_match') {
-          this.pendingAudioEvents.revMatched = true;
         }
         if (result.telemetry.gearChanged) {
           this.pendingAudioEvents.gearChanged = true;
@@ -3322,15 +3326,20 @@ export class WorldScene extends Phaser.Scene {
      * step at the end.
      */
     this.applyCameraView(inside ? null : view);
-    const streaksEnabled = !inside && getPlayerSettings().speedStreaks;
+    const settings = getPlayerSettings();
+    const screenView = inside ? { zoom: 1, viewX: 0, viewY: 0 } : view;
+    const floorY = hudTopPx();
+    const streaksEnabled = !inside && settings.speedStreaks;
     this.streaks.setVisible(streaksEnabled);
     this.streaks.update(
       streaksEnabled ? view.wind : 0,
       target.velocityMs,
-      inside ? { zoom: 1, viewX: 0, viewY: 0 } : view,
-      hudTopPx(),
+      screenView,
+      floorY,
       deltaSeconds,
     );
+    this.vignette.setVisible(settings.vignette);
+    this.vignette.update(screenView, floorY, inside ? 0 : view.wind);
     if (this.vehicleFoley !== null) {
       this.vehicleFoley.setMasterLevel(effectiveSfxGain(getPlayerSettings()));
       const shakeFactor = inside ? 0 : Math.min(1, Math.hypot(view.shakeX, view.shakeY) / 10);

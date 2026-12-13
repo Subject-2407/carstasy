@@ -536,9 +536,11 @@ export class DebugOverlayScene extends Phaser.Scene {
 
     const flashPhase = Math.floor(this.pulseClockS * 16) % 2 === 0;
     const carstasyActive = live.carstasyActive;
+    const revLimiterWarning = live.revLimiterLatched || live.gearHitRevLimiter;
     const inShiftWindow =
       live.engineRunning &&
       live.canUpshift &&
+      !revLimiterWarning &&
       live.rpm >= live.shiftLowRpm &&
       live.rpm <= live.shiftHighRpm;
 
@@ -556,7 +558,7 @@ export class DebugOverlayScene extends Phaser.Scene {
 
       if (i < litCount) {
         let colour = this.colPlain;
-        if (live.revLimiterLatched) {
+        if (revLimiterWarning) {
           colour = flashPhase ? this.colBad : this.colWarn;
         } else if (inWindowBand) {
           // Green = everyday powerband shift zone.

@@ -84,8 +84,9 @@ function computeSnapshot(sources: VehicleHudSources): DrivingHudSnapshot | null 
       ? buildShiftFeedbackPopup(heldFeedback)
       : null;
 
+  const revLimiterActive = state.revLimiterLatched || state.gearHitRevLimiter;
   const banner: HudBanner = resolveDrivingBanner({
-    revLimiterLatched: state.revLimiterLatched,
+    revLimiterLatched: revLimiterActive,
     engineRunning: state.engineRunning,
     fuelFraction,
     hasFuelTank,
@@ -103,6 +104,7 @@ function computeSnapshot(sources: VehicleHudSources): DrivingHudSnapshot | null 
     shiftHighRpm: shiftWindow.highRpm,
     canUpshift,
     revLimiterLatched: state.revLimiterLatched,
+    gearHitRevLimiter: state.gearHitRevLimiter,
     carstasyActive,
     carstasyRewardSeconds: state.carstasyRewardSeconds,
     carstasyArmed: telemetry?.shift.carstasyArmed ?? false,
