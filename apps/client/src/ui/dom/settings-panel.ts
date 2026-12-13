@@ -79,7 +79,7 @@ export class SettingsPanel {
     this.addToggle(
       gfx.root.querySelector('.cst-section__rows') as HTMLElement,
       'Camera & Chassis FX',
-      'Screen shake, squat/dive & limiter jitter',
+      'Screen shake & limiter jitter',
       (s) => s.cameraEffects,
       (value) => updatePlayerSettings({ cameraEffects: value }),
     );

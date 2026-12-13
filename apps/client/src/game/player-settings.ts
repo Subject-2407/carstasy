@@ -23,7 +23,7 @@ export interface PlayerSettings {
   dynamicLighting: LightingQuality;
   /** World particles: tyre smoke, overheat bonnet steam, Carstasy exhaust flash. */
   particles: boolean;
-  /** Camera & chassis motion: screen shake, acceleration squat/dive, rev-limiter jitter. */
+  /** Camera & chassis motion: screen shake and rev-limiter jitter. */
   cameraEffects: boolean;
   /** High-speed wind streaks in Dynamic camera mode. */
   speedStreaks: boolean;

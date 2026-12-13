@@ -3622,21 +3622,12 @@ export class WorldScene extends Phaser.Scene {
         camera,
       );
 
-      // Subtle chassis squat/dive & rev-limiter jitter on the active vehicle.
+      // Subtle rev-limiter jitter on the active vehicle.
       const isRiddenCar = vehicle.id === riddenId;
       let renderX = at.x;
-      let renderY = at.y;
-      if (cameraFx && isRiddenCar) {
-        const accelMs2 =
-          Math.abs(vehicle.owned.state.velocityMs) > 0.5
-            ? (this.vehicleTelemetry?.accelerationMs2 ?? 0)
-            : 0;
-        const divePx = Math.round(Math.min(2, Math.abs(accelMs2) * 0.16));
-        const jitterPx = vehicle.owned.state.revLimiterLatched
-          ? Math.round((Math.random() - 0.5) * 2)
-          : 0;
-        renderX += jitterPx;
-        renderY += divePx;
+      const renderY = at.y;
+      if (cameraFx && isRiddenCar && vehicle.owned.state.revLimiterLatched) {
+        renderX += Math.round((Math.random() - 0.5) * 2);
       }
 
       const carDepth = depthFor(vehicle.owned.state.lateralM, DEPTH_BIAS.entity);
