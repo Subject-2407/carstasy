@@ -1212,18 +1212,6 @@ async function main(): Promise<number> {
       {
         id: 'shift_grade_good',
         file: 'shift_grade_good_01.wav',
-        sourceId: 'fs_whoosh_good',
-        threshold: 0.22,
-        preRollMs: 18,
-        maxSeconds: 1.05,
-        fadeInMs: 42,
-        fadeOutMs: 160,
-        filter:
-          'highpass=f=45,equalizer=f=180:width_type=q:width=1.0:g=1.5,equalizer=f=2200:width_type=q:width=1.1:g=2.0,highshelf=f=5000:g=1.5',
-      },
-      {
-        id: 'shift_grade_perfect',
-        file: 'shift_grade_perfect_01.wav',
         sourceId: 'fs_whoosh_carstasy',
         threshold: 0.16,
         preRollMs: 12,
@@ -1232,6 +1220,18 @@ async function main(): Promise<number> {
         fadeOutMs: 180,
         filter:
           'highpass=f=32,equalizer=f=90:width_type=q:width=1.0:g=3.5,equalizer=f=2400:width_type=q:width=1.2:g=2.5,highshelf=f=5200:g=2.0',
+      },
+      {
+        id: 'shift_grade_perfect',
+        file: 'shift_grade_perfect_01.wav',
+        sourceId: 'fs_whoosh_good',
+        threshold: 0.22,
+        preRollMs: 18,
+        maxSeconds: 1.05,
+        fadeInMs: 42,
+        fadeOutMs: 160,
+        filter:
+          'highpass=f=45,equalizer=f=180:width_type=q:width=1.0:g=1.5,equalizer=f=2200:width_type=q:width=1.1:g=2.0,highshelf=f=5000:g=1.5',
       },
       {
         id: 'shift_grade_carstasy',

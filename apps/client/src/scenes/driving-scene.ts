@@ -546,21 +546,12 @@ export class DrivingScene extends Phaser.Scene {
     const view = this.camera.update(state, deltaSeconds);
     this.cameras.main.setScroll(view.scrollX, view.scrollY);
 
-    // Chassis Dive (squats on acceleration, dives on braking)
-    // Only dive if the car is actually moving, to prevent the chassis from shifting
-    // when pressing the brake while parked or shivering at rest.
-    const accelMs2 = Math.abs(state.velocityMs) > 0.5 ? (this.telemetry?.accelerationMs2 ?? 0) : 0;
-    // Positive acceleration -> squat (car drops slightly at the rear, but we just move it down)
-    // Negative acceleration -> dive (front drops, so we also move it down slightly)
-    // We'll just drop the car by up to 2 pixels based on longitudinal g-force magnitude
-    const diveOffset = Math.min(2, Math.abs(accelMs2) * 0.15);
-
     // Rev Limiter Jitter
     const jitterOffset = state.revLimiterLatched ? (Math.random() - 0.5) * 1.5 : 0;
 
     const x = snapToPixel(metresToPixels(state.positionM) + jitterOffset);
     // Ground contact is world y = 0, which is exactly where the sprite's origin sits.
-    const groundY = snapToPixel(-metresToPixels(state.altitudeM) + diveOffset);
+    const groundY = snapToPixel(-metresToPixels(state.altitudeM));
 
     this.car.setPosition(x, groundY);
     // Left-facing is the mirrored panels, not separate artwork (invariant 4).

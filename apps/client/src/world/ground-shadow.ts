@@ -28,23 +28,20 @@ import { ambientLuma } from './ambient-light.js';
  */
 export function shadowAlphaFor(ambientTint: number): number {
   const brightness = ambientLuma(ambientTint);
-  return SHADOW_MIN_ALPHA + (SHADOW_MAX_ALPHA - SHADOW_MIN_ALPHA) * brightness * brightness;
+  return SHADOW_MIN_ALPHA + (SHADOW_MAX_ALPHA - SHADOW_MIN_ALPHA) * brightness;
 }
 
 /**
  * Shadow opacity at midnight and at noon.
  *
- * Never zero at the bottom end: a car with no shadow at all detaches from the road and
- * reads as floating, even at night when the only light is a street lamp. The floor is
- * the contact patch that says "this thing is standing on the ground".
- *
- * Both were roughly half these values and the shadow read as a smudge — a ton and a half
- * of car standing on a grey suggestion. A cast shadow on a sunlit road is close to the
- * darkest thing in the frame, and the artwork is already drawn in the ink ramp, so the
- * honest place to spend the darkness is here rather than in a second, darker sprite.
+ * Kept close to daylight strength even at dusk and night: because the shadow multiplies
+ * an already-darkened road, dropping its alpha too far makes it vanish and leaves the car
+ * or avatar looking detached from the tarmac. The narrow range preserves a subtle
+ * daylight-to-night softening while keeping the contact patch dark and grounded at every
+ * hour.
  */
-const SHADOW_MIN_ALPHA = 0.3;
-const SHADOW_MAX_ALPHA = 0.82;
+const SHADOW_MIN_ALPHA = 0.5;
+const SHADOW_MAX_ALPHA = 0.62;
 
 /**
  * How far a car has to leave the ground before its shadow has faded out, native pixels.

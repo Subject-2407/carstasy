@@ -233,6 +233,8 @@ export class VehicleAudio {
   private startHoldRemainingS = 0;
   private startFadeElapsedS = 0;
   private startFadeTotalS = 0;
+  // Blocks overlapping ignition toggles until the active start or stop sound finishes playing
+  private ignitionBusyRemainingS = 0;
 
   constructor(
     scene: Phaser.Scene,
@@ -285,6 +287,11 @@ export class VehicleAudio {
     this.attachBankForBuild(this.build);
   }
 
+  /** True while an ignition start or stop audio sequence is still playing. */
+  isIgnitionTransitioning(): boolean {
+    return this.ignitionBusyRemainingS > 0;
+  }
+
   /**
    * Swap in a new part configuration.
    *
@@ -331,6 +338,9 @@ export class VehicleAudio {
     // - On start: key_on -> engine_start play cleanly first, then stems smoothly equal-power crossfade in.
     // - On stop: engine stems stay audible until stop_key finishes.
     const dt = Math.max(0, deltaSeconds);
+    if (this.ignitionBusyRemainingS > 0) {
+      this.ignitionBusyRemainingS = Math.max(0, this.ignitionBusyRemainingS - dt);
+    }
     if (sources.events?.engineStarted) {
       const activeBank =
         this.activeBankId !== null ? this.catalog.banks[this.activeBankId] : undefined;
@@ -342,6 +352,9 @@ export class VehicleAudio {
       this.startFadeElapsedS = 0;
       this.shutdownTailRemainingS = 0;
       this.shutdownTailTotalS = 0;
+      if (timing.totalSeconds > 0) {
+        this.ignitionBusyRemainingS = Math.max(this.ignitionBusyRemainingS, timing.totalSeconds);
+      }
     } else if (running) {
       this.shutdownTailRemainingS = 0;
       this.shutdownTailTotalS = 0;
@@ -359,6 +372,7 @@ export class VehicleAudio {
         if (stopDurationS > 0) {
           this.shutdownTailRemainingS = stopDurationS;
           this.shutdownTailTotalS = stopDurationS;
+          this.ignitionBusyRemainingS = Math.max(this.ignitionBusyRemainingS, stopDurationS);
         }
       }
     }

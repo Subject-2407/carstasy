@@ -1367,4 +1367,39 @@ describe('electronics and governors', () => {
       expect(toReverse.engineRpm).toBeGreaterThan(clutchlessModel.engine.idleRpm * 0.85);
     }
   });
+
+  it('coasts down cleanly instead of accelerating when upshifting into tall gears at low speed on clutchless boxes', () => {
+    for (const type of ['automatic', 'dual_clutch', 'cvt'] as const) {
+      const clutchlessModel: VehicleModel = {
+        ...model,
+        transmission: { ...model.transmission, type },
+      };
+      // Rolling at ~10 km/h (~2.78 m/s) in 1st gear with 0% throttle
+      const startSpeedMs = 10 / 3.6;
+      let state = createVehicleSimState(clutchlessModel, {
+        gear: 1,
+        engineRunning: true,
+        velocityMs: startSpeedMs,
+        wheelAngularVelocity: startSpeedMs / clutchlessModel.tyres.radiusM,
+        engineRpm: clutchlessModel.engine.idleRpm,
+      });
+
+      // Shift up through 2nd..7th (up to available gear count) while coasting off-throttle
+      const targetGears = Math.min(7, clutchlessModel.transmission.forwardRatios.length);
+      let prevSpeedMs = startSpeedMs;
+      for (let g = 2; g <= targetGears; g++) {
+        state = stepVehicle(state, frame({ shiftUp: true }), clutchlessModel, DRY, DT).state;
+        state = run(state, {}, 0.2, DRY, clutchlessModel).state;
+        expect(state.velocityMs).toBeLessThanOrEqual(prevSpeedMs + 1e-6);
+        prevSpeedMs = state.velocityMs;
+      }
+
+      const speedAfterShifts = state.velocityMs;
+      expect(speedAfterShifts).toBeGreaterThan(0);
+      const coasted = run(state, {}, 2, DRY, clutchlessModel).state;
+      expect(coasted.velocityMs).toBeLessThan(speedAfterShifts);
+      expect(coasted.velocityMs).toBeLessThan(startSpeedMs);
+      expect(coasted.engineRpm).toBeGreaterThan(clutchlessModel.engine.idleRpm * 0.85);
+    }
+  });
 });

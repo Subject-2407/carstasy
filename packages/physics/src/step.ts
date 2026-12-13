@@ -261,6 +261,41 @@ export interface StepResult {
   telemetry: StepTelemetry;
 }
 
+/** Margin above idle RPM below which an automatic coupling opens while coasting off-throttle. */
+const AUTO_COUPLING_COAST_MARGIN_RPM = 50;
+
+/**
+ * True when a clutchless gearbox (`automatic`, `dual_clutch`, `cvt`) should keep its
+ * coupling open so the idle governor never drags RPM below idle or accelerates a coasting
+ * car in tall gears.
+ */
+function shouldDecoupleAutoClutch(
+  gear: number,
+  velocityMs: number,
+  wheelAngularVelocity: number,
+  engineRpm: number,
+  throttle: number,
+  brake: number,
+  autoShiftReleaseActive: boolean,
+  transmission: VehicleModel['transmission'],
+  engine: VehicleModel['engine'],
+): boolean {
+  if (gear === NEUTRAL_GEAR || autoShiftReleaseActive) return true;
+  const syncRpm = engineRpmForWheelOmega(
+    wheelAngularVelocity,
+    resolveTotalRatio(transmission, gear),
+  );
+  const coastingBelowIdle =
+    throttle < 0.05 &&
+    (Math.abs(velocityMs) < 1.2 ||
+      (engine.idleRpm > 0 && syncRpm < engine.idleRpm + AUTO_COUPLING_COAST_MARGIN_RPM));
+  if (coastingBelowIdle) return true;
+  if (brake > 0.1 && (engineRpm < engine.idleRpm + 250 || syncRpm < engine.idleRpm + 250)) {
+    return true;
+  }
+  return false;
+}
+
 export function stepVehicle(
   previous: VehicleSimState,
   input: InputFrame,
@@ -364,10 +399,17 @@ export function stepVehicle(
     state.shiftActuationRemainingSeconds > shiftDurationSeconds * 0.5;
   const autoCouplingPedal =
     !hasClutchPedal &&
-    (state.gear === NEUTRAL_GEAR ||
-      autoShiftReleaseActive ||
-      (Math.abs(state.velocityMs) < 1.2 && input.throttle < 0.05) ||
-      (input.brake > 0.1 && state.engineRpm < engine.idleRpm + 250))
+    shouldDecoupleAutoClutch(
+      state.gear,
+      state.velocityMs,
+      state.wheelAngularVelocity,
+      state.engineRpm,
+      input.throttle,
+      input.brake,
+      autoShiftReleaseActive,
+      transmission,
+      engine,
+    )
       ? 1
       : 0;
   const effectiveClutchPedal = turnaroundArcActive
@@ -426,12 +468,20 @@ export function stepVehicle(
     // Measure this shift's clutch time, not the previous one's.
     state.shiftClutchOpenSeconds = state.clutchOpenSeconds;
     state.gear = gearChange.gear;
-    if (!hasClutchPedal && state.shiftFromGear === NEUTRAL_GEAR && state.gear !== NEUTRAL_GEAR) {
-      // Engaging 1st or Reverse from Neutral on a clutchless / torque-converter box must
-      // never rigidly lock the crank to stationary wheels on the shift tick (which would
-      // slam idle RPM to 0 before the auto-coupling opens). Start decoupled and let
-      // `advanceClutch` engage smoothly once throttle is applied.
-      if (Math.abs(state.velocityMs) < 1.2) {
+    if (!hasClutchPedal && state.gear !== NEUTRAL_GEAR) {
+      // Engaging a gear on a clutchless / torque-converter box must never rigidly lock
+      // the crank below idle while off-throttle (which would slam idle RPM down or let
+      // the idle governor accelerate a coasting car in tall gears).
+      const nextSyncRpm = engineRpmForWheelOmega(
+        state.wheelAngularVelocity,
+        resolveTotalRatio(transmission, state.gear),
+      );
+      if (
+        (state.shiftFromGear === NEUTRAL_GEAR && Math.abs(state.velocityMs) < 1.2) ||
+        (input.throttle < 0.05 &&
+          engine.idleRpm > 0 &&
+          nextSyncRpm < engine.idleRpm + AUTO_COUPLING_COAST_MARGIN_RPM)
+      ) {
         state.clutchEngagement = 0;
       }
     }
