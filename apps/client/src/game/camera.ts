@@ -70,7 +70,7 @@ import {
   PIXELS_PER_METER,
   metresToPixels,
 } from '@carstasy/game-data';
-import { NEUTRAL_GEAR } from '@carstasy/shared-types';
+import { NEUTRAL_GEAR, REVERSE_GEAR } from '@carstasy/shared-types';
 import { clamp, clamp01, expDamp, lerp, smoothstep, snapToPixel } from '@carstasy/utilities';
 import { surfaceHeight, surfaceWidth } from './viewport.js';
 
@@ -101,6 +101,8 @@ export interface CameraTarget {
   altitudeM: number;
   /** Which way the followed entity is pointing, 1 for right, -1 for left. */
   facing: number;
+  /** Optional direct gear index (e.g. when a raw `VehicleSimState` is passed as target). */
+  gear?: number;
   /**
    * How much of a vehicle the camera is looking at, `0` on foot to `1` driving. Blended
    * across enter/exit so the framing slides from centred to corner rather than jumping.
@@ -219,6 +221,19 @@ export interface DriveSignals {
 }
 
 /**
+ * Which way along the road the camera should look (`1` right, `-1` left).
+ *
+ * Normally matches `target.facing`, but flips behind the vehicle whenever Reverse is
+ * selected (`REVERSE_GEAR`) so reversing frames the road behind the car in both manual
+ * and automatic modes.
+ */
+function effectiveLookDirection(target: CameraTarget): 1 | -1 {
+  const facing: 1 | -1 = target.facing === -1 ? -1 : 1;
+  const gear = target.dynamics?.gear ?? target.gear;
+  return gear === REVERSE_GEAR ? (-facing as 1 | -1) : facing;
+}
+
+/**
  * Read the signals off a target.
  *
  * `accelerationMs2` is signed along the world axis, like `velocityMs`; `shiftKick` is the
@@ -228,8 +243,8 @@ export interface DriveSignals {
  */
 export function driveSignals(target: CameraTarget, accelerationMs2: number, shiftKick = 0): DriveSignals {
   const speedMs = Math.abs(target.velocityMs);
-  // At a standstill there is no direction of travel yet; a launch goes the way it faces.
-  const direction = speedMs > 0.3 ? Math.sign(target.velocityMs) : target.facing === -1 ? -1 : 1;
+  // At a standstill there is no direction of travel yet; a launch goes the way the car will move.
+  const direction = speedMs > 0.3 ? Math.sign(target.velocityMs) : effectiveLookDirection(target);
   const along = accelerationMs2 * direction;
   const dynamics = target.dynamics ?? null;
   const engaged = dynamics === null ? 1 : clamp01(dynamics.clutchEngagement);
@@ -467,7 +482,8 @@ export class FollowCamera {
       // Mouse to the right shows more to the right, which puts the body left of centre.
       return width / 2 - this.cursorN * maxLean;
     }
-    const vehicleAnchor = target.facing === -1 ? width - this.restAnchorX : this.restAnchorX;
+    const lookDirection = effectiveLookDirection(target);
+    const vehicleAnchor = lookDirection === -1 ? width - this.restAnchorX : this.restAnchorX;
     return lerp(width / 2, vehicleAnchor, clamp01(target.vehicleWeight ?? 1));
   }
 

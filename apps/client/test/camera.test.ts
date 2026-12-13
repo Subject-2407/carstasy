@@ -15,6 +15,7 @@ import {
   VIEW_WIDTH_M,
   metresToPixels,
 } from '@carstasy/game-data';
+import { REVERSE_GEAR } from '@carstasy/shared-types';
 import {
   FollowCamera,
   driveSignals,
@@ -118,6 +119,42 @@ describe('FollowCamera', () => {
     // When facing left, the car rests on the right side of the screen,
     // which means the camera scroll must be further to the left (smaller X).
     expect(viewLeft.scrollX).toBeLessThan(viewRight.scrollX);
+  });
+
+  it('frames behind the car when Reverse is selected, for both facing directions', () => {
+    const restRight = new FollowCamera();
+    restRight.snapTo({ ...target(100, 0, 1), gear: 1 });
+    const forwardRight = restRight.update({ ...target(100, 0, 1), gear: 1 }, frame);
+
+    const revRight = new FollowCamera();
+    revRight.snapTo({ ...target(100, 0, 1), gear: REVERSE_GEAR });
+    const reverseRight = revRight.update({ ...target(100, 0, 1), gear: REVERSE_GEAR }, frame);
+
+    // Facing right in Reverse: car shifts to the right side of the screen (smaller scrollX) to show road behind.
+    expect(reverseRight.scrollX).toBeLessThan(forwardRight.scrollX);
+
+    const restLeft = new FollowCamera();
+    restLeft.snapTo({ ...target(100, 0, -1), gear: 1 });
+    const forwardLeft = restLeft.update({ ...target(100, 0, -1), gear: 1 }, frame);
+
+    const revLeft = new FollowCamera();
+    revLeft.snapTo({
+      ...target(100, 0, -1),
+      dynamics: { engineRpm: 1000, redlineRpm: 6500, throttle: 0, clutchEngagement: 1, slipRatio: 0, gear: REVERSE_GEAR },
+    });
+    const reverseLeft = revLeft.update(
+      {
+        ...target(100, 0, -1),
+        dynamics: { engineRpm: 1000, redlineRpm: 6500, throttle: 0, clutchEngagement: 1, slipRatio: 0, gear: REVERSE_GEAR },
+      },
+      frame,
+    );
+
+    // Facing left in Reverse: car shifts to the left side of the screen (larger scrollX) to show road behind.
+    expect(reverseLeft.scrollX).toBeGreaterThan(forwardLeft.scrollX);
+    // Symmetric with forward facing the opposite way.
+    expect(reverseRight.scrollX).toBe(forwardLeft.scrollX);
+    expect(reverseLeft.scrollX).toBe(forwardRight.scrollX);
   });
 
   it('shifts forward at speed, showing more road ahead', () => {
