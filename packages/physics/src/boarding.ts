@@ -86,7 +86,7 @@ export function freeSeat(vehicle: BoardableVehicle): { seatIndex: number; role: 
  * 1.25 m away and should be reachable; a car three lanes over is 3.75 m and should
  * not be, and treating the two axes separately would make the second reachable too.
  */
-export function reachDistanceM(avatar: AvatarPosition, vehicle: BoardableVehicle): number {
+export function reachDistanceM(avatar: AvatarPosition, vehicle: AvatarPosition): number {
   const dx = vehicle.positionM - avatar.positionM;
   const dy = vehicle.lateralM - avatar.lateralM;
   return Math.sqrt(dx * dx + dy * dy);
