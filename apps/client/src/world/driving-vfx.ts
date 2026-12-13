@@ -84,12 +84,17 @@ export interface VehicleLightInput {
   ambientTint: number;
   lightingEnabled: boolean;
   particlesEnabled: boolean;
+  /** Directional light attenuation during a yaw/U-turn transition (`0..1`, default `1`). */
+  yawLightFactor?: number;
+  /** Horizontal foreshortening scale during a yaw/U-turn transition (`0..1`, default `1`). */
+  yawScaleX?: number;
 }
 
 const PARTICLE_POOL_SIZE = 72;
 const AFTERIMAGE_POOL_SIZE = 4;
 const AFTERIMAGE_INTERVAL_S = 0.032;
 const AFTERIMAGE_LIFE_S = 0.1;
+const AFTERIMAGE_START_ALPHA = 0.62;
 
 export class DrivingVfx {
   private readonly particles: Particle[] = [];
@@ -151,7 +156,7 @@ export class DrivingVfx {
         active: false,
         ageS: 0,
         lifeS: AFTERIMAGE_LIFE_S,
-        startAlpha: 0.5,
+        startAlpha: AFTERIMAGE_START_ALPHA,
       });
     }
   }
@@ -195,7 +200,7 @@ export class DrivingVfx {
         continue;
       }
       const remaining = 1 - ghost.ageS / ghost.lifeS;
-      ghost.container.setAlpha(ghost.startAlpha * remaining * remaining);
+      ghost.container.setAlpha(ghost.startAlpha * remaining * Math.sqrt(remaining));
     }
   }
 
@@ -213,10 +218,37 @@ export class DrivingVfx {
     carDepth: number,
     layers: readonly AfterimageLayerSpec[],
     deltaSeconds: number,
+    scaleX = 1,
+  ): void {
+    this.emitAfterimage(x, y, facing, carDepth, layers, deltaSeconds, {
+      intervalS: AFTERIMAGE_INTERVAL_S,
+      lifeS: AFTERIMAGE_LIFE_S,
+      startAlpha: AFTERIMAGE_START_ALPHA,
+      scaleX,
+    });
+  }
+
+  /**
+   * Generalized afterimage / motion-smear emitter sharing the pre-allocated ghost pool.
+   * Reused by both Carstasy surge trails and brief whip-turn motion smears.
+   */
+  emitAfterimage(
+    x: number,
+    y: number,
+    facing: Facing,
+    carDepth: number,
+    layers: readonly AfterimageLayerSpec[],
+    deltaSeconds: number,
+    options: {
+      intervalS: number;
+      lifeS: number;
+      startAlpha: number;
+      scaleX?: number;
+    },
   ): void {
     if (layers.length === 0) return;
     this.afterimageAccumS += Math.max(0, deltaSeconds);
-    if (this.afterimageAccumS < AFTERIMAGE_INTERVAL_S) return;
+    if (this.afterimageAccumS < options.intervalS) return;
     this.afterimageAccumS = 0;
 
     let slot = this.afterimages.find((g) => !g.active);
@@ -253,11 +285,12 @@ export class DrivingVfx {
 
     slot.active = true;
     slot.ageS = 0;
-    slot.lifeS = AFTERIMAGE_LIFE_S;
-    slot.startAlpha = 0.42;
+    slot.lifeS = options.lifeS;
+    slot.startAlpha = options.startAlpha;
     slot.container
       .setPosition(Math.round(x), Math.round(y))
       .setDepth(carDepth - 0.15)
+      .setScale(options.scaleX ?? 1, 1)
       .setAlpha(slot.startAlpha)
       .setVisible(true);
   }
@@ -278,29 +311,32 @@ export class DrivingVfx {
     }
 
     const strength = roadLightAlphaFor(input.ambientTint);
+    const yawLight = input.yawLightFactor ?? 1;
+    const yawScaleX = input.yawScaleX ?? 1;
 
     // Headlights: sprite-shaped forward beam cone + illuminated road patch ahead of the bumper.
-    if (input.lights.headlights) {
+    if (input.lights.headlights && yawLight > 0.04) {
       const beam = input.headlightBeam;
       if (rig.headBeam.texture.key !== beam.textureKey) {
         rig.headBeam.setTexture(beam.textureKey);
       }
-      const hlX = Math.round(input.x + beam.anchorOffsetPx.x * dir);
+      const hlX = Math.round(input.x + beam.anchorOffsetPx.x * yawScaleX * dir);
       const hlY = Math.round(input.y + beam.anchorOffsetPx.y);
       rig.headBeam
         .setPosition(hlX, hlY)
         .setOrigin(flipped ? 1 - beam.originX : beam.originX, beam.originY)
         .setFlipX(flipped)
+        .setScale(yawScaleX, 1)
         .setDepth(input.carDepth + 2)
-        .setAlpha(0.46 * strength)
+        .setAlpha(0.46 * strength * yawLight)
         .setVisible(true);
 
-      const poolX = Math.round(hlX + dir * beam.roadPoolAheadPx);
+      const poolX = Math.round(hlX + dir * beam.roadPoolAheadPx * yawScaleX);
       rig.headPool
         .setPosition(poolX, Math.round(input.groundY + 2))
-        .setScale(1.35, 0.72)
+        .setScale(1.35 * yawScaleX, 0.72)
         .setDepth(input.groundDepth + 0.5)
-        .setAlpha(0.54 * strength)
+        .setAlpha(0.54 * strength * yawLight)
         .setVisible(true);
     } else {
       rig.headBeam.setVisible(false);
@@ -309,27 +345,27 @@ export class DrivingVfx {
 
     // Taillights / Brake lights: red lens halo + asphalt reflection behind the rear bumper.
     const braking = input.lights.brakeLights;
-    const tailOn = braking || input.lights.headlights;
+    const tailOn = (braking || input.lights.headlights) && yawLight > 0.04;
     if (tailOn) {
-      const tlX = Math.round(input.x + input.taillightOffsetPx.x * dir);
+      const tlX = Math.round(input.x + input.taillightOffsetPx.x * yawScaleX * dir);
       const tlY = Math.round(input.y + input.taillightOffsetPx.y);
       const tint = braking ? this.colBrake : this.colTail;
       // Brake lights remain clearly noticeable even at dusk/late afternoon.
-      const brakeStrength = Math.max(0.28, strength);
+      const brakeStrength = Math.max(0.28, strength) * yawLight;
       rig.tailGlow
-        .setPosition(tlX - dir * 6, tlY)
+        .setPosition(tlX - dir * Math.round(6 * yawScaleX), tlY)
         .setTint(tint)
-        .setScale(braking ? 0.38 : 0.22, braking ? 0.65 : 0.38)
+        .setScale((braking ? 0.38 : 0.22) * yawScaleX, braking ? 0.65 : 0.38)
         .setDepth(input.carDepth + 2)
         .setAlpha((braking ? 0.65 : 0.35) * brakeStrength)
         .setVisible(true);
 
       rig.tailPool
-        .setPosition(Math.round(tlX - dir * 34), Math.round(input.groundY + 2))
+        .setPosition(Math.round(tlX - dir * 34 * yawScaleX), Math.round(input.groundY + 2))
         .setTint(tint)
-        .setScale(braking ? 0.68 : 0.42, braking ? 0.55 : 0.36)
+        .setScale((braking ? 0.68 : 0.42) * yawScaleX, braking ? 0.55 : 0.36)
         .setDepth(input.groundDepth + 0.5)
-        .setAlpha((braking ? 0.5 : 0.25) * strength)
+        .setAlpha((braking ? 0.5 : 0.25) * strength * yawLight)
         .setVisible(true);
     } else {
       rig.tailGlow.setVisible(false);
@@ -340,12 +376,41 @@ export class DrivingVfx {
     if (input.hasUnderglow && input.lights.underglow) {
       rig.underglowPool
         .setPosition(Math.round(input.x), Math.round(input.groundY + 2))
-        .setScale(0.95, 0.45)
+        .setScale(0.95 * yawScaleX, 0.45)
         .setDepth(input.groundDepth + 0.4)
         .setAlpha(0.42 * strength)
         .setVisible(true);
     } else {
       rig.underglowPool.setVisible(false);
+    }
+  }
+
+  /** Emit a short one-shot tyre smoke puff burst (e.g. at a whip-turn flip apex). */
+  triggerTyreSmokeBurst(
+    x: number,
+    groundY: number,
+    velocityPxS: number,
+    depth: number,
+    count: number,
+    ambientTint = 0xffffff,
+  ): void {
+    const litSmoke = multiplyTint(this.colSmoke, ambientTint);
+    for (let i = 0; i < count; i++) {
+      this.spawnParticle({
+        texture: VFX_TEXTURES.smokePuff,
+        x: x + (Math.random() - 0.5) * 18,
+        y: groundY - 3 - Math.random() * 6,
+        depth,
+        tint: litSmoke,
+        blend: Phaser.BlendModes.NORMAL,
+        vx: -velocityPxS * 0.12 + (Math.random() - 0.5) * 44,
+        vy: -20 - Math.random() * 24,
+        startScale: 0.85 + Math.random() * 0.35,
+        endScale: 2.3 + Math.random() * 0.8,
+        startAlpha: 0.44 + Math.random() * 0.16,
+        lifeS: 0.35 + Math.random() * 0.22,
+        gravityY: -10,
+      });
     }
   }
 
