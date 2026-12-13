@@ -19,6 +19,7 @@
 import type {
   AreaId,
   AvatarAppearance,
+  FittedPartStates,
   FittedParts,
   ItemId,
   PartId,
@@ -43,6 +44,8 @@ export interface ActiveVehicleView {
   /** `null` on the first frame, before a step has run. */
   telemetry: StepTelemetry | null;
   fitted: FittedParts;
+  /** Per-slot live physical state (`damage` + `temperatureC`) for every fitted part. */
+  partStates: FittedPartStates;
   setup: VehicleSetup;
   setupLimits: VehicleSetupLimits;
   /** The palette id the body is tinted with, resolved from the fitted colour part. */
@@ -120,6 +123,7 @@ export interface OverlayContext {
   fitPart(
     partId: PartId,
     sourceVehicleModelId?: VehicleModelId,
+    entryIndex?: number,
   ): { ok: boolean; reasons: readonly string[] };
   /** Take a part off and put it in the bag. `null` when the slot refuses. */
   unfitPart(slot: PartSlot): PartId | null;
@@ -129,7 +133,12 @@ export interface OverlayContext {
   /** Open a parts kit from the bag, unpacking its parts (dropping any overflow). */
   openKit(kitId: ItemId): string | null;
   /** Put something on the ground at the player's feet. */
-  dropItem(itemId: ItemId, quantity?: number, sourceVehicleModelId?: VehicleModelId): void;
+  dropItem(
+    itemId: ItemId,
+    quantity?: number,
+    sourceVehicleModelId?: VehicleModelId,
+    entryIndex?: number,
+  ): void;
 
   /** Change a tuning value on the active car. Clamped to what the hardware allows. */
   tune(setup: Partial<VehicleSetup>): void;

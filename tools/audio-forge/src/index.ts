@@ -11,3 +11,4 @@
 export * from './wav.js';
 export * from './synth.js';
 export * from './engine.js';
+export type { VehicleSfxManifest } from './ingest-cc0.js';

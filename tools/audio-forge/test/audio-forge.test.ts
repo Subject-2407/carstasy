@@ -10,13 +10,16 @@ import {
   renderPeriodicNoise,
 } from '../src/synth.js';
 import {
+  POWERTRAIN_STEM_FAMILIES,
   SAMPLE_RATE_HZ,
   buildEngineManifest,
+  buildPowertrainBankManifest,
   crossfadeGains,
   engineLayerSpecs,
   firingFrequencyHz,
   renderEngineLayer,
   renderEngineLayers,
+  renderPowertrainStems,
 } from '../src/engine.js';
 
 const model = VEHICLE_SEDAN_001;
@@ -264,21 +267,93 @@ describe('crossfadeGains', () => {
     }
   });
 
-  it('keeps the playback rate near 1, so resampling never sounds obviously wrong', () => {
-    // The layers exist so no single loop has to be stretched far.
+  it('locks both active layers to the exact target RPM with zero pitch clash', () => {
+    const rpmByName = new Map(manifest.layers.map((layer) => [layer.name, layer.rpm]));
     for (let rpm = model.engine.idleRpm; rpm <= model.engine.redlineRpm; rpm += 97) {
-      const { playbackRate } = crossfadeGains(manifest, rpm);
-      expect(playbackRate, `at ${rpm} rpm`).toBeGreaterThan(0.8);
-      expect(playbackRate, `at ${rpm} rpm`).toBeLessThan(1.25);
+      const gains = crossfadeGains(manifest, rpm);
+      const lowerRpm = rpmByName.get(gains.lower) as number;
+      const upperRpm = rpmByName.get(gains.upper) as number;
+      expect(lowerRpm * gains.lowerRate, `lower lock at ${rpm} rpm`).toBeCloseTo(rpm, 5);
+      expect(upperRpm * gains.upperRate, `upper lock at ${rpm} rpm`).toBeCloseTo(rpm, 5);
     }
   });
 
-  it('moves continuously with rpm rather than stepping at handovers', () => {
-    let previous = crossfadeGains(manifest, model.engine.idleRpm).playbackRate;
-    for (let rpm = model.engine.idleRpm + 10; rpm <= model.engine.redlineRpm; rpm += 10) {
+  it('keeps the dominant playback rate tight around 1 via geometric layer spacing', () => {
+    // Geometric spacing keeps the dominant layer within ~[0.72, 1.38] across the entire rev range.
+    for (let rpm = model.engine.idleRpm; rpm <= model.engine.redlineRpm; rpm += 97) {
       const { playbackRate } = crossfadeGains(manifest, rpm);
-      expect(Math.abs(playbackRate - previous), `at ${rpm} rpm`).toBeLessThan(0.05);
-      previous = playbackRate;
+      expect(playbackRate, `at ${rpm} rpm`).toBeGreaterThan(0.7);
+      expect(playbackRate, `at ${rpm} rpm`).toBeLessThan(1.4);
+    }
+  });
+
+  it('keeps perceived firing frequency continuous across handovers', () => {
+    const freqByName = new Map(manifest.layers.map((layer) => [layer.name, layer.fundamentalHz]));
+    const first = crossfadeGains(manifest, model.engine.idleRpm);
+    let previousHz = (freqByName.get(first.lower) as number) * first.lowerRate;
+    for (let rpm = model.engine.idleRpm + 10; rpm <= model.engine.redlineRpm; rpm += 10) {
+      const gains = crossfadeGains(manifest, rpm);
+      const lowerHz = (freqByName.get(gains.lower) as number) * gains.lowerRate;
+      const upperHz = (freqByName.get(gains.upper) as number) * gains.upperRate;
+      expect(lowerHz, `pair lock at ${rpm} rpm`).toBeCloseTo(upperHz, 3);
+      expect(lowerHz).toBeGreaterThan(previousHz);
+      expect(lowerHz - previousHz, `smooth step at ${rpm} rpm`).toBeLessThan(1);
+      previousHz = lowerHz;
+    }
+  });
+});
+
+describe('modular powertrain stems', () => {
+  const stems = renderPowertrainStems(model.powertrain, model.engine, 'i4_25');
+
+  it('renders seamless loops for engine, exhaust, and intake stems', () => {
+    for (const family of POWERTRAIN_STEM_FAMILIES) {
+      expect(stems[family]).toHaveLength(5);
+      for (const layer of stems[family]) {
+        expect(loopSeamStep(layer.samples), `${family}/${layer.spec.name} seam`).toBeLessThan(3);
+      }
+    }
+  });
+
+  it('produces distinct waveforms for engine, exhaust, and intake stems', () => {
+    const engineIdle = stems.engine[0]!.samples;
+    const exhaustIdle = stems.exhaust[0]!.samples;
+    const intakeIdle = stems.intake[0]!.samples;
+    const diff = (a: Float64Array, b: Float64Array): number => {
+      let total = 0;
+      const n = Math.min(a.length, b.length);
+      for (let i = 0; i < n; i++) total += Math.abs((a[i] as number) - (b[i] as number));
+      return total / n;
+    };
+    expect(diff(engineIdle, exhaustIdle)).toBeGreaterThan(0.05);
+    expect(diff(engineIdle, intakeIdle)).toBeGreaterThan(0.05);
+    expect(diff(exhaustIdle, intakeIdle)).toBeGreaterThan(0.05);
+  });
+
+  it('supports distinct powertrain layouts (V6 and V8) with accurate firing divisors', () => {
+    const v8Powertrain = {
+      fuelType: 'petrol' as const,
+      layout: 'v' as const,
+      cylinderCount: 8,
+      displacementLitres: 5.0,
+      aspiration: 'naturally_aspirated' as const,
+    };
+    const v8Stems = renderPowertrainStems(
+      v8Powertrain,
+      { idleRpm: 620, redlineRpm: 6400 },
+      'v8_50',
+    );
+    const bank = buildPowertrainBankManifest(
+      v8Powertrain,
+      { idleRpm: 620, redlineRpm: 6400 },
+      v8Stems,
+    );
+    expect(bank.bankId).toBe('v8_50');
+    expect(bank.firingOrderDivisor).toBe(15);
+    for (const family of POWERTRAIN_STEM_FAMILIES) {
+      for (const layer of v8Stems[family]) {
+        expect(loopSeamStep(layer.samples), `v8 ${family}/${layer.spec.name}`).toBeLessThan(3);
+      }
     }
   });
 });

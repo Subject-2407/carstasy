@@ -128,6 +128,20 @@ export class DebugPanel {
     const { state, telemetry, build } = vehicle;
 
     section.set('identity', build.identity);
+    const engineAudio = build.audio.find((a) => a.family === 'engine');
+    const exhaustAudio = build.audio.find((a) => a.family === 'exhaust');
+    if (engineAudio !== undefined) {
+      section.set(
+        'audio bank',
+        `${engineAudio.bankId} (${engineAudio.profiles.join(', ') || engineAudio.profile})`,
+      );
+    }
+    if (exhaustAudio !== undefined) {
+      section.set(
+        'exhaust voice',
+        `${exhaustAudio.profiles.join(' + ') || exhaustAudio.profile}  ${Math.round(exhaustAudio.brightnessHz)} Hz`,
+      );
+    }
     section.set('rpm', `${n(state.engineRpm, 0)} / ${build.model.engine.redlineRpm}`);
     section.set('running', state.engineRunning ? 'yes' : 'STALLED', state.engineRunning ? 'plain' : 'bad');
     section.set('throttle', pct(state.effectiveThrottle));

@@ -40,6 +40,7 @@ export default defineConfig({
   // them rather than pre-bundling them as opaque dependencies.
   optimizeDeps: {
     exclude: [
+      '@carstasy/audio-forge',
       '@carstasy/shared-types',
       '@carstasy/utilities',
       '@carstasy/game-data',

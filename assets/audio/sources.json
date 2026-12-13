@@ -1,0 +1,271 @@
+{
+  "description": "Verified CC0 1.0 Public Domain real audio recordings ingested into Carstasy's runtime audio tree via `pnpm --filter @carstasy/audio-forge ingest-cc0`. Every entry is public domain (CC0 1.0 Universal) and converted to mono 48 kHz PCM WAV.",
+  "licensePolicy": "CC0-1.0 only",
+  "sources": [
+    {
+      "id": "gg_engine_1",
+      "author": "GGBotNet",
+      "sourcePage": "https://opengameart.org/content/car-sound-effects-pack-low-quality",
+      "url": "https://opengameart.org/sites/default/files/car_engine_loop_1.ogg",
+      "license": "CC0-1.0",
+      "role": "Real sedan engine warm body loop (~41 Hz firing)"
+    },
+    {
+      "id": "gg_engine_2",
+      "author": "GGBotNet",
+      "sourcePage": "https://opengameart.org/content/car-sound-effects-pack-low-quality",
+      "url": "https://opengameart.org/sites/default/files/car_engine_loop_2_0.ogg",
+      "license": "CC0-1.0",
+      "role": "Real full-spectrum sedan engine loop (~41 Hz firing, rich 200-4000 Hz clarity)"
+    },
+    {
+      "id": "oga_car_accel",
+      "author": "OpenGameArt contributor",
+      "sourcePage": "https://opengameart.org/content/car-acceleration",
+      "url": "https://opengameart.org/sites/default/files/car%20acceleration.wav",
+      "license": "CC0-1.0",
+      "role": "Real full-throttle 4-cylinder pull (~223 Hz firing steady upper rev range)"
+    },
+    {
+      "id": "oga_start_2",
+      "author": "OpenGameArt contributor",
+      "sourcePage": "https://opengameart.org/content/car-engine-start-up-02",
+      "url": "https://opengameart.org/sites/default/files/engine_start_up_01.wav",
+      "license": "CC0-1.0",
+      "role": "Real car engine ignition crank and startup"
+    },
+    {
+      "id": "gg_stop",
+      "author": "GGBotNet",
+      "sourcePage": "https://opengameart.org/content/car-sound-effects-pack-low-quality",
+      "url": "https://opengameart.org/sites/default/files/car_engine_turning_off_0.ogg",
+      "license": "CC0-1.0",
+      "role": "Real car engine shutoff wind-down"
+    },
+    {
+      "id": "oga_door_open",
+      "author": "OpenGameArt contributor",
+      "sourcePage": "https://opengameart.org/content/cardoorsfx",
+      "url": "https://opengameart.org/sites/default/files/door_opening.wav",
+      "license": "CC0-1.0",
+      "role": "Real car door unlatch and open"
+    },
+    {
+      "id": "oga_door_close",
+      "author": "OpenGameArt contributor",
+      "sourcePage": "https://opengameart.org/content/cardoorsfx",
+      "url": "https://opengameart.org/sites/default/files/door_closing.wav",
+      "license": "CC0-1.0",
+      "role": "Real car door solid close"
+    },
+    {
+      "id": "br_wind_desert",
+      "author": "inchadney (Freesound #147777, via border-run CC0)",
+      "sourcePage": "https://freesound.org/s/147777/",
+      "url": "https://raw.githubusercontent.com/yashimosh/border-run/main/public/sfx/wind_desert.mp3",
+      "license": "CC0-1.0",
+      "role": "Real harsh cutting gale wind roar (12.7s seamless loop)"
+    },
+    {
+      "id": "storm_arwen_2022",
+      "author": "OpenGameArt contributor",
+      "sourcePage": "https://opengameart.org/content/storm-arwen-2022",
+      "url": "https://opengameart.org/sites/default/files/storm_arwen_2022.mp3",
+      "license": "CC0-1.0",
+      "role": "Real 100 mph Storm Arwen heavy wind buffeting & shake (10.3s seamless loop)"
+    },
+    {
+      "id": "oga_metal_clasp",
+      "author": "OpenGameArt contributor",
+      "sourcePage": "https://opengameart.org/content/small-metal-clasp-open-close-switching",
+      "url": "https://opengameart.org/sites/default/files/small_metal_clasp.mp3",
+      "license": "CC0-1.0",
+      "role": "Real machined steel clasp click for gear shift gate throw"
+    },
+    {
+      "id": "lav_metal_close",
+      "author": "lavenderdotpet CC0 collection",
+      "sourcePage": "https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds",
+      "url": "https://raw.githubusercontent.com/lavenderdotpet/CC0-Public-Domain-Sounds/main/100-CC0-wood-metal-SFX/metal_close_01.ogg",
+      "license": "CC0-1.0",
+      "role": "Real mechanical metal lock engagement for gear shift clunk"
+    },
+    {
+      "id": "lav_lock_open",
+      "author": "lavenderdotpet CC0 collection",
+      "sourcePage": "https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds",
+      "url": "https://raw.githubusercontent.com/lavenderdotpet/CC0-Public-Domain-Sounds/main/100-CC0-wood-metal-SFX/lock_open_01.ogg",
+      "license": "CC0-1.0",
+      "role": "Real precision mechanical lock bolt for Carstasy state ignition"
+    },
+    {
+      "id": "oga_metal_clink1",
+      "author": "OpenGameArt contributor",
+      "sourcePage": "https://opengameart.org/content/metal-impact-sounds",
+      "url": "https://opengameart.org/sites/default/files/clink1_0.wav",
+      "license": "CC0-1.0",
+      "role": "Real damped metallic ring layered into Carstasy precision lock"
+    },
+    {
+      "id": "br_tires_gravel",
+      "author": "Freesound #251661 (via border-run CC0)",
+      "sourcePage": "https://freesound.org/s/251661/",
+      "url": "https://raw.githubusercontent.com/yashimosh/border-run/main/public/sfx/tires_gravel.mp3",
+      "license": "CC0-1.0",
+      "role": "Real tires scrubbing on gravel road"
+    },
+    {
+      "id": "fs_bmw_320_i4",
+      "author": "joanfelipsound (Freesound #57939)",
+      "sourcePage": "https://freesound.org/people/joanfelipsound/sounds/57939/",
+      "url": "https://cdn.freesound.org/previews/57/57939_515841-hq.mp3",
+      "license": "CC0-1.0",
+      "role": "Real 2.0L BMW 320 engine start and crisp mechanical idle (i4_20 bank)"
+    },
+    {
+      "id": "fs_import_dyno_i4",
+      "author": "editboy23 (Freesound #496171)",
+      "sourcePage": "https://freesound.org/people/editboy23/sounds/496171/",
+      "url": "https://cdn.freesound.org/previews/496/496171_1784475-hq.mp3",
+      "license": "CC0-1.0",
+      "role": "Real high-revving 2.0L import sport engine pulls on chassis dyno (i4_20 bank)"
+    },
+    {
+      "id": "fs_bmw_m6",
+      "author": "Kinoton (Freesound #478597)",
+      "sourcePage": "https://freesound.org/people/Kinoton/sounds/478597/",
+      "url": "https://cdn.freesound.org/previews/478/478597_2247456-hq.mp3",
+      "license": "CC0-1.0",
+      "role": "Real luxury multi-cylinder engine start, idle and low-mid pull (v6_35 bank)"
+    },
+    {
+      "id": "fs_porsche_six",
+      "author": "mmplisskin (Freesound #90404)",
+      "sourcePage": "https://freesound.org/people/mmplisskin/sounds/90404/",
+      "url": "https://cdn.freesound.org/previews/90/90404_1473497-hq.mp3",
+      "license": "CC0-1.0",
+      "role": "Real resonant 6-cylinder engine climb and growl (v6_35 bank)"
+    },
+    {
+      "id": "fs_sport_howl",
+      "author": "florianreichelt (Freesound #457560)",
+      "sourcePage": "https://freesound.org/people/florianreichelt/sounds/457560/",
+      "url": "https://cdn.freesound.org/previews/457/457560_6253486-hq.mp3",
+      "license": "CC0-1.0",
+      "role": "Real silky multi-cylinder sports car upper-RPM howl (v6_35 high/redline)"
+    },
+    {
+      "id": "fs_v8_amg",
+      "author": "marcelweiss (Freesound #505321)",
+      "sourcePage": "https://freesound.org/people/marcelweiss/sounds/505321/",
+      "url": "https://cdn.freesound.org/previews/505/505321_7236652-hq.mp3",
+      "license": "CC0-1.0",
+      "role": "Real S63 AMG V8 start, snarling mid-range and full-throat roar (v8_50 bank)"
+    },
+    {
+      "id": "fs_v8_overmedium",
+      "author": "overmedium (Freesound #651534)",
+      "sourcePage": "https://freesound.org/people/overmedium/sounds/651534/",
+      "url": "https://cdn.freesound.org/previews/651/651534_2396512-hq.mp3",
+      "license": "CC0-1.0",
+      "role": "Real throaty cross-plane V8 deep lope idle and low rumble (v8_50 bank)"
+    },
+    {
+      "id": "fs_v8_mustang",
+      "author": "VacekH (Freesound #205508)",
+      "sourcePage": "https://freesound.org/people/VacekH/sounds/205508/",
+      "url": "https://cdn.freesound.org/previews/205/205508_1970026-hq.mp3",
+      "license": "CC0-1.0",
+      "role": "Real Mustang V8 exhaust pull harmonics (v8_50 bank)"
+    },
+    {
+      "id": "fs_turbo_bov",
+      "author": "EwanPenman11 (Freesound #659544)",
+      "sourcePage": "https://freesound.org/people/EwanPenman11/sounds/659544/",
+      "url": "https://cdn.freesound.org/previews/659/659544_13241413-hq.mp3",
+      "license": "CC0-1.0",
+      "role": "Real turbocharger compressor spool whistle and blow-off valve flutter"
+    },
+    {
+      "id": "fs_start_outside",
+      "author": "GiocoSound (Freesound #401558)",
+      "sourcePage": "https://freesound.org/people/GiocoSound/sounds/401558/",
+      "url": "https://cdn.freesound.org/previews/401/401558_5820033-hq.mp3",
+      "license": "CC0-1.0",
+      "role": "Real car engine outside ignition crank and startup"
+    },
+    {
+      "id": "fs_stop_key",
+      "author": "Caitlin_100 (Freesound #384412)",
+      "sourcePage": "https://freesound.org/people/Caitlin_100/sounds/384412/",
+      "url": "https://cdn.freesound.org/previews/384/384412_5407590-hq.mp3",
+      "license": "CC0-1.0",
+      "role": "Real car engine shutoff and ignition key turn-off"
+    },
+    {
+      "id": "fs_skid_johnny",
+      "author": "johnnydekk (Freesound #614627)",
+      "sourcePage": "https://freesound.org/people/johnnydekk/sounds/614627/",
+      "url": "https://cdn.freesound.org/previews/614/614627_5790048-hq.mp3",
+      "license": "CC0-1.0",
+      "role": "Real racing/drift screeching tyres (sliced into 4 randomized seamless loop segments)"
+    },
+    {
+      "id": "fs_crash_logic",
+      "author": "Logicogonist (Freesound #807437)",
+      "sourcePage": "https://freesound.org/people/Logicogonist/sounds/807437/",
+      "url": "https://cdn.freesound.org/previews/807/807437_3797507-hq.mp3",
+      "license": "CC0-1.0",
+      "role": "Real immediate car crash impact crunch (crash_01)"
+    },
+    {
+      "id": "fs_crash_magnus",
+      "author": "magnuswaker (Freesound #592388)",
+      "sourcePage": "https://freesound.org/people/magnuswaker/sounds/592388/",
+      "url": "https://cdn.freesound.org/previews/592/592388_11537497-hq.mp3",
+      "license": "CC0-1.0",
+      "role": "Real immediate car crash impact with glass & metal debris (crash_02)"
+    },
+    {
+      "id": "fs_crash_squareal",
+      "author": "squareal (Freesound #237375)",
+      "sourcePage": "https://freesound.org/people/squareal/sounds/237375/",
+      "url": "https://cdn.freesound.org/previews/237/237375_1502374-hq.mp3",
+      "license": "CC0-1.0",
+      "role": "Real car crash immediate impact peak with intro stripped (crash_03)"
+    },
+    {
+      "id": "fs_glide_highway",
+      "author": "ElevatorFan2020 (Freesound #846043)",
+      "sourcePage": "https://freesound.org/people/ElevatorFan2020/sounds/846043/",
+      "url": "https://cdn.freesound.org/previews/846/846043_14269391-hq.mp3",
+      "license": "CC0-1.0",
+      "fetchMaxSeconds": 15,
+      "role": "Real highway tire and road rolling glide loop (normal volume driving, boosted when coasting engine-off)"
+    },
+    {
+      "id": "fs_whoosh_good",
+      "author": "AudioPapkin (Freesound #648732)",
+      "sourcePage": "https://freesound.org/people/AudioPapkin/sounds/648732/",
+      "url": "https://cdn.freesound.org/previews/648/648732_8698658-hq.mp3",
+      "license": "CC0-1.0",
+      "role": "Smooth aerodynamic swift feedback for Good upshift grade (shift_grade_good)"
+    },
+    {
+      "id": "fs_whoosh_perfect",
+      "author": "Sheyvan (Freesound #569426)",
+      "sourcePage": "https://freesound.org/people/Sheyvan/sounds/569426/",
+      "url": "https://cdn.freesound.org/previews/569/569426_3248005-hq.mp3",
+      "license": "CC0-1.0",
+      "role": "Pressurized deep-vent speed swift feedback for Carstasy shift grade (shift_grade_carstasy, deep_vent)"
+    },
+    {
+      "id": "fs_whoosh_carstasy",
+      "author": "AudioPapkin (Freesound #812642)",
+      "sourcePage": "https://freesound.org/people/AudioPapkin/sounds/812642/",
+      "url": "https://cdn.freesound.org/previews/812/812642_8698658-hq.mp3",
+      "license": "CC0-1.0",
+      "role": "Deep high-energy aerodynamic speed surge feedback for Perfect upshift grade (shift_grade_perfect, sde_007)"
+    }
+  ]
+}

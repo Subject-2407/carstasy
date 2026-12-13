@@ -13,6 +13,7 @@
 
 import {
   addToInventory,
+  coolInventoryEntries,
   getItem,
   inventoryCount,
   inventoryMassKg,
@@ -24,6 +25,8 @@ import type {
   ItemDefinition,
   ItemId,
   PartId,
+  PartState,
+  Tick,
   VehicleModelId,
 } from '@carstasy/shared-types';
 
@@ -77,6 +80,7 @@ export class PlayerInventory {
     itemId: ItemId,
     quantity = 1,
     sourceVehicleModelId?: VehicleModelId,
+    partState?: PartState,
   ): { added: number; overflow: number } {
     const result = addToInventory(
       this.entries,
@@ -84,6 +88,7 @@ export class PlayerInventory {
       quantity,
       this.capacityKg,
       sourceVehicleModelId,
+      partState,
     );
     if (result.added > 0) {
       this.entries = result.entries;
@@ -93,13 +98,52 @@ export class PlayerInventory {
   }
 
   /** Take something out. Returns how many were actually there to take. */
-  remove(itemId: ItemId, quantity = 1, sourceVehicleModelId?: VehicleModelId): number {
-    const result = removeFromInventory(this.entries, itemId, quantity, sourceVehicleModelId);
+  remove(
+    itemId: ItemId,
+    quantity = 1,
+    sourceVehicleModelId?: VehicleModelId,
+    entryIndex?: number,
+  ): number {
+    return this.take(itemId, quantity, sourceVehicleModelId, entryIndex).removed;
+  }
+
+  /**
+   * Take something out and also return the exact removed line (including its `partState`
+   * and `sourceVehicleModelId`) so callers can move it onto a vehicle or the ground.
+   */
+  take(
+    itemId: ItemId,
+    quantity = 1,
+    sourceVehicleModelId?: VehicleModelId,
+    entryIndex?: number,
+  ): { removed: number; removedEntry?: InventoryEntry } {
+    const result = removeFromInventory(
+      this.entries,
+      itemId,
+      quantity,
+      sourceVehicleModelId,
+      entryIndex,
+    );
     if (result.removed > 0) {
       this.entries = result.entries;
       this.emit();
     }
-    return result.removed;
+    return {
+      removed: result.removed,
+      ...(result.removedEntry !== undefined ? { removedEntry: result.removedEntry } : {}),
+    };
+  }
+
+  /**
+   * Passively cool hot carried parts toward `ambientTemperatureC` on deterministic ticks.
+   * Only notifies subscribers when at least one part's temperature actually changed.
+   */
+  coolParts(ambientTemperatureC: number, currentTick: Tick): void {
+    const result = coolInventoryEntries(this.entries, ambientTemperatureC, currentTick);
+    if (result.changed) {
+      this.entries = result.entries;
+      this.emit();
+    }
   }
 
   /**

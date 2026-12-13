@@ -17,6 +17,7 @@
   },
   "scripts": {
     "forge": "tsx src/cli.ts",
+    "ingest-cc0": "tsx src/ingest-cc0.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run"
   }

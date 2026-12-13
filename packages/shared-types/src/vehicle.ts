@@ -40,6 +40,7 @@ import type {
   VehicleSizeClass,
 } from './enums.js';
 import type { PixelPoint } from './geometry.js';
+import type { PartState } from './part.js';
 
 // ---------------------------------------------------------------------------
 // Model specification
@@ -687,6 +688,9 @@ export interface VehicleDamage {
  */
 export type FittedParts = Readonly<Partial<Record<PartSlot, PartId>>>;
 
+/** Per-slot physical condition and thermal state for every fitted part on a vehicle. */
+export type FittedPartStates = Readonly<Partial<Record<PartSlot, PartState>>>;
+
 /** An owned vehicle instance. */
 export interface Vehicle {
   id: VehicleId;
@@ -702,6 +706,12 @@ export interface Vehicle {
    * a part like every other change to how it looks.
    */
   fitted: FittedParts;
+  /**
+   * Individual condition & thermal state of each fitted part, keyed by slot.
+   * `damage` below is derived directly from these states so swapping a broken part
+   * immediately updates the vehicle's condition.
+   */
+  partStates?: FittedPartStates;
   /** Free-to-change tuning values, bounded by what is fitted. */
   setup: VehicleSetup;
   damage: VehicleDamage;

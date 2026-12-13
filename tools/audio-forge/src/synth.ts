@@ -157,14 +157,203 @@ export function applyPulseEnvelope(
     const positionInCycle = (i % period) / period;
     let envelope: number;
     if (positionInCycle < attack) {
-      envelope = positionInCycle / attack;
+      // Smooth raised-cosine onset instead of a sharp linear corner.
+      envelope = 0.5 - 0.5 * Math.cos((Math.PI * positionInCycle) / attack);
     } else if (positionInCycle < attack + decay) {
-      envelope = 1 - (positionInCycle - attack) / decay;
+      // Smooth rounded decay mirroring cylinder pressure falloff.
+      const d = (positionInCycle - attack) / decay;
+      envelope = 0.5 + 0.5 * Math.cos(Math.PI * d);
     } else {
       envelope = 0;
     }
     signal[i] = (signal[i] as number) * (floor + (1 - floor) * envelope);
   }
+  return signal;
+}
+
+/**
+ * Subtle cycle-to-cycle organic breathing, strictly periodic over the full loop.
+ *
+ * Real cylinder combustion varies by a few percent from stroke to stroke. Modulating
+ * amplitude by low integer multiples of the *loop* frequency preserves zero-click
+ * periodicity while eliminating synthetic machine-gun uniformity.
+ */
+export function applyOrganicModulation(
+  signal: Float64Array,
+  depth = 0.04,
+  seedOffset = 0,
+): Float64Array {
+  if (depth <= 0 || signal.length === 0) return signal;
+  const twoPi = Math.PI * 2;
+  const n = signal.length;
+  for (let i = 0; i < n; i++) {
+    const u = i / n;
+    const mod =
+      1 +
+      depth *
+        (0.55 * Math.sin(twoPi * (1 * u + 0.13 + seedOffset)) +
+          0.3 * Math.sin(twoPi * (2 * u + 0.41 + seedOffset * 1.7)) +
+          0.15 * Math.sin(twoPi * (3 * u + 0.77 + seedOffset * 2.3)));
+    signal[i] = (signal[i] as number) * mod;
+  }
+  return signal;
+}
+
+/**
+ * Gentle soft saturation (`tanh`) with optional asymmetry.
+ *
+ * Real exhaust manifolds and combustion pulses are weakly nonlinear — pressure rises
+ * harder than it rarefies. Soft waveshaping adds warm low-order harmonic glue without
+ * introducing aliasing spikes or broadband static.
+ */
+export function softSaturate(
+  signal: Float64Array,
+  drive = 1.4,
+  asymmetry = 0.08,
+): Float64Array {
+  if (drive <= 0) return signal;
+  const norm = Math.tanh(drive);
+  const dcBias = Math.tanh(drive * asymmetry);
+  for (let i = 0; i < signal.length; i++) {
+    const x = signal[i] as number;
+    signal[i] = (Math.tanh(drive * (x + asymmetry)) - dcBias) / norm;
+  }
+  return signal;
+}
+
+export type BiquadType = 'lowpass' | 'highpass' | 'bandpass' | 'peaking' | 'lowshelf' | 'highshelf';
+
+export interface BiquadSpec {
+  type: BiquadType;
+  frequencyHz: number;
+  q?: number;
+  gainDb?: number;
+}
+
+/**
+ * Second-order IIR biquad filter (Audio EQ Cookbook), primed around the full loop.
+ *
+ * Acoustic chambers — engine blocks, exhaust mufflers, intake plenums — act as
+ * stationary resonant filters whose frequencies do not move with RPM. Priming the
+ * filter across one full pass of the loop settles its state to exact periodic steady
+ * state so the filtered output remains seamless at the wrap point.
+ */
+export function applyBiquad(
+  signal: Float64Array,
+  sampleRateHz: number,
+  spec: BiquadSpec,
+): Float64Array {
+  const freq = Math.max(10, Math.min(sampleRateHz * 0.45, spec.frequencyHz));
+  const q = Math.max(0.1, spec.q ?? 0.7071);
+  const gainDb = spec.gainDb ?? 0;
+
+  const w0 = (2 * Math.PI * freq) / sampleRateHz;
+  const cosW0 = Math.cos(w0);
+  const sinW0 = Math.sin(w0);
+  const alpha = sinW0 / (2 * q);
+  const aGain = Math.pow(10, gainDb / 40);
+
+  let b0 = 1;
+  let b1 = 0;
+  let b2 = 0;
+  let a0 = 1;
+  let a1 = 0;
+  let a2 = 0;
+
+  switch (spec.type) {
+    case 'lowpass':
+      b0 = (1 - cosW0) / 2;
+      b1 = 1 - cosW0;
+      b2 = (1 - cosW0) / 2;
+      a0 = 1 + alpha;
+      a1 = -2 * cosW0;
+      a2 = 1 - alpha;
+      break;
+    case 'highpass':
+      b0 = (1 + cosW0) / 2;
+      b1 = -(1 + cosW0);
+      b2 = (1 + cosW0) / 2;
+      a0 = 1 + alpha;
+      a1 = -2 * cosW0;
+      a2 = 1 - alpha;
+      break;
+    case 'bandpass':
+      b0 = alpha;
+      b1 = 0;
+      b2 = -alpha;
+      a0 = 1 + alpha;
+      a1 = -2 * cosW0;
+      a2 = 1 - alpha;
+      break;
+    case 'peaking':
+      b0 = 1 + alpha * aGain;
+      b1 = -2 * cosW0;
+      b2 = 1 - alpha * aGain;
+      a0 = 1 + alpha / aGain;
+      a1 = -2 * cosW0;
+      a2 = 1 - alpha / aGain;
+      break;
+    case 'lowshelf': {
+      const twoSqrtAAlpha = 2 * Math.sqrt(aGain) * alpha;
+      b0 = aGain * (aGain + 1 - (aGain - 1) * cosW0 + twoSqrtAAlpha);
+      b1 = 2 * aGain * (aGain - 1 - (aGain + 1) * cosW0);
+      b2 = aGain * (aGain + 1 - (aGain - 1) * cosW0 - twoSqrtAAlpha);
+      a0 = aGain + 1 + (aGain - 1) * cosW0 + twoSqrtAAlpha;
+      a1 = -2 * (aGain - 1 + (aGain + 1) * cosW0);
+      a2 = aGain + 1 + (aGain - 1) * cosW0 - twoSqrtAAlpha;
+      break;
+    }
+    case 'highshelf': {
+      const twoSqrtAAlpha = 2 * Math.sqrt(aGain) * alpha;
+      b0 = aGain * (aGain + 1 + (aGain - 1) * cosW0 + twoSqrtAAlpha);
+      b1 = -2 * aGain * (aGain - 1 + (aGain + 1) * cosW0);
+      b2 = aGain * (aGain + 1 + (aGain - 1) * cosW0 - twoSqrtAAlpha);
+      a0 = aGain + 1 - (aGain - 1) * cosW0 + twoSqrtAAlpha;
+      a1 = 2 * (aGain - 1 - (aGain + 1) * cosW0);
+      a2 = aGain + 1 - (aGain - 1) * cosW0 - twoSqrtAAlpha;
+      break;
+    }
+  }
+
+  const nb0 = b0 / a0;
+  const nb1 = b1 / a0;
+  const nb2 = b2 / a0;
+  const na1 = a1 / a0;
+  const na2 = a2 / a0;
+
+  let z1 = 0;
+  let z2 = 0;
+
+  // Two priming passes settle even high-Q low-frequency resonators to periodic steady state.
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < signal.length; i++) {
+      const x = signal[i] as number;
+      const y = nb0 * x + z1;
+      z1 = nb1 * x - na1 * y + z2;
+      z2 = nb2 * x - na2 * y;
+    }
+  }
+
+  for (let i = 0; i < signal.length; i++) {
+    const x = signal[i] as number;
+    const y = nb0 * x + z1;
+    z1 = nb1 * x - na1 * y + z2;
+    z2 = nb2 * x - na2 * y;
+    signal[i] = y;
+  }
+
+  return signal;
+}
+
+/**
+ * Remove any residual DC offset without introducing phase drift.
+ */
+export function removeDc(signal: Float64Array): Float64Array {
+  if (signal.length === 0) return signal;
+  let sum = 0;
+  for (let i = 0; i < signal.length; i++) sum += signal[i] as number;
+  const mean = sum / signal.length;
+  for (let i = 0; i < signal.length; i++) signal[i] = (signal[i] as number) - mean;
   return signal;
 }
 

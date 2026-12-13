@@ -42,12 +42,14 @@ import {
   REFUEL_ITEM_ENERGY_MJ,
   REPAIR_KIT_STRENGTH,
   VEHICLE_MODELS,
+  coolPartState,
   depthShadeFor,
   getItem,
   getPart,
   getPartKit,
   getPartSlotInfo,
   getVehicleModel,
+  hasNotablePartState,
   hasPart,
   isFactoryPart,
   resolveVehicleBuild,
@@ -80,6 +82,7 @@ import type {
   AvatarSimState,
   BoardableVehicle,
   BoardingOffer,
+  ShiftGrade,
   StepTelemetry,
   VehicleEnvironment,
   VehicleSimState,
@@ -163,7 +166,7 @@ import {
   registerVehicleTelemetrySection,
 } from '../ui/vehicle-hud-section.js';
 import { ShiftCoachingTracker } from '../ui/driving-hud-state.js';
-import { getPlayerSettings, onPlayerSettingsChange } from '../game/player-settings.js';
+import { effectiveSfxGain, getPlayerSettings, onPlayerSettingsChange } from '../game/player-settings.js';
 import { AutoTransmissionDriver } from '../game/auto-transmission.js';
 import { remapDrivingInput } from '../game/driving-input.js';
 import { ensureLightTextures } from '../world/light-textures.js';
@@ -185,8 +188,10 @@ import { OwnedVehicle } from '../game/owned-vehicle.js';
 import { PlayerInventory } from '../game/player-inventory.js';
 import { GameOverlay } from '../ui/dom/game-overlay.js';
 import { VehicleAudio, type VehicleAudioEvents } from '../audio/vehicle-audio.js';
-import engineManifest from '../../../../assets/vehicles/touya/vehicle_sedan_001/metadata/audio.json';
-import type { EngineAudioManifest } from '@carstasy/audio-forge';
+import { WorldVehicleFoley, vehicleSfxPreloadKeys } from '../audio/sample-audio.js';
+import powertrainCatalog from '../../../../assets/audio/powertrains/manifest.json';
+import vehicleSfxManifest from '../../../../assets/audio/sfx/manifest.json';
+import type { PowertrainAudioCatalog, VehicleSfxManifest } from '@carstasy/audio-forge';
 import type { ActiveVehicleView, OverlayContext, WorldSnapshot } from '../ui/dom/overlay-context.js';
 import {
   DEPTH_BIAS,
@@ -203,6 +208,7 @@ import type {
   ItemId,
   PartId,
   PartSlot,
+  PartState,
   TimeState,
   VehicleModelId,
   VehicleSetup,
@@ -226,6 +232,15 @@ const WORLD_SPACE_LAYERS = new Set(['buildings_main', 'gameplay', 'foreground'])
  */
 const AVATAR_CAMERA_CENTRE_M = 0.9;
 const VEHICLE_CAMERA_CENTRE_M = 0.7;
+
+/** Escalating camera impulse kick per positive shift grade (`good` -> `perfect` -> `carstasy`). */
+const SHIFT_GRADE_CAMERA_KICK: Partial<
+  Readonly<Record<ShiftGrade, { amplitudePx: number; durationS: number }>>
+> = {
+  good: { amplitudePx: 3, durationS: 0.14 },
+  perfect: { amplitudePx: 5.5, durationS: 0.21 },
+  carstasy: { amplitudePx: 8, durationS: 0.28 },
+};
 
 /** Keys the prompts name. These match the default bindings. */
 const USE_KEY = 'F';
@@ -608,6 +623,8 @@ export class WorldScene extends Phaser.Scene {
    * would be eight silent loops each holding five of them.
    */
   private vehicleAudio: VehicleAudio | null = null;
+  /** Persistent scene foley (car doors, high-speed wind & wind-shake gusts). */
+  private vehicleFoley: WorldVehicleFoley | null = null;
   /** Which car the director is currently voicing, so it is rebuilt only on a change. */
   private voicedVehicleId: string | null = null;
 
@@ -708,12 +725,15 @@ export class WorldScene extends Phaser.Scene {
     for (const key of PICKUP_TEXTURE_KEYS) queue(key);
 
     /*
-     * The engine loops. Queued here for the same reason every texture is: Phaser's loader
-     * does not run after `create()`, and a car the player gets into two minutes from now
-     * still has to have something to make a noise with.
+     * Modular powertrain audio stems (`engine`, `exhaust`, `intake`) for every engine
+     * configuration in the catalogue. Queued here because Phaser's loader does not run
+     * after `create()`, so engine swaps and aftermarket exhaust/intake parts work live.
      */
-    for (const layer of VehicleAudio.preloadKeys(engineManifest as EngineAudioManifest)) {
+    for (const layer of VehicleAudio.preloadKeys(powertrainCatalog as PowertrainAudioCatalog)) {
       this.load.audio(layer.key, layer.url);
+    }
+    for (const clip of vehicleSfxPreloadKeys(vehicleSfxManifest as VehicleSfxManifest)) {
+      this.load.audio(clip.key, clip.url);
     }
   }
 
@@ -928,6 +948,7 @@ export class WorldScene extends Phaser.Scene {
     this.prompt = new InteractionPrompt(this);
     this.streaks = new SpeedStreaks(this);
     this.drivingVfx = new DrivingVfx(this, gameplay.container);
+    this.vehicleFoley = new WorldVehicleFoley(this);
 
     const initialSettings = getPlayerSettings();
     this.camera.shakeEnabled = initialSettings.cameraEffects;
@@ -1000,6 +1021,8 @@ export class WorldScene extends Phaser.Scene {
       this.worldItems.destroy();
       this.vehicleAudio?.destroy();
       this.vehicleAudio = null;
+      this.vehicleFoley?.destroy();
+      this.vehicleFoley = null;
       this.voicedVehicleId = null;
       this.overlay?.destroy();
       this.overlay = null;
@@ -1048,6 +1071,7 @@ export class WorldScene extends Phaser.Scene {
           state: owned.state,
           telemetry: this.vehicleTelemetry,
           fitted: owned.vehicle.fitted,
+          partStates: owned.livePartStates(this.clock.tick),
           setup: owned.vehicle.setup,
           setupLimits: owned.build.setupLimits,
           paint: owned.paint,
@@ -1092,7 +1116,11 @@ export class WorldScene extends Phaser.Scene {
         void this.teleportTo(regionId, areaId);
       },
 
-      fitPart: (partId: PartId, sourceVehicleModelId?: VehicleModelId) => {
+      fitPart: (
+        partId: PartId,
+        sourceVehicleModelId?: VehicleModelId,
+        entryIndex?: number,
+      ) => {
         const instance = active();
         if (instance === null || !hasPart(partId)) {
           return { ok: false, reasons: ['No car in range.'] };
@@ -1100,23 +1128,58 @@ export class WorldScene extends Phaser.Scene {
         if (PLAYER_INVENTORY.count(partId) === 0) {
           return { ok: false, reasons: ['You are not carrying one.'] };
         }
-        const result = instance.owned.fit(getPart(partId));
+        const part = getPart(partId);
+        const ambientC = this.ambientTemperatureC();
+        const currentTick = this.clock.tick;
+
+        // Read the exact carried entry's condition & temperature (cooled up to this tick).
+        const selectedEntry =
+          entryIndex !== undefined && PLAYER_INVENTORY.lines[entryIndex]?.itemId === partId
+            ? PLAYER_INVENTORY.lines[entryIndex]
+            : PLAYER_INVENTORY.lines.find(
+                (line) =>
+                  line.itemId === partId &&
+                  (sourceVehicleModelId === undefined ||
+                    line.sourceVehicleModelId === sourceVehicleModelId),
+              );
+        const incomingState = coolPartState(
+          selectedEntry?.partState,
+          part.slot,
+          ambientC,
+          currentTick,
+        );
+
+        const result = instance.owned.fit(part, {
+          ...(incomingState !== undefined ? { incomingState } : {}),
+          ambientTemperatureC: ambientC,
+          currentTick,
+        });
         if (!result.ok) return { ok: false, reasons: result.issues.map((issue) => issue.message) };
 
-        PLAYER_INVENTORY.remove(partId, 1, sourceVehicleModelId);
+        PLAYER_INVENTORY.remove(partId, 1, sourceVehicleModelId, entryIndex);
         /*
-         * Whatever came off goes straight back into the bag. A part with nowhere to go
-         * must not simply vanish, and if the bag will not take it the difference is put
-         * on the ground rather than destroyed.
+         * Whatever came off goes straight back into the bag with its real wear and live
+         * temperature. A part with nowhere to go must not simply vanish, and if the bag
+         * will not take it the difference is put on the ground rather than destroyed.
          */
         if (result.removed !== null) {
           const removedOrigin = isFactoryPart(getPart(result.removed))
             ? instance.owned.baseModel.id
             : undefined;
-          const taken = PLAYER_INVENTORY.add(result.removed, 1, removedOrigin);
-          if (taken.added === 0) this.dropWorldItem(result.removed, 1, removedOrigin);
+          const taken = PLAYER_INVENTORY.add(
+            result.removed,
+            1,
+            removedOrigin,
+            result.removedState,
+          );
+          if (taken.added === 0) {
+            this.dropWorldItem(result.removed, 1, removedOrigin, result.removedState);
+          }
         }
         instance.view.rebuild(instance.owned.build);
+        if (instance.id === this.voicedVehicleId) {
+          this.vehicleAudio?.rebuild(instance.owned.build);
+        }
         this.overlay?.vehicleChanged();
         return { ok: true, reasons: [] };
       },
@@ -1124,16 +1187,29 @@ export class WorldScene extends Phaser.Scene {
       unfitPart: (slot: PartSlot): PartId | null => {
         const instance = active();
         if (instance === null) return null;
-        const removed = instance.owned.unfit(slot);
-        if (removed === null) return null;
-        const removedOrigin = isFactoryPart(getPart(removed))
+        const result = instance.owned.unfit(slot, {
+          ambientTemperatureC: this.ambientTemperatureC(),
+          currentTick: this.clock.tick,
+        });
+        if (result === null) return null;
+        const removedOrigin = isFactoryPart(getPart(result.removed))
           ? instance.owned.baseModel.id
           : undefined;
-        const taken = PLAYER_INVENTORY.add(removed, 1, removedOrigin);
-        if (taken.added === 0) this.dropWorldItem(removed, 1, removedOrigin);
+        const taken = PLAYER_INVENTORY.add(
+          result.removed,
+          1,
+          removedOrigin,
+          result.removedState,
+        );
+        if (taken.added === 0) {
+          this.dropWorldItem(result.removed, 1, removedOrigin, result.removedState);
+        }
         instance.view.rebuild(instance.owned.build);
+        if (instance.id === this.voicedVehicleId) {
+          this.vehicleAudio?.rebuild(instance.owned.build);
+        }
         this.overlay?.vehicleChanged();
-        return removed;
+        return result.removed;
       },
 
       useItem: (itemId: ItemId): string | null => this.useItem(itemId),
@@ -1142,9 +1218,17 @@ export class WorldScene extends Phaser.Scene {
         itemId: ItemId,
         quantity = 1,
         sourceVehicleModelId?: VehicleModelId,
+        entryIndex?: number,
       ): void => {
-        const removed = PLAYER_INVENTORY.remove(itemId, quantity, sourceVehicleModelId);
-        if (removed > 0) this.dropWorldItem(itemId, removed, sourceVehicleModelId);
+        const taken = PLAYER_INVENTORY.take(itemId, quantity, sourceVehicleModelId, entryIndex);
+        if (taken.removed > 0) {
+          this.dropWorldItem(
+            itemId,
+            taken.removed,
+            taken.removedEntry?.sourceVehicleModelId ?? sourceVehicleModelId,
+            taken.removedEntry?.partState,
+          );
+        }
       },
 
       tune: (setup: Partial<VehicleSetup>): void => {
@@ -2206,6 +2290,7 @@ export class WorldScene extends Phaser.Scene {
           FIXED_TIMESTEP_SECONDS,
         );
       }
+      const previousGear = vehicle.owned.state.gear;
       const result = stepVehicle(
         vehicle.owned.state,
         vehicleFrame,
@@ -2242,12 +2327,35 @@ export class WorldScene extends Phaser.Scene {
         }
         if (result.telemetry.shift.carstasyAwarded) {
           this.pendingAudioEvents.carstasyLanded = true;
-          this.camera.addImpulseShake(8, 0.28);
+        }
+        const shiftGrade = result.telemetry.shift.carstasyAwarded
+          ? 'carstasy'
+          : result.telemetry.shift.grade;
+        if (shiftGrade !== null) {
+          this.pendingAudioEvents.shiftGrade = shiftGrade;
+          const kick = SHIFT_GRADE_CAMERA_KICK[shiftGrade];
+          if (kick !== undefined) {
+            this.camera.addImpulseShake(kick.amplitudePx, kick.durationS);
+          }
+        }
+        if (result.telemetry.shift.grade === 'rev_match') {
+          this.pendingAudioEvents.revMatched = true;
         }
         if (result.telemetry.gearChanged) {
           this.pendingAudioEvents.gearChanged = true;
+          const nextGear = result.state.gear;
+          this.pendingAudioEvents.shiftDirection =
+            nextGear < 0
+              ? 'reverse'
+              : nextGear === 0
+                ? 'neutral'
+                : nextGear > previousGear
+                  ? 'up'
+                  : 'down';
           if (result.telemetry.gearChangeCrunched) this.pendingAudioEvents.gearCrunched = true;
         }
+        if (result.telemetry.started) this.pendingAudioEvents.engineStarted = true;
+        if (result.telemetry.stopped) this.pendingAudioEvents.engineStopped = true;
         if (result.telemetry.blowOff) this.pendingAudioEvents.blowOff = true;
         if (result.telemetry.stalled) this.pendingAudioEvents.stalled = true;
       }
@@ -2272,6 +2380,11 @@ export class WorldScene extends Phaser.Scene {
     const result = stepAvatar(this.avatar, frame, this.avatarEnvironment());
     this.avatar = result.state;
     this.collectWorldItems();
+
+    // Deterministically cool off-vehicle hot parts (carried in bag or dropped on street) once per sim second.
+    if (this.clock.tick % FIXED_TIMESTEP_HZ === 0) {
+      this.coolStoredParts();
+    }
 
     if (result.telemetry.enteredInterior) void this.enterInterior();
     /*
@@ -2303,6 +2416,7 @@ export class WorldScene extends Phaser.Scene {
       ridden.owned.state.engineRunning = true;
       ridden.owned.state.electricalOn = true;
       ridden.owned.state.engineRpm = ridden.owned.simModel.engine.idleRpm;
+      this.pendingAudioEvents.engineStarted = true;
     }
 
     // Getting out leaves the car where it stands rather than idling away without a
@@ -2312,10 +2426,16 @@ export class WorldScene extends Phaser.Scene {
       ridden.owned.state.targetLateralM = ridden.owned.state.lateralM;
     }
 
-    // Taking the wheel of a cold car snaps the camera rather than sweeping the length
-    // of the street to reach it.
-    if (before !== this.avatar.state && this.avatar.state === PlayerState.Entering) {
-      this.camera.snapTo(this.cameraTarget());
+    // Vehicle door open/close foley on entering or exiting a car.
+    if (before !== this.avatar.state) {
+      if (this.avatar.state === PlayerState.Entering) {
+        this.vehicleFoley?.setMasterLevel(effectiveSfxGain(getPlayerSettings()));
+        this.vehicleFoley?.triggerVehicleDoor('enter');
+        this.camera.snapTo(this.cameraTarget());
+      } else if (this.avatar.state === PlayerState.Exiting) {
+        this.vehicleFoley?.setMasterLevel(effectiveSfxGain(getPlayerSettings()));
+        this.vehicleFoley?.triggerVehicleDoor('exit');
+      }
     }
 
     // Reached with the interior clamp already applied above, so a door right at an
@@ -3102,6 +3222,17 @@ export class WorldScene extends Phaser.Scene {
       hudTopPx(),
       deltaSeconds,
     );
+    if (this.vehicleFoley !== null) {
+      this.vehicleFoley.setMasterLevel(effectiveSfxGain(getPlayerSettings()));
+      const shakeFactor = inside ? 0 : Math.min(1, Math.hypot(view.shakeX, view.shakeY) / 10);
+      this.vehicleFoley.updateWind(
+        inside ? 0 : view.wind,
+        shakeFactor,
+        target.velocityMs,
+        inside,
+        deltaSeconds,
+      );
+    }
     this.elapsedSeconds += deltaSeconds;
     /*
      * Every frame, because the light moves every frame now. It is not the per-second
@@ -3222,7 +3353,7 @@ export class WorldScene extends Phaser.Scene {
       this.vehicleAudio = new VehicleAudio(
         this,
         ridden.owned.build,
-        engineManifest as EngineAudioManifest,
+        powertrainCatalog as PowertrainAudioCatalog,
       );
       this.vehicleAudio.create();
       this.voicedVehicleId = ridden.id;
@@ -3233,6 +3364,7 @@ export class WorldScene extends Phaser.Scene {
     const skid = ridden.view.skidding;
     const events = this.pendingAudioEvents;
     this.pendingAudioEvents = {};
+    const dirState = ridden.owned.state.direction;
     this.vehicleAudio?.update(
       {
         state: ridden.owned.state,
@@ -3240,6 +3372,10 @@ export class WorldScene extends Phaser.Scene {
         revLimiterLatched: ridden.owned.state.revLimiterLatched,
         ignitionCranking: ridden.owned.state.ignitionCranking,
         skidding: skid.front || skid.rear,
+        handbrakeHeld: this.lastHandbrakeHeld,
+        turnaroundActive:
+          dirState.turnaroundArcRemainingSeconds > 0 ||
+          dirState.turnaroundSlipRemainingSeconds > 0,
         local: true,
         events,
       },
@@ -3320,7 +3456,21 @@ export class WorldScene extends Phaser.Scene {
       if (Math.abs(item.positionM - this.avatar.positionM) > ITEM_PICKUP_RADIUS_M) continue;
       if (Math.abs(item.lateralM - this.avatar.lateralM) > ITEM_PICKUP_RADIUS_M) continue;
 
-      const result = PLAYER_INVENTORY.add(item.itemId, item.quantity, item.sourceVehicleModelId);
+      const cooledState =
+        item.partState !== undefined && hasPart(item.itemId)
+          ? coolPartState(
+              item.partState,
+              getPart(item.itemId).slot,
+              this.ambientTemperatureC(),
+              this.clock.tick,
+            )
+          : item.partState;
+      const result = PLAYER_INVENTORY.add(
+        item.itemId,
+        item.quantity,
+        item.sourceVehicleModelId,
+        cooledState,
+      );
       if (result.added === 0) {
         this.overlay?.say('Your hands are full.');
         return;
@@ -3335,13 +3485,35 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  /** Passively cool carried & dropped thermal parts toward the current area ambient temperature. */
+  private coolStoredParts(): void {
+    const ambientC = this.ambientTemperatureC();
+    const tick = this.clock.tick;
+    PLAYER_INVENTORY.coolParts(ambientC, tick);
+    for (let i = 0; i < this.items.length; i++) {
+      const item = this.items[i]!;
+      if (item.partState?.temperatureC === undefined || !hasPart(item.itemId)) continue;
+      const cooled = coolPartState(item.partState, getPart(item.itemId).slot, ambientC, tick);
+      if (cooled === item.partState) continue;
+      if (hasNotablePartState(cooled, ambientC) && cooled !== undefined) {
+        item.partState = cooled;
+      } else {
+        delete item.partState;
+      }
+    }
+  }
+
   /** Put something on the ground where the player is standing. */
   private dropWorldItem(
     itemId: ItemId,
     quantity: number,
     sourceVehicleModelId?: VehicleModelId,
+    partState?: PartState,
   ): void {
     const at = this.dropPosition();
+    const preservedState = hasNotablePartState(partState, this.ambientTemperatureC())
+      ? { ...partState! }
+      : undefined;
     const dropped: WorldItem = {
       id: `world_item_${worldItemSequence++}`,
       itemId,
@@ -3352,6 +3524,7 @@ export class WorldScene extends Phaser.Scene {
       lateralM: at.lateralM,
       droppedAtTick: this.clock.tick,
       ...(sourceVehicleModelId !== undefined ? { sourceVehicleModelId } : {}),
+      ...(preservedState !== undefined ? { partState: preservedState } : {}),
     };
     this.items.push(dropped);
   }

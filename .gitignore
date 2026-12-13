@@ -21,6 +21,7 @@ assets/**/*.atlas.png
 assets/**/*.atlas.json
 assets/atlases/
 assets/.forge-cache/
+tools/**/.cache/
 
 # Large source project files stay local unless explicitly LFS-tracked
 source/**/*.aseprite~
