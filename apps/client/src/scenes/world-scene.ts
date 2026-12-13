@@ -2422,24 +2422,24 @@ export class WorldScene extends Phaser.Scene {
             result.state.carstasyRewardSeconds,
             FIXED_TIMESTEP_SECONDS,
           );
+          if (result.telemetry.shift.carstasyAwarded) {
+            this.pendingAudioEvents.carstasyLanded = true;
+          }
+          const shiftGrade = result.telemetry.shift.carstasyAwarded
+            ? 'carstasy'
+            : result.telemetry.shift.grade;
+          if (shiftGrade !== null) {
+            this.pendingAudioEvents.shiftGrade = shiftGrade;
+            const kick = SHIFT_GRADE_CAMERA_KICK[shiftGrade];
+            if (kick !== undefined) {
+              this.camera.addImpulseShake(kick.amplitudePx, kick.durationS);
+            }
+          }
+          if (result.telemetry.shift.grade === 'rev_match') {
+            this.pendingAudioEvents.revMatched = true;
+          }
         } else {
           this.shiftCoaching.reset();
-        }
-        if (result.telemetry.shift.carstasyAwarded) {
-          this.pendingAudioEvents.carstasyLanded = true;
-        }
-        const shiftGrade = result.telemetry.shift.carstasyAwarded
-          ? 'carstasy'
-          : result.telemetry.shift.grade;
-        if (shiftGrade !== null) {
-          this.pendingAudioEvents.shiftGrade = shiftGrade;
-          const kick = SHIFT_GRADE_CAMERA_KICK[shiftGrade];
-          if (kick !== undefined) {
-            this.camera.addImpulseShake(kick.amplitudePx, kick.durationS);
-          }
-        }
-        if (result.telemetry.shift.grade === 'rev_match') {
-          this.pendingAudioEvents.revMatched = true;
         }
         if (result.telemetry.gearChanged) {
           this.pendingAudioEvents.gearChanged = true;

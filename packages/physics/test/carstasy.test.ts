@@ -603,6 +603,58 @@ describe('realism and exploit regressions', () => {
     expect(sawMiss).toBe(CarstasyMiss.HitRevLimiter);
   });
 
+  it('clears the rev-limiter lockout once the driver lifts off and RPM drops cleanly back into the shift band', () => {
+    const ratio2 = resolveTotalRatio(model.transmission, 2);
+    let state = createVehicleSimState(model, {
+      gear: 2,
+      clutchEngagement: 1,
+      engineRpm: model.engine.redlineRpm - 100,
+      wheelAngularVelocity: wheelOmegaForEngineRpm(model.engine.redlineRpm - 100, ratio2),
+      velocityMs:
+        wheelOmegaForEngineRpm(model.engine.redlineRpm - 100, ratio2) * model.tyres.radiusM,
+      tyreTemperatureC: model.thermal.tyreOptimalC,
+    });
+
+    // Hit the rev limiter past the grace window so lockout latches.
+    for (let i = 0; i < 90 && !state.gearHitRevLimiter; i++) {
+      state = stepVehicle(state, frame({ throttle: 1 }), model, DRY_ASPHALT_ENVIRONMENT, DT).state;
+    }
+    expect(state.gearHitRevLimiter).toBe(true);
+
+    // Lift off and wait until RPM drops cleanly back into the green powerband (well above 75% redline).
+    const band = powerbandShiftWindow(model, 2);
+    for (let i = 0; i < 240 && state.gearHitRevLimiter; i++) {
+      state = stepVehicle(state, frame({ throttle: 0 }), model, DRY_ASPHALT_ENVIRONMENT, DT).state;
+    }
+    expect(state.gearHitRevLimiter).toBe(false);
+    expect(state.revLimiterLatched).toBe(false);
+    expect(state.engineRpm).toBeGreaterThan(model.engine.redlineRpm * 0.75);
+    expect(state.engineRpm).toBeGreaterThanOrEqual(band.lowRpm);
+
+    // Now upshift cleanly — must NOT grade Bad / HitRevLimiter.
+    state = stepVehicle(
+      state,
+      frame({ throttle: 1, shiftUp: true }),
+      model,
+      DRY_ASPHALT_ENVIRONMENT,
+      DT,
+    ).state;
+    let graded: ShiftGrade | null = null;
+    let miss: CarstasyMiss | null = null;
+    for (let i = 0; i < 60; i++) {
+      const res = stepVehicle(state, frame({ throttle: 1 }), model, DRY_ASPHALT_ENVIRONMENT, DT);
+      state = res.state;
+      if (res.telemetry.shift.grade !== null) {
+        graded = res.telemetry.shift.grade;
+        miss = res.telemetry.shift.carstasyMissReason;
+        break;
+      }
+    }
+    expect(graded).not.toBeNull();
+    expect(graded).not.toBe(ShiftGrade.Bad);
+    expect(miss).not.toBe(CarstasyMiss.HitRevLimiter);
+  });
+
   it('maintains a human-scale minimum time window when RPM climbs rapidly on high-power builds', () => {
     const gearWin = carstasyWindowForGear(model, 2);
     // 180 rpm below centre is outside the static ±102 rpm clutchless bullseye at low climb rate,

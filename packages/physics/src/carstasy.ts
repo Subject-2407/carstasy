@@ -29,7 +29,7 @@
 
 import { NEUTRAL_GEAR } from '@carstasy/shared-types';
 import type { GearIndex, InputFrame, VehicleModel } from '@carstasy/shared-types';
-import { sampleWideOpenTorque } from './engine.js';
+import { REV_LIMITER_RELEASE_BAND_RPM, sampleWideOpenTorque } from './engine.js';
 import {
   resolveTotalRatio,
   transmissionCarstasyRecoveryScale,
@@ -52,6 +52,14 @@ export const SHIFT_CLUTCH_USED_THRESHOLD = 0.35;
  * while holding or bouncing on fuel cut still disqualifies Carstasy and grades `Bad`.
  */
 export const REV_LIMITER_GRACE_SECONDS = 0.08;
+
+/**
+ * RPM margin below `redlineRpm` at which a latched rev-limiter lockout clears once fuel cut
+ * has released. Sits cleanly below `REV_LIMITER_RELEASE_BAND_RPM` so WOT fuel-cut bouncing
+ * can never clear the lockout, while lifting off and letting RPM drop back into the green
+ * powerband or normal range clears it promptly.
+ */
+export const REV_LIMITER_CLEAR_MARGIN_RPM = REV_LIMITER_RELEASE_BAND_RPM + 100;
 
 /**
  * Minimum real-time duration (seconds) of the Carstasy RPM bullseye when RPM is climbing
@@ -162,18 +170,41 @@ export function carstasyWindowForGear(
 }
 
 /**
+ * Dynamic half-width extension (rpm) added when engine RPM is climbing rapidly so shift
+ * windows stay human-scale on high-power builds. Zero when `rpmRatePerSecond <= 0`.
+ */
+export function dynamicShiftHalfWidthRpm(
+  model: VehicleModel,
+  rpmRatePerSecond: number,
+): number {
+  const climbRate = Math.max(0, rpmRatePerSecond);
+  return Math.min(
+    model.engine.redlineRpm * MAX_DYNAMIC_RPM_EXTENSION_FRACTION,
+    climbRate * (MIN_CARSTASY_WINDOW_SECONDS * 0.5),
+  );
+}
+
+/**
  * The broader everyday powerband shift zone shown as green on the HUD.
  *
- * Covers everyday `Good` and `Perfect` shifts (`2×` the unscaled baseline RPM tolerance,
+ * Covers everyday `Good` and `Perfect` shifts (`2×` the effective baseline RPM tolerance,
  * clamped below redline) without revealing the exact unmarked Carstasy bullseye inside it.
+ * Passing `rpmRatePerSecond` includes the same dynamic climb-rate widening used by shift
+ * grading so callers (such as Auto transmission assist) stay in exact agreement.
  */
 export function powerbandShiftWindow(
   model: VehicleModel,
   fromGear?: GearIndex,
+  rpmRatePerSecond = 0,
 ): ShiftRpmWindow {
   const { redlineRpm, idleRpm } = model.engine;
   const base = carstasyWindowForGear(model, fromGear);
-  const broadTol = redlineRpm * model.carstasy.rpmToleranceFraction * 2;
+  const baseTol = Math.max(
+    1,
+    redlineRpm * model.carstasy.rpmToleranceFraction,
+    dynamicShiftHalfWidthRpm(model, rpmRatePerSecond),
+  );
+  const broadTol = baseTol * 2;
   return {
     centreRpm: base.centreRpm,
     lowRpm: Math.max(idleRpm + 200, base.centreRpm - broadTol),
@@ -261,11 +292,7 @@ export function evaluateShiftAndCarstasy(
     state.shiftFromGear >= 2 && state.gear >= 1 && state.gear < state.shiftFromGear;
   const activeWindow = carstasyWindowForGear(model, isUpshift ? state.shiftFromGear : undefined);
   const isMoving = state.engineRunning && Math.abs(state.velocityMs) >= 1.0;
-  const climbRate = Math.max(0, state.rpmRateAtShift);
-  const minHalfRpmFromTime = Math.min(
-    model.engine.redlineRpm * MAX_DYNAMIC_RPM_EXTENSION_FRACTION,
-    climbRate * (MIN_CARSTASY_WINDOW_SECONDS * 0.5),
-  );
+  const minHalfRpmFromTime = dynamicShiftHalfWidthRpm(model, state.rpmRateAtShift);
   const effectiveCarstasyHalfRpm = Math.max(
     activeWindow.highRpm - activeWindow.centreRpm,
     minHalfRpmFromTime,

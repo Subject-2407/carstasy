@@ -8,7 +8,13 @@ import {
   VehicleMotionState,
   type VehicleModel,
 } from '@carstasy/shared-types';
-import { FIXED_TIMESTEP_SECONDS, VEHICLE_SEDAN_001 } from '@carstasy/game-data';
+import {
+  FIXED_TIMESTEP_SECONDS,
+  VEHICLE_SEDAN_001,
+  fitPart,
+  getPart,
+  resolveVehicleBuild,
+} from '@carstasy/game-data';
 import {
   createVehicleSimState,
   DRY_ASPHALT_ENVIRONMENT,
@@ -351,5 +357,58 @@ describe('AutoTransmissionDriver', () => {
     const res = stepVehicle(dryState, applied, manualCar, DRY_ASPHALT_ENVIRONMENT);
     expect(res.state.engineRunning).toBe(false);
     expect(res.telemetry.energyStarved).toBe(true);
+  });
+
+  it('caps upshifts at Normal (never Good, Perfect, or Carstasy) on high-spec modified builds', () => {
+    const gearboxIds = ['part_gearbox_sequential', 'part_gearbox_race'] as const;
+    for (const gearboxId of gearboxIds) {
+      let loadout = VEHICLE_SEDAN_001.stockParts;
+      for (const partId of [
+        'part_engine_5_0_v8',
+        'part_engine_internals_billet',
+        'part_fuel_system_competition',
+        'part_ecu_aggressive_tune',
+        'part_forced_induction_twin_turbo',
+        'part_intercooler_race',
+        'part_drivetrain_awd',
+        'part_differential_race_lsd',
+        'part_clutch_race_triple',
+        gearboxId,
+      ]) {
+        loadout = fitPart(loadout, getPart(partId));
+      }
+      const highSpecModel = resolveVehicleBuild(VEHICLE_SEDAN_001, loadout).model;
+      const driver = new AutoTransmissionDriver();
+      let state = createVehicleSimState(highSpecModel, {
+        gear: NEUTRAL_GEAR,
+        engineRpm: highSpecModel.engine.idleRpm,
+        velocityMs: 0,
+        tyreTemperatureC: highSpecModel.thermal.tyreOptimalC,
+      });
+
+      const grades: ShiftGrade[] = [];
+      let carstasyCount = 0;
+
+      for (let tick = 1; tick <= 60 * 12; tick++) {
+        const raw = { ...NEUTRAL_INPUT_FRAME, seq: tick, tick, throttle: 1 };
+        const applied = driver.apply(raw, state, highSpecModel, true, DT);
+        const res = stepVehicle(state, applied, highSpecModel, DRY_ASPHALT_ENVIRONMENT);
+        state = res.state;
+        if (res.telemetry.shift.carstasyAwarded) carstasyCount++;
+        if (res.telemetry.shift.grade !== null) grades.push(res.telemetry.shift.grade);
+        expect(
+          state.engineRunning,
+          `${gearboxId} tick ${tick} gear=${state.gear} rpm=${Math.round(state.engineRpm)} v=${state.velocityMs.toFixed(2)} clu=${state.clutchEngagement.toFixed(2)} stalled=${res.telemetry.stalled} starved=${res.telemetry.energyStarved}`,
+        ).toBe(true);
+      }
+
+      expect(carstasyCount).toBe(0);
+      expect(grades.length).toBeGreaterThanOrEqual(3);
+      for (const grade of grades) {
+        expect(grade, `gearbox ${gearboxId} produced ${grade}`).not.toBe(ShiftGrade.Good);
+        expect(grade, `gearbox ${gearboxId} produced ${grade}`).not.toBe(ShiftGrade.Perfect);
+        expect(grade, `gearbox ${gearboxId} produced ${grade}`).not.toBe(ShiftGrade.Carstasy);
+      }
+    }
   });
 });

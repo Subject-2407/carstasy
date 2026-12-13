@@ -26,7 +26,7 @@ import {
   CLUTCH_CLOSED_THRESHOLD,
   REVERSE_ENGAGE_MAX_SPEED_MS,
   SHIFT_CLUTCH_USED_THRESHOLD,
-  carstasyWindow,
+  carstasyWindowForGear,
   forwardSpeedMs,
   powerbandShiftWindow,
   projectShiftRpm,
@@ -124,7 +124,7 @@ function computeAntiStallClutch(
 
   // Engine speed dipping near idle in any gear: protect against stall immediately.
   if (state.engineRpm < idleRpm + 280) {
-    if (frame.throttle < 0.05) return 1;
+    if (frame.throttle < 0.05 || absSpeed < 1.0) return 1;
     const progress = clamp01((state.engineRpm - (idleRpm + 180)) / 850);
     return clamp01(1 - progress);
   }
@@ -135,7 +135,10 @@ function computeAntiStallClutch(
     (isLowGear && absSpeed < 3.5 && frame.throttle >= 0.05) ||
     (signedSyncRpm < idleRpm + 200 && frame.throttle >= 0.05)
   ) {
-    const rpmProgress = clamp01((state.engineRpm - (idleRpm + 150)) / 950);
+    // High-capacity race clutches bite hard even at low engagement; let revs build above
+    // idle before feeding torque into stationary wheels.
+    const launchFloorRpm = idleRpm + (absSpeed < 1.0 ? 450 : 150);
+    const rpmProgress = clamp01((state.engineRpm - launchFloorRpm) / 950);
     return clamp01(1 - rpmProgress);
   }
 
@@ -153,6 +156,8 @@ export class AutoTransmissionDriver {
   private pending: PendingAction = 'none';
   /** When shifting out of Reverse on forward intent, chain `R -> N -> 1` in one declutch. */
   private chainToFirst = false;
+  /** True while releasing a forward upshift (`gear >= 1`) so clutchless shifts stay capped at Normal. */
+  private releasingUpshift = false;
   private cooldownS = 0;
   /**
    * True when the player is holding the opposite-direction pedal to brake down from speed.
@@ -262,8 +267,11 @@ export class AutoTransmissionDriver {
     // Active shift sequence: declutch -> shift -> release.
     if (this.phase === 'declutching') {
       const clutchRequiredForThisShift = needsClutch || needsLaunchClutch;
-      const clutchOpenEnough =
-        !clutchRequiredForThisShift || state.clutchEngagement <= SHIFT_CLUTCH_USED_THRESHOLD;
+      const clutchOpenEnough = !clutchRequiredForThisShift
+        ? true
+        : needsLaunchClutch
+          ? state.clutchEngagement <= 0.05
+          : state.clutchEngagement <= SHIFT_CLUTCH_USED_THRESHOLD;
       // On forward upshifts with a manual clutch, keep a relaxed everyday shift cadence
       // past the Good/Perfect clutch threshold (1.5x) while staying well under Bad (2.5x),
       // so Auto mode only ever produces Normal shifts and leaves Good/Perfect/Carstasy to
@@ -284,6 +292,7 @@ export class AutoTransmissionDriver {
           this.pending = 'up';
         } else {
           this.chainToFirst = false;
+          this.releasingUpshift = action === 'up' && state.gear >= 1;
           this.phase = 'releasing';
           this.pending = 'none';
         }
@@ -318,11 +327,20 @@ export class AutoTransmissionDriver {
       const shiftSettled =
         state.shiftActuationRemainingSeconds <= 0 &&
         state.clutchEngagement >= CLUTCH_CLOSED_THRESHOLD;
+      // On clutchless forward upshifts, ease throttle slightly until shift actuation settles
+      // so high-spec modified builds (where wheelspin, cooldown, or rapid RPM climb can push
+      // `rpmAtShift` into the dynamic powerband/perfect window) remain capped at Normal.
+      const throttle =
+        !needsClutch && this.releasingUpshift && !shiftSettled
+          ? Math.min(effectiveFrame.throttle, model.carstasy.minThrottleOnEngage * 0.75)
+          : effectiveFrame.throttle;
       if (antiStallClutch > PEDAL_ACTIVE_THRESHOLD || shiftSettled) {
         this.phase = 'idle';
+        this.releasingUpshift = false;
       }
       return {
         ...effectiveFrame,
+        throttle,
         clutch: antiStallClutch,
         shiftUp: false,
         shiftDown: false,
@@ -362,14 +380,20 @@ export class AutoTransmissionDriver {
         effectiveFrame.brake < PEDAL_ACTIVE_THRESHOLD &&
         state.clutchEngagement >= CLUTCH_CLOSED_THRESHOLD
       ) {
-        const win = carstasyWindow(model);
-        const powerband = powerbandShiftWindow(model);
-        const cruiseRpm = idleRpm + (win.lowRpm - idleRpm) * 0.56;
+        const win = carstasyWindowForGear(model, state.gear);
+        const powerband = powerbandShiftWindow(model, state.gear, state.engineRpmRatePerSecond);
+        const climbLeadRpm = Math.max(0, state.engineRpmRatePerSecond) * dt * 2;
         // On a clutchless gearbox Auto mode cannot dawdle on a clutch pedal to keep the
-        // grade Normal, so cap brisk upshifts just below the powerband threshold and leave
-        // Good / Perfect / Carstasy to manual +/- control.
-        const briskCap = needsClutch ? win.lowRpm - 200 : powerband.lowRpm - 100;
-        const briskRpm = Math.max(cruiseRpm + 250, briskCap);
+        // grade Normal, so cap brisk upshifts below this gear's dynamic powerband threshold
+        // and leave Good / Perfect / Carstasy to manual +/- control.
+        const briskCap = needsClutch
+          ? win.lowRpm - 200
+          : powerband.lowRpm - 100 - climbLeadRpm;
+        const briskRpm = Math.max(idleRpm + 400, briskCap);
+        const cruiseRpm = Math.max(
+          idleRpm + 250,
+          Math.min(briskRpm, idleRpm + (win.lowRpm - idleRpm) * 0.56),
+        );
         const throttleFactor = clamp01((effectiveFrame.throttle - 0.15) / 0.75);
         const upshiftRpm = cruiseRpm + (briskRpm - cruiseRpm) * throttleFactor;
 
@@ -440,6 +464,7 @@ export class AutoTransmissionDriver {
     this.phase = 'idle';
     this.pending = 'none';
     this.chainToFirst = false;
+    this.releasingUpshift = false;
     this.brakingFromOpposite = false;
     this.directionHoldS = 0;
   }
