@@ -12,6 +12,7 @@ import {
   updatePlayerSettings,
   type DrivingLayout,
   type LightingQuality,
+  type MotionBlurQuality,
   type PlayerSettings,
   type SpeedUnit,
   type TransmissionMode,
@@ -90,12 +91,32 @@ export class SettingsPanel {
       (s) => s.speedStreaks,
       (value) => updatePlayerSettings({ speedStreaks: value }),
     );
+    const gfxRows = gfx.root.querySelector('.cst-section__rows') as HTMLElement;
     this.addToggle(
-      gfx.root.querySelector('.cst-section__rows') as HTMLElement,
+      gfxRows,
       'Vignette',
       'Subtle edge shading on the game viewport',
       (s) => s.vignette,
       (value) => updatePlayerSettings({ vignette: value }),
+    );
+    this.addChoices<MotionBlurQuality>(
+      gfxRows,
+      'Motion Blur',
+      'Car-focused horizontal speed blur on passing scenery',
+      [
+        { value: 'off', label: 'Off' },
+        { value: 'low', label: 'Low' },
+        { value: 'high', label: 'High' },
+      ],
+      (s) => s.motionBlur,
+      (value) => updatePlayerSettings({ motionBlur: value }),
+    );
+    this.addToggle(
+      gfxRows,
+      'Anti-Aliasing',
+      'Smooths edges when zoomed out or at fractional browser zoom',
+      (s) => s.edgeSmoothing,
+      (value) => updatePlayerSettings({ edgeSmoothing: value }),
     );
 
     const hud = new Section(this.panel.body, 'HUD', true);

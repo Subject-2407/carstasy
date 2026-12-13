@@ -133,13 +133,20 @@ import type {
 } from '@carstasy/shared-types';
 import { createFixedStep } from '@carstasy/utilities';
 
-import { FollowCamera, zoomHeadroomPx, zoomOverscanPx } from '../game/camera.js';
+import {
+  FollowCamera,
+  impactCameraShakeFor,
+  zoomHeadroomPx,
+  zoomOverscanPx,
+} from '../game/camera.js';
 import type { CameraState } from '../game/camera.js';
 import { handoffTarget } from '../game/camera-handoff.js';
 import type { CameraMode, CameraTarget } from '../game/camera.js';
 import { loadCameraMode, saveCameraMode } from '../game/camera-mode-store.js';
 import { SpeedStreaks } from '../world/speed-streaks.js';
 import { ScreenVignette } from '../world/screen-vignette.js';
+import { CameraPostFxController } from '../world/camera-postfx.js';
+import { computePresentationScale } from '../world/camera-postfx-math.js';
 import { ChunkStreamer } from '../game/chunk-stream.js';
 import { InteriorLoader } from '../game/interior-loader.js';
 import { ObjectPool } from '../game/object-pool.js';
@@ -654,6 +661,7 @@ export class WorldScene extends Phaser.Scene {
   private readonly camera = new FollowCamera({ floorY: hudTopPx });
   private streaks!: SpeedStreaks;
   private vignette!: ScreenVignette;
+  private cameraPostFx!: CameraPostFxController;
   /** Free look latched on from the toolbar. The right mouse button holds it on as well. */
   private freeLookLatched = false;
   /** The right mouse button is down, having been pressed on the game. */
@@ -871,7 +879,9 @@ export class WorldScene extends Phaser.Scene {
               .setBlendMode(Phaser.BlendModes.NORMAL)
               .setTint(0xffffff)
               .setFlipX(false)
-              .setFlipY(false),
+              .setFlipY(false)
+              .setTilePosition(0, 0)
+              .setTileScale(1, 1),
           dispose: (tile) => tile.destroy(),
           /*
            * Sized for the *resident set*, not for a screenful.
@@ -970,6 +980,7 @@ export class WorldScene extends Phaser.Scene {
     this.prompt = new InteractionPrompt(this);
     this.streaks = new SpeedStreaks(this);
     this.vignette = new ScreenVignette(this);
+    this.cameraPostFx = new CameraPostFxController(this);
     this.drivingVfx = new DrivingVfx(this, gameplay.container);
     this.vehicleFoley = new WorldVehicleFoley(this);
 
@@ -1040,6 +1051,7 @@ export class WorldScene extends Phaser.Scene {
       this.prompt.destroy();
       this.streaks.destroy();
       this.vignette.destroy();
+      this.cameraPostFx.destroy();
       this.drivingVfx.destroy();
       this.parallax.destroy();
       this.worldItems.destroy();
@@ -2847,7 +2859,9 @@ export class WorldScene extends Phaser.Scene {
           this.pendingImpacts.push({ xM: midX, lateralM: midLat, altitudeM: midAlt, severity });
           const riddenId = this.avatar.vehicleId;
           if (a.id === riddenId || b.id === riddenId) {
-            this.camera.addImpulseShake(Math.max(3, severity * 10), 0.22);
+            const shake = impactCameraShakeFor(severity);
+            this.camera.addImpulseShake(shake.amplitudePx, shake.durationS);
+            this.vignette.triggerImpact(severity);
             this.pendingAudioEvents.collisionSeverity = Math.max(
               this.pendingAudioEvents.collisionSeverity ?? 0,
               severity,
@@ -3339,7 +3353,38 @@ export class WorldScene extends Phaser.Scene {
       deltaSeconds,
     );
     this.vignette.setVisible(settings.vignette);
-    this.vignette.update(screenView, floorY, inside ? 0 : view.wind);
+    this.vignette.update(screenView, floorY, inside ? 0 : view.wind, deltaSeconds);
+
+    const ridden = this.riddenVehicle();
+    const surface = renderSurface();
+    const focusCamera: CameraSnapshot = inside
+      ? { targetX: scrollX, targetY: 0, scrollX, scrollY: 0 }
+      : { targetX: view.targetX, targetY: 0, scrollX: view.scrollX, scrollY: 0 };
+    const carFocusPos = localPositionOnCamera(
+      { xM: target.positionM, lateralM: 0, altitudeM: target.altitudeM },
+      focusCamera,
+    );
+    this.cameraPostFx.update({
+      view: screenView,
+      surfaceW: surface.width,
+      surfaceH: surface.height,
+      presentationScale: computePresentationScale(
+        surface.displayWidth,
+        surface.width,
+        typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+      ),
+      hudTopPx: floorY,
+      horizonY: this.skyHorizonPx(),
+      groundY: this.groundY,
+      velocityMs: target.velocityMs,
+      carFocusX: carFocusPos.x - scrollX,
+      carFocusY: target.screenYPx ?? floorY * 0.75,
+      motionBlur: settings.motionBlur,
+      edgeSmoothing: settings.edgeSmoothing,
+      carstasyActive:
+        ridden !== null && this.shiftCoaching.isCarstasyActive(ridden.owned.state.carstasyRewardSeconds),
+      inside,
+    });
     if (this.vehicleFoley !== null) {
       this.vehicleFoley.setMasterLevel(effectiveSfxGain(getPlayerSettings()));
       const shakeFactor = inside ? 0 : Math.min(1, Math.hypot(view.shakeX, view.shakeY) / 10);
