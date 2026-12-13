@@ -65,17 +65,24 @@ import {
 import type { GenerationProfile, LightingProfile } from '@carstasy/game-data';
 import {
   DRY_ASPHALT_ENVIRONMENT,
+  VEHICLE_DOOR_BOARDING_REACH_M,
   VEHICLE_LATERAL_EXTENT_M,
+  avatarCollisionBody,
   createAvatarSimState,
   bestSlipstreamFraction,
   createVehicleSimState,
-  disembarkPosition,
+  isOnFoot,
   isRiding,
   resolveBoarding,
+  resolveDisembarkPosition,
+  resolveGroundPlaneCollision,
   resolveVehicleCollision,
   stepAvatar,
   stepVehicle,
   transmissionCanStall,
+  vehicleCollisionBody,
+  vehicleDoorOffsetM,
+  vehicleSeatOffsetM,
 } from '@carstasy/physics';
 import type {
   AvatarEnvironment,
@@ -1926,30 +1933,51 @@ export class WorldScene extends Phaser.Scene {
     this.boardingOffer = resolveBoarding(
       { positionM: this.avatar.positionM, lateralM: this.avatar.lateralM },
       this.boardableVehicles(),
+      { reachM: VEHICLE_DOOR_BOARDING_REACH_M },
     );
 
-    // Beside whichever car is actually being left, not just any parked one — or,
-    // when the area has no vehicle to describe at all (i10), nowhere to disembark
-    // *to*, so the avatar's own position stands in.
+    // Beside the driver's seat of whichever car is actually being left (falling back to
+    // opposite side, diagonals, or nearest empty space if blocked by cars or road edges).
     const described = this.describedVehicle();
+    const surfaceMinM = path?.startM ?? 0;
+    const surfaceMaxM = path?.endM ?? this.definition.area.widthM;
     const beside =
       described === null
         ? { positionM: this.avatar.positionM, lateralM: this.avatar.lateralM }
-        : disembarkPosition(described.owned.state);
-    // Put the player down on a pavement beside the car, not in the lane it is parked in.
-    const pavement = pathAt(this.definition, beside.positionM, beside.lateralM);
+        : resolveDisembarkPosition(
+            {
+              positionM: described.owned.state.positionM,
+              lateralM: described.owned.state.lateralM,
+              altitudeM: described.owned.state.altitudeM,
+              facing: described.owned.state.facing,
+              bodyLengthM: described.owned.simModel.chassis.bodyLengthM,
+              driverSeatOffsetM: vehicleSeatOffsetM(described.owned.simModel.sprite),
+              ...(described.owned.simModel.driverSide !== undefined
+                ? { driverSide: described.owned.simModel.driverSide }
+                : {}),
+            },
+            this.vehicles.map((v) =>
+              vehicleCollisionBody(v.owned.state, v.owned.simModel.chassis, { pedestrian: true }),
+            ),
+            {
+              minX: surfaceMinM,
+              maxX: surfaceMaxM,
+              minLateral: band.minM ?? Number.NEGATIVE_INFINITY,
+              maxLateral: band.maxM ?? Number.POSITIVE_INFINITY,
+            },
+          );
 
     return {
       // Off a pavement the whole area is walkable along x; the road has no ends.
-      surfaceMinM: path?.startM ?? 0,
-      surfaceMaxM: path?.endM ?? this.definition.area.widthM,
+      surfaceMinM,
+      surfaceMaxM,
       depthMinM: band.minM,
       depthMaxM: band.maxM,
       vehicleInReach: this.boardingOffer?.vehicleId ?? null,
       seatInReach: this.boardingOffer?.role ?? null,
       interiorInReach: door?.entrance.interiorId ?? null,
       disembarkM: beside.positionM,
-      disembarkY: pavement?.centreY ?? beside.lateralM,
+      disembarkY: beside.lateralM,
     };
   }
 
@@ -2056,6 +2084,8 @@ export class WorldScene extends Phaser.Scene {
       id: vehicle.id,
       positionM: vehicle.owned.state.positionM,
       lateralM: vehicle.owned.state.lateralM,
+      doorOffsetM: vehicleDoorOffsetM(vehicle.owned.simModel.sprite),
+      facing: vehicle.owned.state.facing,
       seats: vehicle.owned.simModel.seats,
       occupancy:
         this.avatar.vehicleId === vehicle.id && isRiding(this.avatar.state)
@@ -2444,6 +2474,7 @@ export class WorldScene extends Phaser.Scene {
     const before = this.avatar.state;
     const result = stepAvatar(this.avatar, frame, this.avatarEnvironment());
     this.avatar = result.state;
+    this.resolveAvatarVehicleCollisions();
     this.collectWorldItems();
 
     // Deterministically cool off-vehicle hot parts (carried in bag or dropped on street) once per sim second.
@@ -2785,8 +2816,8 @@ export class WorldScene extends Phaser.Scene {
         const b = this.vehicles[j] as VehicleInstance;
         // Each car's *own* chassis: mass and body length are build-dependent now, and a
         // stripped shell being shoved by a truck should not be resolved as two saloons.
-        const bodyA = { ...a.owned.state, ...a.owned.simModel.chassis };
-        const bodyB = { ...b.owned.state, ...b.owned.simModel.chassis };
+        const bodyA = vehicleCollisionBody(a.owned.state, a.owned.simModel.chassis);
+        const bodyB = vehicleCollisionBody(b.owned.state, b.owned.simModel.chassis);
         const result = resolveVehicleCollision(bodyA, bodyB);
         if (!result.collided) continue;
         a.owned.state.positionM += result.separationA;
@@ -2819,6 +2850,28 @@ export class WorldScene extends Phaser.Scene {
           }
         }
       }
+    }
+  }
+
+  /**
+   * Solid ground-plane collisions between an on-foot avatar and every vehicle in the
+   * area, so walking into a car's bumper or side blocks cleanly instead of clipping.
+   */
+  private resolveAvatarVehicleCollisions(): void {
+    if (this.activeInterior !== null || !isOnFoot(this.avatar.state)) return;
+    for (const vehicle of this.vehicles) {
+      const avatarBody = avatarCollisionBody(this.avatar);
+      const vehicleBody = vehicleCollisionBody(vehicle.owned.state, vehicle.owned.simModel.chassis, {
+        pedestrian: true,
+      });
+      const resolved = resolveGroundPlaneCollision(avatarBody, vehicleBody);
+      if (!resolved.collided) continue;
+      this.avatar.positionM += resolved.separationX;
+      if (resolved.separationLateral !== 0) {
+        this.avatar.lateralM += resolved.separationLateral;
+        this.avatar.targetLateralM = this.avatar.lateralM;
+      }
+      this.avatar.velocityMs = resolved.velocityMs;
     }
   }
 
