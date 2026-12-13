@@ -85,6 +85,12 @@ import { shadowAlphaFor, shadowLiftScale } from './ground-shadow.js';
 import { ensureHeadlightBeamForTexture } from './light-textures.js';
 import type { HeadlightBeamProfile } from './light-textures.js';
 import { wheelTextureKey } from './wheel-motion.js';
+import {
+  advanceTurnTransition,
+  createTurnTransitionState,
+  evaluateTurnTransition,
+} from './turn-transition.js';
+import type { TurnTransitionPose, TurnTransitionState } from './turn-transition.js';
 
 /** White. What a tint means when nothing is tinting. */
 const NO_TINT = 0xffffff;
@@ -271,6 +277,9 @@ export class VehicleView {
   private soot = 0;
   private visible = true;
   private headlightBeam: HeadlightBeamProfile | null = null;
+  private turnTransition: TurnTransitionState | null = null;
+  private pendingTurnApexBurst = false;
+  private appliedBodyOffsetY = 0;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -450,6 +459,7 @@ export class VehicleView {
 
     this.applyTints();
     this.applyLights();
+    this.appliedBodyOffsetY = 0;
     this.container.setVisible(this.visible);
     this.shadow?.setVisible(this.visible);
   }
@@ -467,9 +477,43 @@ export class VehicleView {
     this.assemble();
   }
 
-  /** Advance the wheels. On the **sim** clock, not the render clock. */
+  /** Advance the wheels and yaw turn transition. On the **sim** clock, not the render clock. */
   advance(state: VehicleSimState, handbrake: boolean, deltaSeconds: number): void {
     this.wheels?.advance(state, handbrake, deltaSeconds);
+    if (this.turnTransition === null) {
+      this.turnTransition = createTurnTransitionState(state.facing);
+    } else {
+      this.turnTransition = advanceTurnTransition(
+        this.turnTransition,
+        {
+          facing: state.facing,
+          velocityMs: state.velocityMs,
+          turnaroundArcRemainingSeconds: state.direction.turnaroundArcRemainingSeconds,
+          turnaroundSlipRemainingSeconds: state.direction.turnaroundSlipRemainingSeconds,
+          spinTurns: state.direction.spinTurns,
+          spinPhaseTurns: state.direction.spinPhaseTurns,
+        },
+        deltaSeconds,
+      );
+      if (this.turnTransition.apexBurst) {
+        this.pendingTurnApexBurst = true;
+      }
+    }
+  }
+
+  /** Consume a one-shot turn-apex burst flag (true once per facing flip across render frames). */
+  consumeTurnApexBurst(): boolean {
+    if (!this.pendingTurnApexBurst) return false;
+    this.pendingTurnApexBurst = false;
+    return true;
+  }
+
+  /** Current visual yaw transition pose (scale, squat, apex-synced facing, light factor). */
+  get turnPose(): TurnTransitionPose {
+    if (this.turnTransition === null) {
+      return evaluateTurnTransition(createTurnTransitionState());
+    }
+    return evaluateTurnTransition(this.turnTransition);
   }
 
   /**
@@ -499,8 +543,19 @@ export class VehicleView {
    * background that the shared-canvas contract exists to avoid.
    */
   render(x: number, y: number, depth: number, facing: Facing, ground: VehicleGroundPose): void {
-    this.container.setPosition(x, y).setDepth(depth);
-    const flipped = facing === -1;
+    if (this.turnTransition === null) {
+      this.turnTransition = createTurnTransitionState(facing);
+    }
+    const pose = evaluateTurnTransition(this.turnTransition);
+    const visualFacing = pose.visualFacing;
+
+    this.container.setPosition(x, y).setDepth(depth).setScale(pose.scaleX, 1);
+    if (pose.bodyOffsetY !== this.appliedBodyOffsetY) {
+      this.appliedBodyOffsetY = pose.bodyOffsetY;
+      this.applyBodyY();
+    }
+
+    const flipped = visualFacing === -1;
     for (const layer of this.layers) {
       layer.image.setFlipX(flipped);
       layer.glow?.setFlipX(flipped);
@@ -508,7 +563,7 @@ export class VehicleView {
     this.backdrop?.setFlipX(flipped);
     this.cabin?.setFlipX(flipped);
     for (const occupant of this.occupants) occupant.setFlipX(flipped);
-    this.wheels?.render(0, 0, depth, facing);
+    this.wheels?.render(0, 0, depth, visualFacing);
 
     /*
      * The shadow is placed from the ground row, not from the car's. The two are the same
@@ -525,7 +580,23 @@ export class VehicleView {
         this.liftPx = lift;
         this.applyShadowAlpha();
       }
-      this.shadow.setPosition(x, ground.y).setDepth(ground.depth).setFlipX(flipped);
+      this.shadow
+        .setPosition(x, ground.y)
+        .setDepth(ground.depth)
+        .setFlipX(flipped)
+        .setScale(pose.shadowScaleX, 1);
+    }
+  }
+
+  /** Shift bodywork layers vertically for ride height + turn suspension squat while wheels stay grounded. */
+  private applyBodyY(): void {
+    const bodyY = this.bodyDropPx + this.appliedBodyOffsetY;
+    this.backdrop?.setY(bodyY);
+    this.cabin?.setY(bodyY);
+    for (const occupant of this.occupants) occupant.setY(bodyY);
+    for (const layer of this.layers) {
+      layer.image.setY(bodyY);
+      layer.glow?.setY(bodyY);
     }
   }
 

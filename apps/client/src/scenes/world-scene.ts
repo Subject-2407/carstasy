@@ -3746,14 +3746,15 @@ export class WorldScene extends Phaser.Scene {
       );
 
       // Dynamic headlamp cone, road illumination, brake glow, and exhaust flash anchor.
+      const turn = vehicle.view.turnPose;
       this.drivingVfx.syncVehicleLight({
         id: vehicle.id,
         x: renderX,
-        y: renderY,
+        y: renderY + turn.bodyOffsetY,
         groundY: ground.y,
         carDepth,
         groundDepth,
-        facing: vehicle.owned.state.facing,
+        facing: turn.visualFacing,
         headlightBeam: vehicle.view.headlightBeamProfile,
         taillightOffsetPx: vehicle.view.taillightOffsetPx,
         lights: vehicle.view.lightState,
@@ -3761,52 +3762,104 @@ export class WorldScene extends Phaser.Scene {
         ambientTint: this.ambientVehicleTint,
         lightingEnabled,
         particlesEnabled,
+        yawLightFactor: turn.lightFactor,
+        yawScaleX: turn.scaleX,
       });
 
       if (particlesEnabled) {
         const state = vehicle.owned.state;
-        const dir = state.facing === -1 ? -1 : 1;
+        const dir = turn.visualFacing === -1 ? -1 : 1;
 
-        // Brief natural-lit car afterimages while a Carstasy surge is active.
-        if (
+        // Brief natural-lit car afterimages while a Carstasy surge is active,
+        // or a subtle 1–2 frame motion smear right across a whip-turn flip.
+        const carstasyTrail =
           isRiddenCar &&
           this.shiftCoaching.isCarstasyActive(state.carstasyRewardSeconds) &&
-          Math.abs(state.velocityMs) > 3
-        ) {
+          Math.abs(state.velocityMs) > 3;
+        if (carstasyTrail) {
           this.drivingVfx.emitCarstasyAfterimage(
             renderX,
-            renderY + vehicle.view.bodyDropPx,
-            state.facing,
+            renderY + vehicle.view.bodyDropPx + turn.bodyOffsetY,
+            turn.visualFacing,
             carDepth,
             vehicle.view.afterimageLayers,
             deltaSeconds,
+            turn.scaleX,
+          );
+        } else if (turn.smearActive) {
+          this.drivingVfx.emitAfterimage(
+            renderX,
+            renderY + vehicle.view.bodyDropPx + turn.bodyOffsetY,
+            turn.visualFacing,
+            carDepth,
+            vehicle.view.afterimageLayers,
+            deltaSeconds,
+            {
+              intervalS: 0.025,
+              lifeS: 0.1,
+              startAlpha: 0.28,
+              scaleX: turn.scaleX,
+            },
           );
         }
 
-        const wheelHalfSpanPx = metresToPixels(vehicle.owned.simModel.chassis.bodyLengthM / 3);
+        const wheelHalfSpanPx =
+          metresToPixels(vehicle.owned.simModel.chassis.bodyLengthM / 3) * turn.scaleX;
         const speedPxS = state.velocityMs * PIXELS_PER_METER;
+        if (vehicle.view.consumeTurnApexBurst() && Math.abs(state.velocityMs) > 2) {
+          this.drivingVfx.triggerTyreSmokeBurst(
+            renderX - wheelHalfSpanPx * dir,
+            ground.y,
+            speedPxS,
+            effectDepth,
+            3,
+            this.ambientVehicleTint,
+          );
+          this.drivingVfx.triggerTyreSmokeBurst(
+            renderX + wheelHalfSpanPx * dir,
+            ground.y,
+            speedPxS,
+            effectDepth,
+            2,
+            this.ambientVehicleTint,
+          );
+        }
         const skid = vehicle.view.skidding;
         const drivenSlip = Math.abs(state.slipRatio) > 0.15 && Math.abs(state.wheelAngularVelocity) > 2;
         const handbrakeSlide = isRiddenCar && this.lastHandbrakeHeld && Math.abs(state.velocityMs) > 2;
+        const turnScrub = turn.scrubIntensity > 0.25;
 
-        if (skid.front || (drivenSlip && vehicle.owned.simModel.driveType !== 'rwd')) {
+        if (skid.front || turnScrub || (drivenSlip && vehicle.owned.simModel.driveType !== 'rwd')) {
           this.drivingVfx.emitTyreSmoke(
             renderX + wheelHalfSpanPx * dir,
             ground.y,
             speedPxS,
             effectDepth,
-            Math.min(1, Math.abs(state.slipRatio) + 0.3),
+            Math.max(
+              turnScrub ? turn.scrubIntensity * 0.65 : 0,
+              Math.min(1, Math.abs(state.slipRatio) + 0.3),
+            ),
             deltaSeconds,
             this.ambientVehicleTint,
           );
         }
-        if (skid.rear || handbrakeSlide || (drivenSlip && vehicle.owned.simModel.driveType !== 'fwd')) {
+        if (
+          skid.rear ||
+          handbrakeSlide ||
+          turnScrub ||
+          (drivenSlip && vehicle.owned.simModel.driveType !== 'fwd')
+        ) {
           this.drivingVfx.emitTyreSmoke(
             renderX - wheelHalfSpanPx * dir,
             ground.y,
             speedPxS,
             effectDepth,
-            handbrakeSlide ? 0.85 : Math.min(1, Math.abs(state.slipRatio) + 0.3),
+            handbrakeSlide
+              ? 0.85
+              : Math.max(
+                  turnScrub ? turn.scrubIntensity * 0.75 : 0,
+                  Math.min(1, Math.abs(state.slipRatio) + 0.3),
+                ),
             deltaSeconds,
             this.ambientVehicleTint,
           );
