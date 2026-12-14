@@ -211,6 +211,30 @@ export function depthFor(lateralM: number, bias = 0): number {
   return Math.round((lateralM + 32) * 100) + bias;
 }
 
+/**
+ * Depth offset separating flat ground-plane artwork (road asphalt, markings, kerbs,
+ * sidewalks, junction arms, decals) below standing objects (buildings, props, shadows,
+ * cars, avatars).
+ *
+ * Keeping all flat ground surfaces in their own lower band preserves exact relative
+ * stacking (`surface < marking < kerb`, far < near) while allowing road-surface light
+ * reflections to sit cleanly above kerbs and lanes without ever clipping or covering
+ * standing entities.
+ */
+export const GROUND_SURFACE_DEPTH_OFFSET = 1600;
+
+/** Depth for flat ground-plane tiles/decals at `lateralM`, strictly below standing entities. */
+export function groundSurfaceDepthFor(lateralM: number, bias = 0): number {
+  return depthFor(lateralM, bias) - GROUND_SURFACE_DEPTH_OFFSET;
+}
+
+/**
+ * Depth band for additive road light reflections (streetlamps, traffic signals, car pools).
+ * Strictly above every ground surface/kerb/marking and strictly below buildings, props,
+ * shadows, and vehicles.
+ */
+export const ROAD_LIGHT_POOL_DEPTH = 2550;
+
 /** Depth biases within one lateral position, so a lane's parts stack predictably. */
 export const DEPTH_BIAS = Object.freeze({
   /** Road surface, under everything else at its depth. */

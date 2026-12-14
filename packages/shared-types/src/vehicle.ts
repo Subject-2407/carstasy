@@ -571,6 +571,12 @@ export interface VehicleSpriteSpec {
    * listed is not drawn: the occupant is inside, just not visible.
    */
   seatPoints?: Readonly<Partial<Record<SeatRole, PixelPoint>>>;
+  /**
+   * Optional factory headlight colour palette id (e.g. warm halogen `'light_head_02'` vs
+   * crisp LED `'light_head_03'`). Overridden if a fitted `headlight` part declares its own
+   * `lightColourPaletteId`.
+   */
+  headlightColourPaletteId?: string;
 }
 
 /**

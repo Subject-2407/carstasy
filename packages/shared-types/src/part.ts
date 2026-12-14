@@ -527,4 +527,10 @@ export interface PartDefinition {
   tyreCompound?: TyreCompound;
   /** Set on panel parts. Drives the mass-versus-toughness trade (§12.2). */
   panelMaterial?: PanelMaterial;
+  /**
+   * Optional emitted light colour palette id (e.g. on aftermarket `headlight` bulb/lens
+   * parts such as yellow JDM, warm halogen, or ice-blue xenon). Drives beam cone, lens
+   * halo, and road reflection tint from one canonical palette entry.
+   */
+  lightColourPaletteId?: string;
 }

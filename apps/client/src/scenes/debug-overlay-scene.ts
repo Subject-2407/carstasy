@@ -77,6 +77,8 @@ export class DebugOverlayScene extends Phaser.Scene {
     modeVal: Phaser.GameObjects.BitmapText;
     abs: Phaser.GameObjects.BitmapText;
     tcs: Phaser.GameObjects.BitmapText;
+    lights: Phaser.GameObjects.BitmapText;
+    highBeam: Phaser.GameObjects.BitmapText;
     stalled: Phaser.GameObjects.BitmapText;
   } | null = null;
   /** Pooled glyph labels for the centre graphical gear selector strip (`R`, `N`, `1..N`). */
@@ -144,6 +146,8 @@ export class DebugOverlayScene extends Phaser.Scene {
       modeVal: createPixelText(this, 0, 0, 'MANUAL', dimHex).setDepth(13).setVisible(false),
       abs: createPixelText(this, 0, 0, 'ABS', dimHex).setDepth(13).setVisible(false),
       tcs: createPixelText(this, 0, 0, 'TCS', dimHex).setDepth(13).setVisible(false),
+      lights: createPixelText(this, 0, 0, 'V:OFF', dimHex).setDepth(13).setVisible(false),
+      highBeam: createPixelText(this, 0, 0, 'B:HI', dimHex).setDepth(13).setVisible(false),
       stalled: createPixelText(this, 0, 0, 'STALL', dimHex).setDepth(13).setVisible(false),
     };
     for (const anchor of ANCHORS) this.columns.set(anchor, { lines: [] });
@@ -503,6 +507,8 @@ export class DebugOverlayScene extends Phaser.Scene {
       this.indicatorLabels.modeVal.setVisible(false);
       this.indicatorLabels.abs.setVisible(false);
       this.indicatorLabels.tcs.setVisible(false);
+      this.indicatorLabels.lights.setVisible(false);
+      this.indicatorLabels.highBeam.setVisible(false);
       this.indicatorLabels.stalled.setVisible(false);
     }
     for (const cell of this.gearCellLabels) cell.setVisible(false);
@@ -581,7 +587,7 @@ export class DebugOverlayScene extends Phaser.Scene {
     // (RPM bar, vitals/header text, or gear strip + optional STALL alert) so numbers and
     // badges never overlap regardless of fitted parts (boost, NOS) or gearbox count.
     //   Left  (156 px) — Row 1: [THR] [CLU] [SLIP/SPIN/LOCK];  Row 2: [ABS] [TCS]
-    //   Right (126 px) — Row 1: [E+] [Q-];                     Row 2: [SHIFT | MANUAL/AUTO]
+    //   Right (126 px) — Row 1: [E+] [Q-];                     Row 2: [SHIFT | MANUAL/AUTO];  Row 3: [V:LOW] [B:HI]
     const centerHalfW = Math.ceil(Math.max(drawnWidth, this.centerMaxTextWidth, gearFootprintW) / 2);
     const screenMidX = Math.round(surfaceWidth() / 2);
     const panelGap = 16;
@@ -749,6 +755,32 @@ export class DebugOverlayScene extends Phaser.Scene {
         .setTint(this.colFlash)
         .setAlpha(1)
         .setVisible(true);
+
+      // Right Row 3 (126 px): [V:OFF / V:LOW 60] [B:HI 60] automotive light indicators.
+      const row3Y = hudTop + 72;
+      const lightsOn = live.headlightMode !== 'off';
+      const highBeamOn = live.headlightMode === 'high';
+      this.indicatorLabels.lights.setText(lightsOn ? 'V:LOW' : 'V:OFF');
+      drawPill(
+        this.indicatorLabels.lights,
+        rightEdge,
+        row3Y,
+        60,
+        lightsOn,
+        this.colGood,
+        lightsOn ? 1 : 0,
+        !lightsOn,
+      );
+      drawPill(
+        this.indicatorLabels.highBeam,
+        rightEdge + 66,
+        row3Y,
+        60,
+        highBeamOn,
+        this.colBlue,
+        highBeamOn ? 1 : 0,
+        !highBeamOn,
+      );
     } else if (this.indicatorLabels !== null) {
       this.indicatorLabels.thr.setVisible(false);
       this.indicatorLabels.clu.setVisible(false);
@@ -759,6 +791,8 @@ export class DebugOverlayScene extends Phaser.Scene {
       this.indicatorLabels.modeVal.setVisible(false);
       this.indicatorLabels.abs.setVisible(false);
       this.indicatorLabels.tcs.setVisible(false);
+      this.indicatorLabels.lights.setVisible(false);
+      this.indicatorLabels.highBeam.setVisible(false);
     }
   }
 

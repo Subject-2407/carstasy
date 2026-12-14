@@ -9,6 +9,7 @@
 import { CarstasyMiss, ShiftGrade } from '@carstasy/physics';
 import type { DrivelineState, GearIndex, TransmissionSpec } from '@carstasy/shared-types';
 import type { TransmissionMode } from '../game/player-settings.js';
+import type { HeadlightMode } from '../world/headlight-state.js';
 
 export type HudBannerTone = 'plain' | 'blue' | 'good' | 'warn' | 'bad' | 'accent' | 'gold';
 
@@ -93,6 +94,8 @@ export interface DrivingHudSnapshot {
   slipRatio: number;
   /** Peak longitudinal grip slip ratio for the fitted tyres (from `tyres.peakSlipRatio`). */
   peakSlipRatio: number;
+  /** Active vehicle headlight mode (`off`, `low`, `high`). */
+  headlightMode: HeadlightMode;
   /** Active animated shift-grade popup above the HUD bar, or `null` when idle. */
   shiftFeedback: ShiftFeedbackPopup | null;
   banner: HudBanner;

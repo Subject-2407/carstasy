@@ -59,6 +59,8 @@ function drivingRowsFor(settings: Readonly<PlayerSettings>): readonly ControlRow
       keys: isSideView ? 'Alt + W / S' : 'Alt + A / D',
       gamepad: 'L3 + Steer',
     },
+    { action: 'Headlights On / Off', keys: 'V' },
+    { action: 'High Beam Toggle', keys: 'B' },
     {
       action: 'Ignition / Start Engine',
       keys: isAuto ? 'G' : 'G (in N or Shift)',
@@ -77,9 +79,9 @@ const ON_FOOT_ROWS: readonly ControlRow[] = [
 const INTERFACE_ROWS: readonly ControlRow[] = [
   { action: 'Settings (Auto/Manual, VFX)', keys: 'O' },
   { action: 'Inventory / Parts / Tuning', keys: 'I' },
-  { action: 'Spawn Cars & Parts', keys: 'B' },
+  { action: 'Spawn Cars & Parts', keys: 'P' },
   { action: 'Avatar / Teleport', keys: 'C / T' },
-  { action: 'Camera Mode / Free Look', keys: 'V / Right Mouse' },
+  { action: 'Camera Mode / Free Look', keys: 'M / Right Mouse' },
   { action: 'Hide All HUD', keys: '`' },
   { action: 'Debug Telemetry / Panel', keys: 'F3 / F2' },
   { action: 'Toggle Controls Help', keys: 'H  or  ?' },
@@ -222,7 +224,9 @@ export class ControlsHintBar {
         : 'W/S Gas/Rev · A/D Lane';
       this.textNode.append(
         el('span', 'cst-hint-bar__tag', 'Auto'),
-        document.createTextNode(`${autoMoveKeys} · Space Handbrake · ${uturnKeys} · G Start`),
+        document.createTextNode(
+          `${autoMoveKeys} · Space Handbrake · ${uturnKeys} · V/B Lights · G Start`,
+        ),
       );
       return;
     }
@@ -230,7 +234,9 @@ export class ControlsHintBar {
     const moveKeys = isSideView ? 'D/A Drive/Brake · W/S Lane' : 'W/S Gas/Brake · A/D Lane';
     this.textNode.append(
       el('span', 'cst-hint-bar__tag', 'Manual'),
-      document.createTextNode(`${moveKeys} · Shift Clutch · E/Q Shift · R Rev · ${uturnKeys} · O Settings`),
+      document.createTextNode(
+        `${moveKeys} · Shift Clutch · E/Q Shift · R Rev · V/B Lights · ${uturnKeys}`,
+      ),
     );
   }
 }

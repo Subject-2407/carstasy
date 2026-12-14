@@ -155,6 +155,12 @@ export interface ResolvedVehicle {
    * different colour, with nothing able to say which was right.
    */
   paintPaletteId: string;
+  /**
+   * Canonical palette id for the vehicle's emitted headlight colour (beam cone, lens halo,
+   * and road reflection). Resolved from a fitted `headlight` part's `lightColourPaletteId`,
+   * falling back to the vehicle model's `sprite.headlightColourPaletteId`, then `'light_head_03'`.
+   */
+  headlightColourPaletteId: string;
   audio: readonly ResolvedAudioFamily[];
   /** What the fitted parts are worth, excluding the vehicle itself. */
   partsValueCredits: number;
@@ -852,6 +858,7 @@ export function resolveVehicleBuild(
     setupLimits,
     spriteLayers: resolveSpriteLayers(model, parts),
     paintPaletteId: resolvePaintPaletteId(parts),
+    headlightColourPaletteId: resolveHeadlightPaletteId(model, parts),
     audio: resolveAudio(powertrain, parts),
     partsValueCredits: parts.reduce((total, part) => total + part.priceCredits, 0),
   };
@@ -950,6 +957,20 @@ function resolvePaintPaletteId(parts: readonly PartDefinition[]): string {
     if (part.tint?.channel === 'body') return part.tint.paletteId;
   }
   return DEFAULT_PAINT_PALETTE_ID;
+}
+
+const DEFAULT_HEADLIGHT_PALETTE_ID = 'light_head_03';
+
+function resolveHeadlightPaletteId(
+  model: VehicleModel,
+  parts: readonly PartDefinition[],
+): string {
+  for (const part of parts) {
+    if (part.slot === 'headlight' && part.lightColourPaletteId !== undefined) {
+      return part.lightColourPaletteId;
+    }
+  }
+  return model.sprite.headlightColourPaletteId ?? DEFAULT_HEADLIGHT_PALETTE_ID;
 }
 
 /** Silver. What a car is when nothing has said otherwise. */

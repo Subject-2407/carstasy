@@ -76,7 +76,14 @@ import type {
   TrafficSignal,
 } from '@carstasy/region-schema';
 import type { DriveSide, SignalAspect } from '@carstasy/shared-types';
-import { DEPTH_BIAS, PIXELS_PER_METER, depthFor, localY } from './world-geometry.js';
+import {
+  DEPTH_BIAS,
+  PIXELS_PER_METER,
+  ROAD_LIGHT_POOL_DEPTH,
+  depthFor,
+  groundSurfaceDepthFor,
+  localY,
+} from './world-geometry.js';
 import { hashStringToSeed } from '@carstasy/utilities';
 import {
   glowAlpha,
@@ -88,7 +95,7 @@ import {
 import type { ObjectPool } from '../game/object-pool.js';
 
 import { emissiveGlowAlphaFor, roadLightAlphaFor } from './ambient-light.js';
-import { VFX_TEXTURES } from './light-textures.js';
+import { VFX_TEXTURES, ensureLampEmitterOffset } from './light-textures.js';
 import { clampTileSpriteVerticalWrap } from './tile-sprite-wrap.js';
 /** Texture keys the street needs. Loaded as individual images, not from an atlas. */
 export const STREET_TEXTURES = Object.freeze({
@@ -757,7 +764,7 @@ export class StreetView {
         top,
         widthPx,
         metresToPixels(LANE_SPACING_M),
-        depthFor(band.topY, DEPTH_BIAS.surface),
+        groundSurfaceDepthFor(band.topY, DEPTH_BIAS.surface),
       );
 
       /*
@@ -782,7 +789,7 @@ export class StreetView {
           top,
           run.toPx - run.fromPx,
           metresToPixels(LANE_SPACING_M),
-          depthFor(band.topY, DEPTH_BIAS.marking),
+          groundSurfaceDepthFor(band.topY, DEPTH_BIAS.marking),
         );
       }
     });
@@ -800,7 +807,7 @@ export class StreetView {
           localY({ lateralM: far }) - KERB_PX,
           run.toPx - run.fromPx,
           KERB_PX,
-          depthFor(far, DEPTH_BIAS.kerb),
+          groundSurfaceDepthFor(far, DEPTH_BIAS.kerb),
         );
       }
     }
@@ -814,7 +821,7 @@ export class StreetView {
           localY({ lateralM: near }),
           run.toPx - run.fromPx,
           KERB_PX,
-          depthFor(near, DEPTH_BIAS.kerb),
+          groundSurfaceDepthFor(near, DEPTH_BIAS.kerb),
         );
       }
     }
@@ -835,7 +842,7 @@ export class StreetView {
           STREET_TEXTURES.crossing,
           metresToPixels(path.startM),
           localY({ lateralM: band.topY }),
-          depthFor(band.topY, DEPTH_BIAS.marking + 1),
+          groundSurfaceDepthFor(band.topY, DEPTH_BIAS.marking + 1),
           { x: 0, y: 0 },
         );
       }
@@ -931,7 +938,7 @@ export class StreetView {
         localY({ lateralM: band.topY }),
         run.toPx - run.fromPx,
         metresToPixels(band.bottomY - band.topY),
-        depthFor(band.topY, DEPTH_BIAS.kerb),
+        groundSurfaceDepthFor(band.topY, DEPTH_BIAS.kerb),
       );
     }
   }
@@ -1009,7 +1016,7 @@ export class StreetView {
           localY({ lateralM: band.topY }),
           4,
           LANE_SPACING_PX,
-          depthFor(band.topY, DEPTH_BIAS.marking + 2),
+          groundSurfaceDepthFor(band.topY, DEPTH_BIAS.marking + 2),
         );
       }
     }
@@ -1065,7 +1072,7 @@ export class StreetView {
      */
     const outerLateralM = arm.depthAt + outward * (armDepth / PIXELS_PER_METER);
     const anchorLateralM = Math.min(arm.depthAt, outerLateralM);
-    const depth = depthFor(anchorLateralM, DEPTH_BIAS.kerb + 1);
+    const depth = groundSurfaceDepthFor(anchorLateralM, DEPTH_BIAS.kerb + 1);
 
     /** Screen row of a band that starts `out` pixels from the boulevard and runs `size`. */
     const rowAt = (out: number, size: number): number =>
@@ -1244,16 +1251,16 @@ export class StreetView {
           content,
           VFX_TEXTURES.roadPool,
           centreX,
-          kerbY + 12,
-          depthFor(kerbY / PIXELS_PER_METER, DEPTH_BIAS.kerb) + 0.5,
+          kerbY + 34,
+          ROAD_LIGHT_POOL_DEPTH,
           { x: 0.5, y: 0.5 },
         );
         if (roadPool !== null) {
           roadPool
             .setBlendMode(Phaser.BlendModes.ADD)
-            .setScale(0.75, 0.55)
+            .setScale(1.65, 1.65)
             .setTint(this.colSignalGreen)
-            .setAlpha(0.32 * this.roadLightAlpha * this.lighting.artificialLight)
+            .setAlpha(0.28 * this.roadLightAlpha * this.lighting.artificialLight)
             .setVisible(false);
         }
       }
@@ -1530,7 +1537,9 @@ export class StreetView {
     const isDecal = prop.kind === 'decal';
     const x = metresToPixels(prop.xM);
     const y = localY({ lateralM: prop.yM });
-    const depth = depthFor(prop.yM, isDecal ? DEPTH_BIAS.kerb : DEPTH_BIAS.prop);
+    const depth = isDecal
+      ? groundSurfaceDepthFor(prop.yM, DEPTH_BIAS.kerb + 2)
+      : depthFor(prop.yM, DEPTH_BIAS.prop);
 
     const image = this.image(
       content,
@@ -1560,7 +1569,8 @@ export class StreetView {
     }
 
     const glowKey = glowKeyFor(prop.assetId);
-    if (glowKey !== null && this.scene.textures.exists(glowKey)) {
+    const hasGlowOverlay = glowKey !== null && this.scene.textures.exists(glowKey);
+    if (hasGlowOverlay) {
       // Just above the fitting it lights, and additive so it reads as emission rather
       // than as a sticker over the lamp.
       const glow = this.image(content, glowKey, x, y, depth + 1, isDecal ? { x: 0.5, y: 0.5 } : undefined);
@@ -1577,46 +1587,86 @@ export class StreetView {
         content.emissiveImages.push(glow);
         content.glowing.push({ image: glow, phase: phaseOf(prop.id, 4), shown: -1 });
       }
+    }
 
-      // Streetlights cast a warm downward cone and illuminated pool onto the pavement/road.
-      const isStreetLamp =
-        prop.assetId.includes('streetlight') || prop.assetId.includes('lamp');
-      if (isStreetLamp && this.scene.textures.exists(VFX_TEXTURES.lampCone)) {
-        const lampHeight = Math.max(96, image.displayHeight || 224);
-        const coneY = y - Math.round(lampHeight * 0.86);
-        const cone = this.image(content, VFX_TEXTURES.lampCone, x, coneY, depth + 0.5, {
+    // Every streetlight (regardless of asset naming or whether a `_glow_` sheet exists)
+    // casts a warm downward cone and wide illuminated pool onto the pavement/road.
+    const isStreetLamp =
+      prop.kind === 'streetlight' ||
+      prop.assetId.includes('streetlight') ||
+      prop.assetId.includes('lamp') ||
+      prop.assetId.includes('light_street');
+    if (isStreetLamp && this.scene.textures.exists(VFX_TEXTURES.lampCone)) {
+      const lampHeight = Math.max(96, image.displayHeight || 224);
+      const emitter = ensureLampEmitterOffset(
+        this.scene,
+        hasGlowOverlay ? glowKey : null,
+        lampHeight,
+      );
+      const emitX = x + emitter.offsetX;
+      const emitY = y + emitter.offsetY;
+      const active =
+        (content.shownVisible ?? true) && this.lighting.lightsOn && this.dynamicLightsEnabled;
+
+      // Fallback subtle bulb bloom if a streetlight asset lacks a dedicated `_glow_` overlay.
+      if (!hasGlowOverlay && this.scene.textures.exists(VFX_TEXTURES.roadPool)) {
+        const bulbGlow = this.image(content, VFX_TEXTURES.roadPool, emitX, emitY, depth + 1, {
           x: 0.5,
-          y: 0,
+          y: 0.5,
         });
-        const active = (content.shownVisible ?? true) && this.lighting.lightsOn && this.dynamicLightsEnabled;
-        if (cone !== null) {
-          const coneScaleY = Math.max(0.6, (lampHeight * 0.96) / 224);
-          cone
+        if (bulbGlow !== null) {
+          bulbGlow
             .setBlendMode(Phaser.BlendModes.ADD)
-            .setScale(1.05, coneScaleY)
+            .setScale(0.24, 0.55)
             .setTint(this.colLampWarm)
-            .setAlpha(0.24 * this.roadLightAlpha * this.lighting.artificialLight)
+            .setAlpha(0.55 * this.roadLightAlpha * this.lighting.artificialLight)
             .setVisible(active);
-          content.dynamicLights.push({ image: cone, tint: this.colLampWarm, baseAlpha: 0.24 });
+          content.dynamicLights.push({ image: bulbGlow, tint: this.colLampWarm, baseAlpha: 0.55 });
         }
+      }
 
-        const pool = this.image(
-          content,
-          VFX_TEXTURES.roadPool,
-          x,
-          y + 16,
-          depthFor(prop.yM, DEPTH_BIAS.kerb) + 0.4,
-          { x: 0.5, y: 0.5 },
-        );
-        if (pool !== null) {
-          pool
-            .setBlendMode(Phaser.BlendModes.ADD)
-            .setScale(1.15, 0.72)
-            .setTint(this.colLampWarm)
-            .setAlpha(0.38 * this.roadLightAlpha * this.lighting.artificialLight)
-            .setVisible(active);
-          content.dynamicLights.push({ image: pool, tint: this.colLampWarm, baseAlpha: 0.38 });
-        }
+      const cone = this.image(content, VFX_TEXTURES.lampCone, emitX, emitY, depth + 0.5, {
+        x: 0.5,
+        y: 0,
+      });
+      if (cone !== null) {
+        const coneScaleY = Math.max(0.6, (emitter.dropHeightPx * 1.12) / 224);
+        cone
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setScale(1.45, coneScaleY)
+          .setTint(this.colLampWarm)
+          .setAlpha(0.24 * this.roadLightAlpha * this.lighting.artificialLight)
+          .setVisible(active);
+        content.dynamicLights.push({ image: cone, tint: this.colLampWarm, baseAlpha: 0.24 });
+      }
+
+      // Broad top-to-bottom reflection spilling past the kerb onto the asphalt lanes
+      // (depth sits above all road surfaces/kerbs and below standing props/vehicles).
+      const road = this.definition.roads[0];
+      const carriagewayMidY =
+        road !== undefined && road.lanes.length > 0
+          ? (laneBand(road, road.lanes[0]!).topY +
+              laneBand(road, road.lanes[road.lanes.length - 1]!).bottomY) /
+            2
+          : 1;
+      const spillDir = prop.yM <= carriagewayMidY ? 1 : -1;
+      const poolY = y + spillDir * 58;
+      const pool = this.image(
+        content,
+        VFX_TEXTURES.roadPool,
+        emitX,
+        poolY,
+        ROAD_LIGHT_POOL_DEPTH,
+        { x: 0.5, y: 0.5 },
+      );
+      if (pool !== null) {
+        pool
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setScale(2.45, 2.65)
+          .setTint(this.colLampWarm)
+          .setAlpha(0.34 * this.roadLightAlpha * this.lighting.artificialLight)
+          .setVisible(active);
+        content.dynamicLights.push({ image: pool, tint: this.colLampWarm, baseAlpha: 0.34 });
       }
     }
   }
@@ -1694,7 +1744,7 @@ export class StreetView {
               : this.colSignalGreen;
         view.roadPool
           .setTint(tint)
-          .setAlpha(0.32 * this.roadLightAlpha * this.lighting.artificialLight)
+          .setAlpha(0.28 * this.roadLightAlpha * this.lighting.artificialLight)
           .setVisible(this.lighting.lightsOn && this.dynamicLightsEnabled);
       }
       view.shownAspect = reading.aspect;

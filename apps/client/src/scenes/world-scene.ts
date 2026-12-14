@@ -194,6 +194,14 @@ import { effectiveSfxGain, getPlayerSettings, onPlayerSettingsChange } from '../
 import { AutoTransmissionDriver } from '../game/auto-transmission.js';
 import { remapDrivingInput } from '../game/driving-input.js';
 import { ensureLightTextures } from '../world/light-textures.js';
+import {
+  createHeadlightControl,
+  resolveHeadlightMode,
+  toggleHeadlights,
+  toggleHighBeam,
+  type HeadlightMode,
+  type VehicleHeadlightControl,
+} from '../world/headlight-state.js';
 import { DrivingVfx } from '../world/driving-vfx.js';
 import { AVATAR_SHADOW_TEXTURE_KEY, AvatarView } from '../world/avatar-view.js';
 import { AvatarArt, opaqueMask } from '../world/avatar-art.js';
@@ -414,6 +422,8 @@ interface VehicleInstance {
   /** Pose as of the tick before this one, for render-time interpolation. */
   previousPose: InterpolatablePose;
   view: VehicleView;
+  /** Manual vs automatic headlight switch (`off`, `low`, `high`). */
+  headlightControl: VehicleHeadlightControl;
 }
 
 /**
@@ -432,7 +442,7 @@ export interface AreaArrival {
    * the state would arrive with the parts, the damage and the fuel level reset to
    * factory, which is a fairly dramatic thing for a boulevard to do to a car.
    */
-  vehicle?: { id: VehicleId; owned: OwnedVehicle };
+  vehicle?: { id: VehicleId; owned: OwnedVehicle; headlightControl?: VehicleHeadlightControl };
 }
 
 export interface WorldSceneData {
@@ -537,6 +547,7 @@ export class WorldScene extends Phaser.Scene {
   private artificialLight = 0;
   private detachTimeKeys: (() => void) | null = null;
   private detachHudKey: (() => void) | null = null;
+  private detachVehicleLightKeys: (() => void) | null = null;
   /**
    * Screen row this area's ground plane sits on, fitted to the area's own depth so its
    * nearest surface meets the top of the fixed HUD (`groundScreenYFor`).
@@ -1014,6 +1025,7 @@ export class WorldScene extends Phaser.Scene {
     this.detachCameraInput = this.attachCameraInput();
     this.detachTimeKeys = this.attachTimeKeys();
     this.detachHudKey = this.attachHudKey();
+    this.detachVehicleLightKeys = this.attachVehicleLightKeys();
     // Paint the world at whatever hour it is before the first frame, or the opening
     // frame of a night session is a lit sky over a daylit street. Zero delta, so the
     // cursor snaps to the hour rather than easing into it from the ring's zero.
@@ -1038,6 +1050,8 @@ export class WorldScene extends Phaser.Scene {
       this.detachTimeKeys = null;
       this.detachHudKey?.();
       this.detachHudKey = null;
+      this.detachVehicleLightKeys?.();
+      this.detachVehicleLightKeys = null;
       this.detachCameraInput?.();
       this.detachCameraInput = null;
       this.disposeDebug?.();
@@ -1336,6 +1350,7 @@ export class WorldScene extends Phaser.Scene {
         altitudeM: owned.state.altitudeM,
       },
       view: new VehicleView(this, container, owned.build),
+      headlightControl: createHeadlightControl(),
     });
     return id;
   }
@@ -1625,6 +1640,49 @@ export class WorldScene extends Phaser.Scene {
     return () => keyboard.off('keydown', onKeyDown);
   }
 
+  /**
+   * Bind `V` (Lights On/Off) and `B` (High Beam toggle) for the vehicle the player is driving.
+   * Mirrors `attachHudKey` so text inputs never trigger lamp toggles.
+   */
+  private attachVehicleLightKeys(): () => void {
+    const keyboard = this.input.keyboard;
+    if (keyboard === null || keyboard === undefined) return () => undefined;
+
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.repeat) return;
+      if (
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLTextAreaElement ||
+        event.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      if (event.code !== 'KeyV' && event.code !== 'KeyB') return;
+      const ridden = this.riddenVehicle();
+      if (ridden === null) return;
+      event.preventDefault();
+      const powered = ridden.owned.state.electricalOn;
+      ridden.headlightControl =
+        event.code === 'KeyV'
+          ? toggleHeadlights(ridden.headlightControl, powered, this.lightsOn)
+          : toggleHighBeam(ridden.headlightControl, powered, this.lightsOn);
+      this.applyVehicleLighting();
+    };
+
+    keyboard.on('keydown', onKeyDown);
+    return () => keyboard.off('keydown', onKeyDown);
+  }
+
+  /** Effective headlight mode for a vehicle instance (`off`, `low`, or `high`). */
+  private vehicleHeadlightMode(vehicle: VehicleInstance | null): HeadlightMode {
+    if (vehicle === null) return 'off';
+    return resolveHeadlightMode(
+      vehicle.headlightControl,
+      vehicle.owned.state.electricalOn,
+      this.lightsOn,
+    );
+  }
+
   // -------------------------------------------------------------------------
   // Setup
   // -------------------------------------------------------------------------
@@ -1661,6 +1719,7 @@ export class WorldScene extends Phaser.Scene {
         altitudeM: carried.owned.state.altitudeM,
       },
       view,
+      headlightControl: createHeadlightControl(carried.headlightControl?.override ?? null),
     };
   }
 
@@ -1699,6 +1758,7 @@ export class WorldScene extends Phaser.Scene {
         altitudeM: owned.state.altitudeM,
       },
       view: new VehicleView(this, container, owned.build),
+      headlightControl: createHeadlightControl(),
     };
   }
 
@@ -2642,6 +2702,7 @@ export class WorldScene extends Phaser.Scene {
                * mutation.
                */
               owned: this.relocateCarried(ridden, link.arrivalM, lateralM),
+              headlightControl: { ...ridden.headlightControl },
             },
           }),
     };
@@ -2738,6 +2799,7 @@ export class WorldScene extends Phaser.Scene {
             vehicle: {
               id: WorldScene.CARRIED_VEHICLE_ID,
               owned: this.relocateCarried(ridden, arrivalM, lateralM),
+              headlightControl: { ...ridden.headlightControl },
             },
           }),
     };
@@ -3568,8 +3630,10 @@ export class WorldScene extends Phaser.Scene {
        * decides whether it can oblige.
        */
       const powered = vehicle.owned.state.electricalOn;
+      const headlightMode = resolveHeadlightMode(vehicle.headlightControl, powered, this.lightsOn);
       vehicle.view.setLights({
-        headlights: powered && this.lightsOn,
+        headlights: headlightMode !== 'off',
+        highBeams: headlightMode === 'high',
         brakeLights:
           powered && vehicle.owned.state.motionState === VehicleMotionState.Braking,
         underglow: powered,
@@ -3810,6 +3874,7 @@ export class WorldScene extends Phaser.Scene {
         groundDepth,
         facing: turn.visualFacing,
         headlightBeam: vehicle.view.headlightBeamProfile,
+        headlightTint: vehicle.view.headlightTint,
         taillightOffsetPx: vehicle.view.taillightOffsetPx,
         lights: vehicle.view.lightState,
         hasUnderglow: vehicle.view.hasUnderglow,
@@ -4060,6 +4125,7 @@ export class WorldScene extends Phaser.Scene {
         this.shiftCoaching.isCarstasyActive(
           this.describedVehicle()?.owned.state.carstasyRewardSeconds ?? 0,
         ),
+      getHeadlightMode: () => this.vehicleHeadlightMode(this.describedVehicle()),
     });
 
     // Right column: tyre and steering detail, the same "which vehicle" gate as centre.
