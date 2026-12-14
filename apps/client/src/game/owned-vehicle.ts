@@ -33,10 +33,11 @@
  * shaped so that overwriting is a single assignment rather than a merge.
  */
 
-import { PartSlot } from '@carstasy/shared-types';
+import { PART_SLOTS, PartSlot } from '@carstasy/shared-types';
 import type {
   FittedPartStates,
   FittedParts,
+  PartDamageSubsystem,
   PartDefinition,
   PartFitIssue,
   PartId,
@@ -55,6 +56,7 @@ import {
   createInitialPartStates,
   deriveVehicleDamageFromParts,
   fitPart,
+  getPartSlotInfo,
   hasNotablePartState,
   removePart,
   repairPartStates,
@@ -68,6 +70,8 @@ import {
   accumulatePartWear,
   applyDamage,
   createVehicleSimState,
+  killEngineState,
+  shouldImpactStallEngine,
 } from '@carstasy/physics';
 
 export interface OwnedVehicleOptions {
@@ -253,9 +257,13 @@ export class OwnedVehicle {
 
     const nextFitted = fitPart(this.data.fitted, part);
     const incomingDamage = options.incomingState?.damage ?? 0;
+    const incomingSideDamage = options.incomingState?.sideDamage;
     const nextPartStates: FittedPartStates = Object.freeze({
       ...prevPartStates,
-      [part.slot]: { damage: incomingDamage },
+      [part.slot]: {
+        damage: incomingDamage,
+        ...(incomingSideDamage !== undefined ? { sideDamage: { ...incomingSideDamage } } : {}),
+      },
     });
     const nextDamage = deriveVehicleDamageFromParts(nextFitted, nextPartStates);
 
@@ -351,13 +359,18 @@ export class OwnedVehicle {
     if (this.damageMovedMeaningfully(next)) this.rederiveDamage();
   }
 
-  /** Take an impact. Damage results are the server's; this is the prediction. */
-  impact(report: ImpactReport): void {
+  /**
+   * Take an impact. Damage results are the server's; this is the prediction.
+   * Returns `{ stalled: true }` when the impact kills a running engine.
+   */
+  impact(report: ImpactReport): { stalled: boolean } {
+    const enginePlacement = this.resolved.model.powertrain.placement ?? 'front';
     const nextPartStates = accumulatePartImpactDamage(
       this.data.fitted,
       this.partStates,
       report,
       this.resolved.model.chassis.structuralToughness,
+      enginePlacement,
     );
     const nextDamage = deriveVehicleDamageFromParts(this.data.fitted, nextPartStates);
     this.data = {
@@ -366,6 +379,17 @@ export class OwnedVehicle {
       damage: nextDamage,
     };
     this.rederiveDamage();
+    const stalled = shouldImpactStallEngine(
+      report,
+      nextDamage.engine,
+      this.state.engineRunning,
+      this.state.tick,
+      enginePlacement,
+    );
+    if (stalled) {
+      killEngineState(this.state, { keepElectrical: true });
+    }
+    return { stalled };
   }
 
   /** Put right some or all of the mechanical damage on fitted parts. `1` is a full garage repair. */
@@ -397,6 +421,68 @@ export class OwnedVehicle {
   cool(dropC: number): void {
     const floor = this.simulationModel.thermal.engineOperatingC - 20;
     this.state.engineTemperatureC = Math.max(floor, this.state.engineTemperatureC - dropC);
+  }
+
+  /**
+   * Debug sandbox helper: directly set damage (`0..1`) for every fitted part belonging
+   * to `subsystem`, re-deriving aggregate `VehicleDamage` and the simulation model.
+   */
+  setSubsystemDamage(subsystem: PartDamageSubsystem, damage: number): void {
+    const clamped = Math.max(0, Math.min(1, damage));
+    const prev = this.partStates;
+    const next: Partial<Record<PartSlot, PartState>> = { ...prev };
+    for (const slot of PART_SLOTS) {
+      if (this.data.fitted[slot] === undefined) continue;
+      const info = getPartSlotInfo(slot);
+      if (info.damageSubsystem !== subsystem) continue;
+      if (subsystem === 'engine' && slot !== PartSlot.Engine) continue;
+      if (subsystem === 'transmission' && slot !== PartSlot.Gearbox) continue;
+      const existing = prev[slot] ?? { damage: 0 };
+      const updated: PartState = { ...existing, damage: clamped };
+      if (info.bilateral === true) {
+        if (clamped <= 0) {
+          delete updated.sideDamage;
+        } else {
+          updated.sideDamage = { left: clamped, right: clamped };
+        }
+      }
+      next[slot] = updated;
+    }
+    const nextPartStates = Object.freeze(next);
+    const nextDamage = deriveVehicleDamageFromParts(this.data.fitted, nextPartStates);
+    this.data = { ...this.data, partStates: nextPartStates, damage: nextDamage };
+    this.rederiveDamage();
+    if (subsystem === 'engine' && clamped >= 0.99 && this.state.engineRunning) {
+      killEngineState(this.state, { keepElectrical: true });
+    }
+  }
+
+  /** Debug sandbox helper: directly adjust live fuel, temperatures, or nitrous charge. */
+  setDebugVitals(patch: {
+    fuelFraction?: number;
+    engineTemperatureC?: number;
+    brakeTemperatureC?: number;
+    tyreTemperatureC?: number;
+    nitrousCharge?: number;
+  }): void {
+    if (patch.fuelFraction !== undefined) {
+      const clamped = Math.max(0, Math.min(1, patch.fuelFraction));
+      const energyMj = this.resolved.model.energy.capacityMj * clamped;
+      this.state.energyMj = energyMj;
+      this.data = { ...this.data, energyMj };
+    }
+    if (patch.engineTemperatureC !== undefined) {
+      this.state.engineTemperatureC = Math.max(0, Math.min(180, patch.engineTemperatureC));
+    }
+    if (patch.brakeTemperatureC !== undefined) {
+      this.state.brakeTemperatureC = Math.max(0, Math.min(800, patch.brakeTemperatureC));
+    }
+    if (patch.tyreTemperatureC !== undefined) {
+      this.state.tyreTemperatureC = Math.max(0, Math.min(200, patch.tyreTemperatureC));
+    }
+    if (patch.nitrousCharge !== undefined && this.simulationModel.nitrous !== null) {
+      this.state.nitrousCharge = Math.max(0, Math.min(1, patch.nitrousCharge));
+    }
   }
 
   /**
@@ -487,8 +573,11 @@ export class OwnedVehicle {
     currentTick?: Tick,
   ): PartState {
     const damage = stored?.damage ?? 0;
+    const sideDamage = stored?.sideDamage !== undefined ? { ...stored.sideDamage } : undefined;
     const thermal = thermalSubsystemOfSlot(slot);
-    if (thermal === undefined) return { damage };
+    if (thermal === undefined) {
+      return sideDamage !== undefined ? { damage, sideDamage } : { damage };
+    }
     const temp =
       thermal === 'engine'
         ? this.state.engineTemperatureC
@@ -497,6 +586,7 @@ export class OwnedVehicle {
           : this.state.tyreTemperatureC;
     return {
       damage,
+      ...(sideDamage !== undefined ? { sideDamage } : {}),
       temperatureC: Math.round(temp * 10) / 10,
       ...(currentTick !== undefined ? { lastThermalTick: currentTick } : {}),
     };

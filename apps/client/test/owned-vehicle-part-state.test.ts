@@ -92,4 +92,21 @@ describe('OwnedVehicle + PlayerInventory per-part damage and temperature swaps',
     expect(boxSwap.removedState?.damage).toBeGreaterThan(0.05);
     expect(car.vehicle.damage.transmission).toBe(0);
   });
+
+  it('preserves asymmetric left/right sideDamage in livePartStates and across part swaps', () => {
+    const car = new OwnedVehicle({ id: 'test_car_side', model: VEHICLE_SEDAN_001 });
+    car.impact({ severity: 0.65, closingSpeedMs: 5, side: 'left', spinTurns: 0 });
+
+    const live = car.livePartStates();
+    expect(live.door?.sideDamage?.left ?? 0).toBeGreaterThan(0.4);
+    expect(live.door?.sideDamage?.right ?? 0).toBe(0);
+    expect(live.window?.sideDamage?.left ?? 0).toBeGreaterThan(0.4);
+    expect(live.window?.sideDamage?.right ?? 0).toBe(0);
+
+    // Swapping in a fresh stock door preserves the asymmetric L/R damage on the displaced doors
+    const swap = car.fit(getPart('part_door_stock'));
+    expect(swap.ok).toBe(true);
+    expect(swap.removedState?.sideDamage?.left ?? 0).toBeGreaterThan(0.4);
+    expect(swap.removedState?.sideDamage?.right ?? 0).toBe(0);
+  });
 });

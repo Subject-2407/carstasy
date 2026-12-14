@@ -52,6 +52,7 @@ import {
   hasNotablePartState,
   hasPart,
   isFactoryPart,
+  lampIntensityForDamage,
   resolveVehicleBuild,
   quantiseRgb,
   sampleLighting,
@@ -68,9 +69,11 @@ import {
   VEHICLE_DOOR_BOARDING_REACH_M,
   VEHICLE_LATERAL_EXTENT_M,
   avatarCollisionBody,
+  computeCurbGrindImpact,
   createAvatarSimState,
   bestSlipstreamFraction,
   createVehicleSimState,
+  isEngineMalfunctioned,
   isOnFoot,
   isRiding,
   resolveBoarding,
@@ -625,8 +628,25 @@ export class WorldScene extends Phaser.Scene {
   private readonly autoTransmission = new AutoTransmissionDriver();
   private drivingVfx!: DrivingVfx;
   private disposeSettings: (() => void) | null = null;
-  private pendingImpacts: Array<{ xM: number; lateralM: number; altitudeM: number; severity: number }> = [];
+  private pendingImpacts: Array<{
+    xM: number;
+    lateralM: number;
+    altitudeM: number;
+    severity: number;
+    isSide: boolean;
+    scrapeDirection: -1 | 1;
+    scrapeSpeedMs: number;
+  }> = [];
   private pendingAudioEvents: VehicleAudioEvents = {};
+  /** Per-vehicle-pair cooldown (ticks) preventing continuous side-rubbing from firing damage 60x/s. */
+  private readonly sideImpactCooldownTicks = new Map<string, number>();
+  /** Cooldown ticks throttling continuous curb-grind VFX sparks and scrape SFX. */
+  private curbScrapeVfxCooldownTicks = 0;
+  private curbScrapeAudioCooldownTicks = 0;
+  /** Temporary mirror/cruise ghost vehicle for testing moving collisions (`K` toggles). */
+  private mirrorGhostId: string | null = null;
+  private mirrorGhostMode: 'mirror' | 'cruise' = 'mirror';
+  private readonly ghostAutoTransmission = new AutoTransmissionDriver();
   /** Requires releasing the ignition key after a blocked press so holding through cooldown never double-toggles. */
   private ignitionMustRelease = false;
   private lastHandbrakeHeld = false;
@@ -1308,6 +1328,31 @@ export class WorldScene extends Phaser.Scene {
         this.freeLookLatched = on;
       },
 
+      debugSetSubsystemDamage: (subsystem, damage): void => {
+        const instance = this.describedVehicle();
+        if (instance === null) return;
+        instance.owned.setSubsystemDamage(subsystem, damage);
+        this.overlay?.vehicleChanged();
+      },
+      debugRepairAll: (): void => {
+        const instance = this.describedVehicle();
+        if (instance === null) return;
+        instance.owned.repair(1);
+        this.overlay?.vehicleChanged();
+      },
+      debugSetVitals: (patch): void => {
+        const instance = this.describedVehicle();
+        if (instance === null) return;
+        instance.owned.setDebugVitals(patch);
+      },
+      debugSpawnMirrorGhost: (side = 'opposite'): void => {
+        this.spawnMirrorGhost(side);
+      },
+      debugRemoveMirrorGhost: (): void => {
+        this.removeMirrorGhost();
+      },
+      debugHasMirrorGhost: (): boolean => this.mirrorGhostId !== null,
+
       toast: (message: string): void => this.overlay?.say(message),
     };
   }
@@ -1353,6 +1398,127 @@ export class WorldScene extends Phaser.Scene {
       headlightControl: createHeadlightControl(),
     });
     return id;
+  }
+
+  /**
+   * Temporary testing helper: spawn a translucent mirror-ghost car alongside the player's
+   * vehicle (in the opposite lane or on a chosen flank) that drives in the same direction
+   * and mirrors steering (`left` <-> `right`) for testing moving side collisions.
+   */
+  private spawnMirrorGhost(side: 'opposite' | 'left' | 'right' | 'ahead' = 'opposite'): void {
+    this.removeMirrorGhost();
+    const host = this.riddenVehicle() ?? this.describedVehicle();
+    if (host === null) {
+      this.overlay?.say('Get into a vehicle first to spawn a test ghost.');
+      return;
+    }
+    const gameplay = this.parallax.view('gameplay');
+    if (gameplay === null) return;
+
+    const hostState = host.owned.state;
+    const curbs = this.roadCurbBounds(host);
+    const band =
+      curbs !== null
+        ? { lateralMinY: curbs.minY, lateralMaxY: curbs.maxY }
+        : { lateralMinY: -LANE_SPACING_M * 1.5, lateralMaxY: LANE_SPACING_M * 1.5 };
+    const midLat = (band.lateralMinY + band.lateralMaxY) / 2;
+    const clampRoad = (y: number): number =>
+      Math.min(Math.max(y, band.lateralMinY), band.lateralMaxY);
+
+    const isCruiseAhead = side === 'ahead';
+    // Resolve lateral position strictly inside curb-to-curb road bounds:
+    // - 'ahead': same lane, 10 m ahead of the player, cruising straight with auto gears
+    // - 'opposite': mirror across the carriageway (top lane <-> bottom lane)
+    // - 'left' / 'right': relative to the vehicle's own left/right flank (falling back to
+    //   the opposite flank if the host is already pinned against that curb)
+    const minSeparation = VEHICLE_LATERAL_EXTENT_M + 0.65;
+    let ghostLat: number;
+    if (isCruiseAhead) {
+      ghostLat = hostState.lateralM;
+    } else if (side === 'opposite') {
+      ghostLat = hostState.lateralM <= midLat ? band.lateralMaxY : band.lateralMinY;
+    } else {
+      // Facing right (+1): right flank is +lateralM (bottom), left flank is -lateralM (top).
+      // Facing left (-1): left flank is +lateralM (bottom), right flank is -lateralM (top).
+      const latSign = (side === 'right' ? 1 : -1) * hostState.facing;
+      const roomOnWantedSide =
+        latSign > 0
+          ? band.lateralMaxY - hostState.lateralM
+          : hostState.lateralM - band.lateralMinY;
+      if (roomOnWantedSide >= minSeparation) {
+        ghostLat = clampRoad(hostState.lateralM + latSign * Math.max(LANE_SPACING_M, minSeparation));
+      } else {
+        // Host is already against that curb — place ghost on the opposite side, strictly on-road.
+        ghostLat = clampRoad(hostState.lateralM - latSign * Math.max(LANE_SPACING_M, minSeparation));
+      }
+    }
+    ghostLat = clampRoad(ghostLat);
+
+    const stockModel = getVehicleModel(host.owned.build.model.id);
+    const id = `mirror_ghost_${this.spawnSequence++}`;
+    const initialVelocityMs = isCruiseAhead
+      ? Math.max(8, Math.abs(hostState.velocityMs)) * hostState.facing
+      : hostState.velocityMs;
+    const initialGear = isCruiseAhead
+      ? Math.max(1, Math.min(hostState.gear, stockModel.transmission.forwardRatios.length))
+      : Math.min(hostState.gear, stockModel.transmission.forwardRatios.length);
+    const owned = new OwnedVehicle({
+      id,
+      model: stockModel,
+      paint: 'part_paint_cobalt_blue',
+      state: {
+        positionM: isCruiseAhead ? hostState.positionM + 10 * hostState.facing : hostState.positionM,
+        lateralM: ghostLat,
+        targetLateralM: ghostLat,
+        altitudeM: hostState.altitudeM,
+        velocityMs: initialVelocityMs,
+        facing: hostState.facing,
+        gear: initialGear,
+        engineRunning: isCruiseAhead ? true : hostState.engineRunning,
+        electricalOn: isCruiseAhead ? true : hostState.electricalOn,
+        engineRpm: isCruiseAhead
+          ? Math.max(stockModel.engine.idleRpm + 800, Math.min(hostState.engineRpm, stockModel.engine.redlineRpm))
+          : Math.min(hostState.engineRpm, stockModel.engine.redlineRpm),
+        wheelAngularVelocity: hostState.wheelAngularVelocity,
+      },
+    });
+
+    const view = new VehicleView(this, gameplay.container, owned.build);
+    view.setAlpha(0.78);
+    this.vehicles.push({
+      id,
+      owned,
+      previousPose: {
+        positionM: owned.state.positionM,
+        lateralM: owned.state.lateralM,
+        altitudeM: owned.state.altitudeM,
+      },
+      view,
+      headlightControl: { ...host.headlightControl },
+    });
+    this.mirrorGhostId = id;
+    this.mirrorGhostMode = isCruiseAhead ? 'cruise' : 'mirror';
+    this.ghostAutoTransmission.reset();
+    this.overlay?.say(
+      isCruiseAhead
+        ? 'Cruise ghost spawned ahead (press K to remove)'
+        : 'Mirror ghost spawned (press K to remove)',
+    );
+  }
+
+  /** Remove the temporary mirror-ghost test vehicle if present. */
+  private removeMirrorGhost(): void {
+    if (this.mirrorGhostId === null) return;
+    const idx = this.vehicles.findIndex((v) => v.id === this.mirrorGhostId);
+    if (idx >= 0) {
+      const [ghost] = this.vehicles.splice(idx, 1);
+      if (ghost !== undefined) {
+        ghost.view.destroy();
+        this.drivingVfx.removeVehicle(ghost.id);
+      }
+    }
+    this.mirrorGhostId = null;
+    this.overlay?.say('Mirror ghost removed');
   }
 
   /**
@@ -1657,6 +1823,12 @@ export class WorldScene extends Phaser.Scene {
       ) {
         return;
       }
+      if (event.code === 'KeyK') {
+        event.preventDefault();
+        if (this.mirrorGhostId !== null) this.removeMirrorGhost();
+        else this.spawnMirrorGhost('opposite');
+        return;
+      }
       if (event.code !== 'KeyV' && event.code !== 'KeyB') return;
       const ridden = this.riddenVehicle();
       if (ridden === null) return;
@@ -1934,10 +2106,11 @@ export class WorldScene extends Phaser.Scene {
   } {
     const vehicle = instance.owned.state;
     const reach = (travelDirection: -1 | 1, towards: -1 | 1): number => {
-      // The *fitted* car's handling, not the showroom model's: a set of slicks and a
-      // stiffer chassis genuinely change how quickly it can cross a line.
+      // The *fitted* car's built handling (before damage derating): a set of slicks and a
+      // stiffer chassis decide road-link eligibility, while damage degrades agility and
+      // stability inside `stepVehicle` without erecting an invisible wall across the road.
       const request = {
-        handling: instance.owned.simModel.ratings.handling,
+        handling: instance.owned.build.model.ratings.handling,
         category: instance.owned.simModel.category,
         travelDirection,
       };
@@ -2417,6 +2590,42 @@ export class WorldScene extends Phaser.Scene {
      */
     const isDriving = isRiding(this.avatar.state);
     if (!isDriving) this.autoTransmission.reset();
+    const settings = getPlayerSettings();
+
+    // Compute the player's driven input frame once before stepping so a mirror-ghost
+    // vehicle gets the exact same tick's throttle/gear/brake with inverted steering.
+    let drivenInputFrame: InputFrame | null = null;
+    if (isDriving && ridden !== null) {
+      const remapped = remapDrivingInput(
+        frame,
+        ridden.owned.state.facing,
+        settings.drivingLayout,
+      );
+      let applied = this.autoTransmission.apply(
+        remapped,
+        ridden.owned.state,
+        ridden.owned.simModel,
+        settings.transmissionMode === 'auto',
+        FIXED_TIMESTEP_SECONDS,
+      );
+      const ignitionBusy =
+        (this.vehicleAudio?.isIgnitionTransitioning() ?? false) ||
+        this.pendingAudioEvents.engineStarted === true ||
+        this.pendingAudioEvents.engineCrankAttempted === true ||
+        this.pendingAudioEvents.engineStopped === true;
+      const continuingCrank =
+        !this.ignitionMustRelease &&
+        ridden.owned.state.ignitionCranking &&
+        !ridden.owned.state.engineRunning;
+      if (!applied.startEngine) {
+        this.ignitionMustRelease = false;
+      } else if (!continuingCrank && (ignitionBusy || this.ignitionMustRelease)) {
+        this.ignitionMustRelease = true;
+        applied = { ...applied, startEngine: false };
+      }
+      drivenInputFrame = applied;
+    }
+
     for (const vehicle of this.vehicles) {
       vehicle.previousPose = {
         positionM: vehicle.owned.state.positionM,
@@ -2425,7 +2634,15 @@ export class WorldScene extends Phaser.Scene {
       };
 
       const driven = isDriving && vehicle === ridden;
-      const handbrake = driven ? frame.handbrake : true;
+      const isMirrorGhost = this.mirrorGhostId !== null && vehicle.id === this.mirrorGhostId;
+      const isCruiseGhost = isMirrorGhost && this.mirrorGhostMode === 'cruise';
+      const handbrake = driven
+        ? frame.handbrake
+        : isCruiseGhost
+          ? false
+          : isMirrorGhost && drivenInputFrame !== null
+            ? drivenInputFrame.handbrake
+            : true;
       vehicle.view.advance(vehicle.owned.state, handbrake, FIXED_TIMESTEP_SECONDS);
 
       /*
@@ -2436,31 +2653,28 @@ export class WorldScene extends Phaser.Scene {
        * to avoid.
        */
       const previousPositionM = vehicle.owned.state.positionM;
-      const settings = getPlayerSettings();
       let vehicleFrame: InputFrame = PARKED_INPUT_FRAME;
-      if (driven) {
-        const remapped = remapDrivingInput(
-          frame,
-          vehicle.owned.state.facing,
-          settings.drivingLayout,
-        );
-        vehicleFrame = this.autoTransmission.apply(
-          remapped,
+      if (driven && drivenInputFrame !== null) {
+        vehicleFrame = drivenInputFrame;
+      } else if (isCruiseGhost) {
+        const cruiseRaw: InputFrame = {
+          ...NEUTRAL_INPUT_FRAME,
+          throttle: 0.72,
+          startEngine: !vehicle.owned.state.engineRunning,
+        };
+        vehicleFrame = this.ghostAutoTransmission.apply(
+          cruiseRaw,
           vehicle.owned.state,
           vehicle.owned.simModel,
-          settings.transmissionMode === 'auto',
+          true,
           FIXED_TIMESTEP_SECONDS,
         );
-        const ignitionBusy =
-          (this.vehicleAudio?.isIgnitionTransitioning() ?? false) ||
-          this.pendingAudioEvents.engineStarted === true ||
-          this.pendingAudioEvents.engineStopped === true;
-        if (!vehicleFrame.startEngine) {
-          this.ignitionMustRelease = false;
-        } else if (ignitionBusy || this.ignitionMustRelease) {
-          this.ignitionMustRelease = true;
-          vehicleFrame = { ...vehicleFrame, startEngine: false };
-        }
+      } else if (isMirrorGhost && drivenInputFrame !== null) {
+        vehicleFrame = {
+          ...drivenInputFrame,
+          steer: -drivenInputFrame.steer,
+          turnaroundModifier: false,
+        };
       }
       const previousGear = vehicle.owned.state.gear;
       const result = stepVehicle(
@@ -2477,6 +2691,21 @@ export class WorldScene extends Phaser.Scene {
        */
       vehicle.owned.wear(result.telemetry.wear, FIXED_TIMESTEP_SECONDS);
       vehicle.owned.addMileage(Math.abs(result.state.positionM - previousPositionM));
+      // Self-grinding into the physical road curb while steering into the edge at speed.
+      if (result.telemetry.laneChangeRefused && Math.abs(vehicle.owned.state.velocityMs) >= 2.0) {
+        const curbs = this.roadCurbBounds(vehicle);
+        if (curbs !== null) {
+          const nearTop = Math.abs(vehicle.owned.state.lateralM - curbs.minY) <= 0.03;
+          const nearBottom = Math.abs(vehicle.owned.state.lateralM - curbs.maxY) <= 0.03;
+          if (nearTop || nearBottom) {
+            const curbDir: -1 | 1 = nearTop ? -1 : 1;
+            const steerIntoCurb = vehicleFrame.steer * vehicle.owned.state.facing * curbDir > 0.1;
+            if (steerIntoCurb) {
+              this.applyCurbGrind(vehicle, curbDir, 0.7 * Math.abs(vehicleFrame.steer));
+            }
+          }
+        }
+      }
       if (driven) {
         this.lastHandbrakeHeld = vehicleFrame.handbrake;
         this.lastAppliedThrottle = vehicleFrame.throttle;
@@ -2527,6 +2756,7 @@ export class WorldScene extends Phaser.Scene {
           if (result.telemetry.gearChangeCrunched) this.pendingAudioEvents.gearCrunched = true;
         }
         if (result.telemetry.started) this.pendingAudioEvents.engineStarted = true;
+        if (result.telemetry.crankAttempted) this.pendingAudioEvents.engineCrankAttempted = true;
         if (result.telemetry.stopped) this.pendingAudioEvents.engineStopped = true;
         if (result.telemetry.blowOff) this.pendingAudioEvents.blowOff = true;
         if (result.telemetry.stalled) this.pendingAudioEvents.stalled = true;
@@ -2883,54 +3113,265 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /**
+   * Physical curb-to-curb lateral bounds of the road a vehicle is currently on.
+   * Matches `drivableBand`'s exact far/near curb geometry so side collisions never push
+   * a car past the curb onto the sidewalk.
+   */
+  private roadCurbBounds(vehicle: VehicleInstance): { minY: number; maxY: number } | null {
+    const state = vehicle.owned.state;
+    const placement = laneAtPosition(this.definition, state.positionM, state.lateralM);
+    if (placement === null || placement.road.lanes.length === 0) return null;
+    let minLaneY = Number.POSITIVE_INFINITY;
+    let maxLaneY = Number.NEGATIVE_INFINITY;
+    for (const lane of placement.road.lanes) {
+      const y = laneCentreY(placement.road, lane);
+      if (y < minLaneY) minLaneY = y;
+      if (y > maxLaneY) maxLaneY = y;
+    }
+    return {
+      minY: minLaneY - (LANE_SPACING_M / 2 - VEHICLE_LATERAL_EXTENT_M / 2),
+      maxY: maxLaneY + LANE_SPACING_M / 2,
+    };
+  }
+
+  /**
+   * Apply gradual curb-friction damage, concrete-scrape drag, sparks VFX, and scrape SFX
+   * on the curb-facing flank of a vehicle being pressed against the top (`-1`) or bottom
+   * (`+1`) road curb.
+   */
+  private applyCurbGrind(
+    vehicle: VehicleInstance,
+    curbDirection: -1 | 1,
+    pushForceFactor: number,
+  ): void {
+    const state = vehicle.owned.state;
+    const grind = computeCurbGrindImpact({
+      velocityMs: state.velocityMs,
+      facing: state.facing,
+      curbDirection,
+      pushForceFactor,
+      deltaSeconds: FIXED_TIMESTEP_SECONDS,
+    });
+    if (grind === null) return;
+
+    // Concrete curb friction slows the scraping vehicle slightly without reversing sign.
+    const speedSign = Math.sign(state.velocityMs);
+    const nextSpeed = Math.max(0, Math.abs(state.velocityMs) - grind.dragDecelMs2 * FIXED_TIMESTEP_SECONDS);
+    state.velocityMs = speedSign * nextSpeed;
+
+    // Apply gradual per-tick wear strictly onto the curb-facing flank.
+    const { stalled } = vehicle.owned.impact(grind.impact);
+    const riddenId = this.avatar.vehicleId;
+    if (vehicle.id === riddenId && stalled) {
+      this.pendingAudioEvents.stalled = true;
+    }
+
+    const scrapeSpeedMs = Math.abs(state.velocityMs);
+    const visualIntensity = Math.min(0.65, 0.14 + (scrapeSpeedMs / 35) * 0.32 * Math.min(1.6, pushForceFactor));
+
+    // Stream sparks from the curb-facing flank (throttled to ~10 bursts/sec for a crisp ribbon).
+    if (this.curbScrapeVfxCooldownTicks <= 0) {
+      this.curbScrapeVfxCooldownTicks = 5;
+      const curbContactLat = state.lateralM + curbDirection * (VEHICLE_LATERAL_EXTENT_M * 0.55);
+      this.pendingImpacts.push({
+        xM: state.positionM,
+        lateralM: curbContactLat,
+        altitudeM: state.altitudeM,
+        severity: visualIntensity,
+        isSide: true,
+        scrapeDirection: state.velocityMs >= 0 ? -1 : 1,
+        scrapeSpeedMs,
+      });
+    }
+
+    // Play curb-scrape SFX, subtle micro-shake, and adaptive vignette pulse for the player's car.
+    if (vehicle.id === riddenId && this.curbScrapeAudioCooldownTicks <= 0) {
+      this.curbScrapeAudioCooldownTicks = 14;
+      const shake = impactCameraShakeFor(visualIntensity * 0.5);
+      this.camera.addImpulseShake(shake.amplitudePx, shake.durationS);
+      this.vignette.triggerImpact(visualIntensity * 0.45);
+      if (visualIntensity >= (this.pendingAudioEvents.collisionSeverity ?? 0)) {
+        this.pendingAudioEvents.collisionSeverity = visualIntensity;
+        this.pendingAudioEvents.collisionIsSide = true;
+        this.pendingAudioEvents.collisionScrapeSpeedMs = scrapeSpeedMs;
+      }
+    }
+  }
+
+  /**
    * Two cars occupying the same stretch of road push each other apart rather than pass
    * through — the same solver a multiplayer room would run between two players' cars,
    * run here against the region's own parked traffic. Cheap when they are nowhere near
    * each other: the AABB test fails immediately and nothing else runs.
    */
   private resolveVehicleCollisions(): void {
-    for (let i = 0; i < this.vehicles.length; i++) {
-      for (let j = i + 1; j < this.vehicles.length; j++) {
-        const a = this.vehicles[i] as VehicleInstance;
-        const b = this.vehicles[j] as VehicleInstance;
-        // Each car's *own* chassis: mass and body length are build-dependent now, and a
-        // stripped shell being shoved by a truck should not be resolved as two saloons.
-        const bodyA = vehicleCollisionBody(a.owned.state, a.owned.simModel.chassis);
-        const bodyB = vehicleCollisionBody(b.owned.state, b.owned.simModel.chassis);
-        const result = resolveVehicleCollision(bodyA, bodyB);
-        if (!result.collided) continue;
+    // Tick down per-pair side-impact and curb-scrape cooldowns.
+    if (this.curbScrapeVfxCooldownTicks > 0) this.curbScrapeVfxCooldownTicks--;
+    if (this.curbScrapeAudioCooldownTicks > 0) this.curbScrapeAudioCooldownTicks--;
+    for (const [pairKey, remaining] of this.sideImpactCooldownTicks) {
+      if (remaining <= 1) this.sideImpactCooldownTicks.delete(pairKey);
+      else this.sideImpactCooldownTicks.set(pairKey, remaining - 1);
+    }
+
+    const impactedPairsThisTick = new Set<string>();
+    const MAX_SOLVER_ITERATIONS = 3;
+
+    for (let iter = 0; iter < MAX_SOLVER_ITERATIONS; iter++) {
+      let anyCollided = false;
+      for (let i = 0; i < this.vehicles.length; i++) {
+        for (let j = i + 1; j < this.vehicles.length; j++) {
+          const a = this.vehicles[i] as VehicleInstance;
+          const b = this.vehicles[j] as VehicleInstance;
+          // Each car's *own* chassis: mass and body length are build-dependent now, and a
+          // stripped shell being shoved by a truck should not be resolved as two saloons.
+          const bodyA = vehicleCollisionBody(a.owned.state, a.owned.simModel.chassis);
+          const bodyB = vehicleCollisionBody(b.owned.state, b.owned.simModel.chassis);
+          const result = resolveVehicleCollision(bodyA, bodyB);
+          if (!result.collided) continue;
+          anyCollided = true;
         a.owned.state.positionM += result.separationA;
         b.owned.state.positionM += result.separationB;
+
+        const clampToCurb = (
+          y: number,
+          curbs: { minY: number; maxY: number } | null,
+        ): { clamped: number; blocked: number } => {
+          if (curbs === null) return { clamped: y, blocked: 0 };
+          const clamped = Math.min(Math.max(y, curbs.minY), curbs.maxY);
+          return { clamped, blocked: y - clamped };
+        };
+
+        const curbsA = result.isSideCollision ? this.roadCurbBounds(a) : null;
+        const curbsB = result.isSideCollision ? this.roadCurbBounds(b) : null;
+        let hitCurbA: -1 | 0 | 1 = 0;
+        let hitCurbB: -1 | 0 | 1 = 0;
+
+        if (result.separationLateralA !== 0 || result.separationLateralB !== 0) {
+          const resA = clampToCurb(a.owned.state.lateralM + result.separationLateralA, curbsA);
+          const resB = clampToCurb(b.owned.state.lateralM + result.separationLateralB, curbsB);
+          hitCurbA = resA.blocked < 0 ? -1 : resA.blocked > 0 ? 1 : 0;
+          hitCurbB = resB.blocked < 0 ? -1 : resB.blocked > 0 ? 1 : 0;
+
+          // If one car is pinned against the curb, transfer its unapplied separation back
+          // onto the other car so neither car clips past the curb or overlaps.
+          const finalA =
+            resB.blocked !== 0 ? clampToCurb(resA.clamped - resB.blocked, curbsA).clamped : resA.clamped;
+          const finalB =
+            resA.blocked !== 0 ? clampToCurb(resB.clamped - resA.blocked, curbsB).clamped : resB.clamped;
+
+          a.owned.state.lateralM = finalA;
+          a.owned.state.targetLateralM = finalA;
+          b.owned.state.lateralM = finalB;
+          b.owned.state.targetLateralM = finalB;
+        }
+        const scrapeSpeedMs = Math.abs(a.owned.state.velocityMs - b.owned.state.velocityMs);
+        const avgVel = (a.owned.state.velocityMs + b.owned.state.velocityMs) / 2;
+        const scrapeDirection: -1 | 1 = avgVel >= 0 ? -1 : 1;
         a.owned.state.velocityMs = result.velocityA;
         b.owned.state.velocityMs = result.velocityB;
+        if (result.isSideCollision) {
+          const kbA = Math.max(-3.2, Math.min(3.2, result.lateralVelocityA));
+          const kbB = Math.max(-3.2, Math.min(3.2, result.lateralVelocityB));
+          // Zero knockback that would drive a pinned car through the curb, and apply
+          // gradual curb-friction damage/VFX/SFX on the curb-facing flank.
+          a.owned.state.lateralKnockbackMs = hitCurbA !== 0 ? 0 : kbA;
+          b.owned.state.lateralKnockbackMs = hitCurbB !== 0 ? 0 : kbB;
+          a.owned.state.lateralVelocityMs = a.owned.state.lateralKnockbackMs;
+          b.owned.state.lateralVelocityMs = b.owned.state.lateralKnockbackMs;
+          if (hitCurbA !== 0) {
+            const pressureA =
+              (b.owned.simModel.chassis.massKg / Math.max(1, a.owned.simModel.chassis.massKg)) *
+              (1 + Math.min(1.2, Math.abs(result.lateralVelocityA) / 4));
+            this.applyCurbGrind(a, hitCurbA, pressureA);
+          }
+          if (hitCurbB !== 0) {
+            const pressureB =
+              (a.owned.simModel.chassis.massKg / Math.max(1, b.owned.simModel.chassis.massKg)) *
+              (1 + Math.min(1.2, Math.abs(result.lateralVelocityB) / 4));
+            this.applyCurbGrind(b, hitCurbB, pressureB);
+          }
+        }
         /*
          * The solver returns a severity and leaves the consequences to whoever owns the
          * cars — exactly as `collision.ts` documents, and exactly where the server will
          * take over. Toughness is what decides how much of it lands, so a roll cage and a
          * carbon door genuinely produce different outcomes from the same impact.
          */
-        // `null` when the contact was too gentle to count as an impact — a car rolling
-        // into another at walking pace should not cost anybody a gearbox.
-        if (result.impactA !== null) a.owned.impact(result.impactA);
-        if (result.impactB !== null) b.owned.impact(result.impactB);
-        const severity = Math.max(result.impactA?.severity ?? 0, result.impactB?.severity ?? 0);
-        if (severity > 0.05) {
+        // Prevent continuous side-grinding against a flank (or multi-pass settlement in
+        // 3+ car pile-ups) from applying full impact damage multiple times per contact.
+        const pairKey = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
+        if (impactedPairsThisTick.has(pairKey)) continue;
+        impactedPairsThisTick.add(pairKey);
+
+        const sideOnCooldown =
+          result.isSideCollision && (this.sideImpactCooldownTicks.get(pairKey) ?? 0) > 0;
+        const appliedImpactA = sideOnCooldown ? null : result.impactA;
+        const appliedImpactB = sideOnCooldown ? null : result.impactB;
+        if (result.isSideCollision && !sideOnCooldown && (appliedImpactA !== null || appliedImpactB !== null)) {
+          this.sideImpactCooldownTicks.set(pairKey, 22);
+        }
+
+        // `null` when the contact was too gentle (or on side-scrape cooldown) to count as a new impact.
+        const impactAStalled =
+          appliedImpactA !== null ? a.owned.impact(appliedImpactA).stalled : false;
+        const impactBStalled =
+          appliedImpactB !== null ? b.owned.impact(appliedImpactB).stalled : false;
+        const riddenId = this.avatar.vehicleId;
+        if (
+          (a.id === riddenId && impactAStalled) ||
+          (b.id === riddenId && impactBStalled)
+        ) {
+          this.pendingAudioEvents.stalled = true;
+        }
+        const severity = Math.max(appliedImpactA?.severity ?? 0, appliedImpactB?.severity ?? 0);
+        const playerImpact =
+          a.id === riddenId ? appliedImpactA : b.id === riddenId ? appliedImpactB : null;
+        if (severity > 0.04) {
           const midX = (a.owned.state.positionM + b.owned.state.positionM) / 2;
           const midLat = (a.owned.state.lateralM + b.owned.state.lateralM) / 2;
           const midAlt = (a.owned.state.altitudeM + b.owned.state.altitudeM) / 2;
-          this.pendingImpacts.push({ xM: midX, lateralM: midLat, altitudeM: midAlt, severity });
-          const riddenId = this.avatar.vehicleId;
+          this.pendingImpacts.push({
+            xM: midX,
+            lateralM: midLat,
+            altitudeM: midAlt,
+            severity,
+            isSide: result.isSideCollision,
+            scrapeDirection,
+            scrapeSpeedMs,
+          });
           if (a.id === riddenId || b.id === riddenId) {
-            const shake = impactCameraShakeFor(severity);
+            const playerSeverity = playerImpact?.severity ?? severity;
+            const shake = impactCameraShakeFor(playerSeverity);
             this.camera.addImpulseShake(shake.amplitudePx, shake.durationS);
-            this.vignette.triggerImpact(severity);
-            this.pendingAudioEvents.collisionSeverity = Math.max(
-              this.pendingAudioEvents.collisionSeverity ?? 0,
-              severity,
-            );
+            this.vignette.triggerImpact(playerSeverity);
+            if (playerSeverity >= (this.pendingAudioEvents.collisionSeverity ?? 0)) {
+              this.pendingAudioEvents.collisionSeverity = playerSeverity;
+              this.pendingAudioEvents.collisionIsSide = result.isSideCollision;
+              this.pendingAudioEvents.collisionScrapeSpeedMs = scrapeSpeedMs;
+            }
+          }
+        } else if (
+          result.isSideCollision &&
+          sideOnCooldown &&
+          (a.id === riddenId || b.id === riddenId) &&
+          this.clock.tick % 4 === 0
+        ) {
+          // Subtle continuous camera rumble while trading paint door-to-door, scaled by
+          // the opponent's received impact power and scrape speed.
+          const rawPlayerImpact = a.id === riddenId ? result.impactA : result.impactB;
+          const grindPower = Math.max(
+            rawPlayerImpact?.severity ?? 0,
+            Math.min(0.4, scrapeSpeedMs / 45),
+          );
+          if (grindPower > 0.04) {
+            const rumble = impactCameraShakeFor(grindPower * 0.45);
+            this.camera.addImpulseShake(rumble.amplitudePx, Math.min(0.12, rumble.durationS));
+            this.vignette.triggerImpact(grindPower * 0.35);
           }
         }
+        }
       }
+      if (!anyCollided) break;
     }
   }
 
@@ -3631,7 +4072,7 @@ export class WorldScene extends Phaser.Scene {
   private applyVehicleLighting(): void {
     const tint = this.ambientVehicleTint;
     for (const vehicle of this.vehicles) {
-      vehicle.view.setLighting(tint, vehicle.owned.vehicle.damage.cosmetic);
+      vehicle.view.setLighting(tint);
       /*
        * Every lamp on a car runs off that car's own electrics, so all three ask the same
        * question first. They did not before, and it showed twice: switching the engine
@@ -3643,12 +4084,17 @@ export class WorldScene extends Phaser.Scene {
        */
       const powered = vehicle.owned.state.electricalOn;
       const headlightMode = resolveHeadlightMode(vehicle.headlightControl, powered, this.lightsOn);
+      const partStates = vehicle.owned.vehicle.partStates;
+      const headlightDamage = partStates?.headlight?.damage ?? 0;
+      const taillightDamage = partStates?.taillight?.damage ?? 0;
       vehicle.view.setLights({
         headlights: headlightMode !== 'off',
         highBeams: headlightMode === 'high',
         brakeLights:
           powered && vehicle.owned.state.motionState === VehicleMotionState.Braking,
         underglow: powered,
+        headlightIntensity: lampIntensityForDamage(headlightDamage),
+        taillightIntensity: lampIntensityForDamage(taillightDamage),
       });
     }
   }
@@ -3826,6 +4272,11 @@ export class WorldScene extends Phaser.Scene {
           impact.severity,
           depthFor(impact.lateralM, DEPTH_BIAS.effect),
           particlesEnabled,
+          {
+            isSide: impact.isSide,
+            scrapeDirection: impact.scrapeDirection,
+            scrapeSpeedMs: impact.scrapeSpeedMs,
+          },
         );
       }
       this.pendingImpacts.length = 0;
@@ -4052,8 +4503,16 @@ export class WorldScene extends Phaser.Scene {
         const canStall = vehicle
           ? transmissionCanStall(vehicle.owned.simModel.transmission.type)
           : true;
+        const engineDead = vehicle ? isEngineMalfunctioned(vehicle.owned.simModel.engine) : false;
         this.prompt.set(
-          engineStartPrompt(START_KEY, gear, getPlayerSettings().transmissionMode, canStall),
+          engineStartPrompt(
+            START_KEY,
+            gear,
+            getPlayerSettings().transmissionMode,
+            canStall,
+            engineDead,
+            USE_KEY,
+          ),
         );
       } else {
         this.prompt.set(showExitPrompt ? exitPrompt(USE_KEY, 'CAR') : null);
