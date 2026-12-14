@@ -14,8 +14,10 @@ import type {
   ChassisSpec,
   DifferentialSpec,
   DriveType,
+  EnginePlacement,
   EngineSpec,
   InductionSpec,
+  PowertrainSpec,
   TransmissionSpec,
   TyreSpec,
   VehicleClass,
@@ -50,6 +52,30 @@ export interface RatingInputs {
   differential: DifferentialSpec;
   /** Optional forced-induction spec so boosted builds reflect their real output. */
   induction?: InductionSpec;
+  /** Optional powertrain metadata (`placement`) so mid/front/rear polar inertia reflects in handling. */
+  powertrain?: Pick<PowertrainSpec, 'placement'>;
+}
+
+/**
+ * Resolve the static front-axle weight fraction (`0.2..0.8`) for any drivetrain.
+ *
+ * Uses explicit `chassis.frontWeightFraction` when present; otherwise infers from
+ * `drivenAxleWeightFraction` (`fwd` = front, `rwd` = rear) or `enginePlacement` for AWD.
+ */
+export function resolveFrontWeightFraction(
+  chassis: Pick<ChassisSpec, 'drivenAxleWeightFraction' | 'frontWeightFraction'>,
+  driveType: DriveType,
+  enginePlacement: EnginePlacement = 'front',
+): number {
+  if (chassis.frontWeightFraction !== undefined) {
+    return Math.min(0.8, Math.max(0.2, chassis.frontWeightFraction));
+  }
+  if (driveType === 'fwd') return Math.min(0.8, Math.max(0.2, chassis.drivenAxleWeightFraction));
+  if (driveType === 'rwd') return Math.min(0.8, Math.max(0.2, 1 - chassis.drivenAxleWeightFraction));
+  // AWD without explicit frontWeightFraction: infer sensible static balance from engine bay.
+  if (enginePlacement === 'rear') return 0.42;
+  if (enginePlacement === 'mid') return 0.46;
+  return 0.56;
 }
 
 const steadyBoostScale = (induction: InductionSpec | undefined, rpm: number): number => {
@@ -228,14 +254,42 @@ export function computeVehicleRatings(inputs: RatingInputs): VehicleRatings {
   const braking = Math.round(remapClamped(brakingG, 0.6, 1.6, 0, 100));
 
   /*
-   * Handling drives how quickly the vehicle can move between lanes (the design specification
-   * additional), so it is dominated by how much grip there is per kilogram of car,
-   * with a shorter wheelbase helping it change lanes more eagerly.
+   * Handling drives lane-change speed and turnaround agility, so it folds every real
+   * weight and geometry factor into one honest 0-100 score:
+   * - Grip per tonne (60%): tyre friction relative to kerb mass dominates.
+   * - Wheelbase agility (15%): shorter wheelbase rotates more eagerly.
+   * - Static balance & polar inertia (15%): 50/50 front/rear balance plus mid-engine
+   *   centralised mass rotate faster than nose-heavy or rear-pendulum layouts.
+   * - Centre of gravity height (10%): lower CG reduces roll and sharpens transitions.
    */
   const gripPerTonne = (inputs.tyres.peakFrictionCoefficient * 1000) / inputs.chassis.massKg;
   const wheelbaseFactor = clamp01((3.4 - inputs.chassis.wheelbaseM) / 1.2);
-  const handling = Math.round(
-    remapClamped(gripPerTonne, 0.35, 1.2, 0, 100) * 0.75 + wheelbaseFactor * 25,
+  const placement = inputs.powertrain?.placement ?? 'front';
+  const frontWeight = resolveFrontWeightFraction(inputs.chassis, inputs.driveType, placement);
+  const balanceScore = 1 - clamp01(Math.abs(frontWeight - 0.5) / 0.25);
+  const placementScore = placement === 'mid' ? 1 : placement === 'front' ? 0.45 : 0.35;
+  const balanceAndLayoutScore = balanceScore * 0.6 + placementScore * 0.4;
+  const cgScore = clamp01((0.68 - inputs.chassis.centreOfGravityHeightM) / 0.42);
+  // High-speed downforce-to-weight bonus (zero on stock road cars with liftCoefficient === 0).
+  const refSpeedMs = 50;
+  const refDownforceN =
+    0.5 *
+    AIR_DENSITY_KGM3 *
+    Math.max(0, inputs.chassis.liftCoefficient) *
+    inputs.chassis.dragAreaM2 *
+    refSpeedMs *
+    refSpeedMs;
+  const aeroBonus = clamp01(refDownforceN / (inputs.chassis.massKg * GRAVITY_MS2) / 0.6) * 12;
+
+  const handling = Math.min(
+    100,
+    Math.round(
+      remapClamped(gripPerTonne, 0.35, 1.2, 0, 100) * 0.62 +
+        wheelbaseFactor * 14 +
+        balanceAndLayoutScore * 14 +
+        cgScore * 10 +
+        aeroBonus,
+    ),
   );
 
   // Acceleration and handling are weighted highest: they are what a player feels

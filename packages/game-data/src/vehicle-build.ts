@@ -39,6 +39,7 @@ import type {
   ChassisSpec,
   DifferentialSpec,
   DriveType,
+  EnginePlacement,
   EngineSpec,
   FittedParts,
   InductionSpec,
@@ -62,7 +63,7 @@ import { clamp, clamp01 } from '@carstasy/utilities';
 import { deriveMaxCarstasySlipRatio, deriveOptimalShiftFraction } from './carstasy.js';
 import { getPart, hasPart } from './parts/index.js';
 import { BODY_SPRITE_LAYER, getPartSlotInfo } from './parts/slots.js';
-import { classForTotalRating, computeVehicleRatings } from './ratings.js';
+import { classForTotalRating, computeVehicleRatings, resolveFrontWeightFraction } from './ratings.js';
 import { getVehicleBrand } from './brands.js';
 
 // ---------------------------------------------------------------------------
@@ -371,6 +372,8 @@ const TYRE_PRESSURE_GRIP_PER_BAR = 0.06;
 const TYRE_PRESSURE_ROLLING_PER_BAR = 0.14;
 /** How far ride height can shift the centre of gravity, as a fraction of the change. */
 const RIDE_HEIGHT_CG_FRACTION = 0.55;
+/** Ground-effect downforce multiplier per metre of ride-height drop when aero is fitted. */
+const RIDE_HEIGHT_DOWNFORCE_GAIN_PER_M = 2.5;
 /** Weight shift onto the driven axle at full aero bias, per unit of downforce. */
 const AERO_BALANCE_WEIGHT_AUTHORITY = 0.12;
 
@@ -381,15 +384,18 @@ function applyChassis(
   defaultSetup: VehicleSetup,
   driveType: DriveType,
   massKg: number,
+  frontWeightFractionFromMass: number,
 ): ChassisSpec {
-  const downforce = Math.max(0, base.liftCoefficient + deltaOf(acc, 'downforceCoefficient'));
-
   /*
    * Lowering the car drops its centre of gravity by rather less than the drop itself:
    * the sprung mass comes down, the wheels and hubs do not. It also cleans the air
-   * under the body, which is why a lowered car is fractionally slipperier.
+   * under the body (lower drag) and seals ground-effect aero tighter (more downforce
+   * when downforce-generating parts are fitted).
    */
   const rideDrop = defaultSetup.rideHeightM - setup.rideHeightM;
+  const baseDownforce = Math.max(0, base.liftCoefficient + deltaOf(acc, 'downforceCoefficient'));
+  const groundEffectScale = Math.max(0.5, 1 + rideDrop * RIDE_HEIGHT_DOWNFORCE_GAIN_PER_M);
+  const downforce = baseDownforce * groundEffectScale;
   const centreOfGravityHeightM = Math.max(
     0.2,
     base.centreOfGravityHeightM - rideDrop * RIDE_HEIGHT_CG_FRACTION + deltaOf(acc, 'centreOfGravityHeightM'),
@@ -402,17 +408,22 @@ function applyChassis(
    */
   const balanceFromCentre = setup.aeroBalance - 0.5;
   const drivenIsRear = driveType !== 'fwd';
-  const aeroShift =
-    downforce * AERO_BALANCE_WEIGHT_AUTHORITY * balanceFromCentre * (drivenIsRear ? 1 : -1);
+  const aeroFrontShift = -downforce * AERO_BALANCE_WEIGHT_AUTHORITY * balanceFromCentre;
+  const partBalanceDelta = deltaOf(acc, 'drivenAxleWeightFraction');
+  const frontDeltaFromParts = drivenIsRear ? -partBalanceDelta : partBalanceDelta;
+  const frontWeightFraction = clamp(
+    frontWeightFractionFromMass + frontDeltaFromParts + aeroFrontShift,
+    0.2,
+    0.8,
+  );
+  const drivenAxleWeightFraction =
+    driveType === 'rwd' ? clamp(1 - frontWeightFraction, 0.2, 0.8) : frontWeightFraction;
 
   return {
     massKg,
     wheelbaseM: base.wheelbaseM,
-    drivenAxleWeightFraction: clamp(
-      base.drivenAxleWeightFraction + deltaOf(acc, 'drivenAxleWeightFraction') + aeroShift,
-      0.2,
-      0.8,
-    ),
+    drivenAxleWeightFraction,
+    frontWeightFraction,
     centreOfGravityHeightM,
     dragAreaM2: Math.max(
       0.1,
@@ -621,17 +632,53 @@ function fittedPartsOf(fitted: FittedParts): readonly PartDefinition[] {
  * factory left empty contributes the whole of whatever was added to it, and a slot
  * emptied by the player gives back exactly what the factory put there.
  */
-function resolveMassKg(model: VehicleModel, fitted: FittedParts): number {
-  let massKg = model.chassis.massKg;
+/** Longitudinal front-axle lever (`0..1`, `1` = nose, `0` = tail) for a part slot. */
+function slotFrontLever(slot: PartSlot, enginePlacement: EnginePlacement): number {
+  const zone = getPartSlotInfo(slot).impactZone;
+  if (zone === 'front') return 0.85;
+  if (zone === 'rear') return 0.15;
+  if (zone === 'engine') {
+    if (enginePlacement === 'front') return 0.68;
+    if (enginePlacement === 'rear') return 0.25;
+    return 0.46;
+  }
+  return 0.5;
+}
+
+/**
+ * Resolve total kerb mass and static front-axle weight fraction by folding every fitted
+ * part's mass delta at its physical longitudinal zone (`front`, `middle`, `rear`, `engine`).
+ *
+ * A stock car (`deltaMass === 0` on every slot) reproduces its factory mass and balance
+ * identically; fitting a carbon hood shifts weight rearward, while swapping a heavier
+ * engine shifts weight according to `powertrain.placement`.
+ */
+function resolveMassAndBalance(
+  model: VehicleModel,
+  fitted: FittedParts,
+  enginePlacement: EnginePlacement,
+): { massKg: number; frontWeightFraction: number } {
+  const baseMassKg = model.chassis.massKg;
+  const baseFront = resolveFrontWeightFraction(model.chassis, model.driveType, enginePlacement);
+  let massKg = baseMassKg;
+  let frontMoment = baseMassKg * baseFront;
+
   for (const slot of PART_SLOTS) {
     const fittedId = fitted[slot];
     const stockId = model.stockParts[slot];
     const fittedMass = fittedId !== undefined && hasPart(fittedId) ? getPart(fittedId).massKg : 0;
     const stockMass = stockId !== undefined && hasPart(stockId) ? getPart(stockId).massKg : 0;
-    massKg += fittedMass - stockMass;
+    const deltaMass = fittedMass - stockMass;
+    if (deltaMass === 0) continue;
+    massKg += deltaMass;
+    frontMoment += deltaMass * slotFrontLever(slot, enginePlacement);
   }
+
   // A car cannot weigh nothing however much of it you unbolt.
-  return Math.max(model.chassis.massKg * 0.4, massKg);
+  const clampedMassKg = Math.max(baseMassKg * 0.4, massKg);
+  const frontWeightFraction =
+    clampedMassKg > 0 ? clamp(frontMoment / clampedMassKg, 0.2, 0.8) : baseFront;
+  return { massKg: clampedMassKg, frontWeightFraction };
 }
 
 function resolveSeats(base: VehicleSeats, acc: Accumulated): VehicleSeats {
@@ -770,13 +817,16 @@ export function resolveVehicleBuild(
     setup,
     model.defaultSetup,
   );
+  const enginePlacement = powertrain.placement ?? 'front';
+  const massAndBalance = resolveMassAndBalance(model, fitted, enginePlacement);
   const chassis = applyChassis(
     model.chassis,
     acc,
     setup,
     model.defaultSetup,
     driveType,
-    resolveMassKg(model, fitted),
+    massAndBalance.massKg,
+    massAndBalance.frontWeightFraction,
   );
 
   const rpmToleranceFraction =
@@ -817,6 +867,7 @@ export function resolveVehicleBuild(
     driveType,
     differential,
     induction,
+    powertrain,
   });
 
   const effective: VehicleModel = {

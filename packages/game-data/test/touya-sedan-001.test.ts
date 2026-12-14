@@ -224,6 +224,36 @@ describe('computeVehicleRatings', () => {
       chassis: { ...sedan.chassis, massKg: sedan.chassis.massKg / 2 },
     });
     expect(lighter.handling).toBeGreaterThan(sedan.ratings.handling);
+
+    // Weight balance, CG height, and mid-engine polar inertia all improve handling.
+    const balanced = computeVehicleRatings({
+      ...sedan,
+      chassis: { ...sedan.chassis, frontWeightFraction: 0.5 },
+    });
+    expect(balanced.handling).toBeGreaterThan(sedan.ratings.handling);
+
+    const lowerCg = computeVehicleRatings({
+      ...sedan,
+      chassis: { ...sedan.chassis, centreOfGravityHeightM: 0.35 },
+    });
+    expect(lowerCg.handling).toBeGreaterThan(sedan.ratings.handling);
+
+    const midEngine = computeVehicleRatings({
+      ...sedan,
+      powertrain: { placement: 'mid' },
+    });
+    const rearEngine = computeVehicleRatings({
+      ...sedan,
+      powertrain: { placement: 'rear' },
+    });
+    expect(midEngine.handling).toBeGreaterThan(sedan.ratings.handling);
+    expect(midEngine.handling).toBeGreaterThan(rearEngine.handling);
+
+    const winged = computeVehicleRatings({
+      ...sedan,
+      chassis: { ...sedan.chassis, liftCoefficient: 1.0 },
+    });
+    expect(winged.handling).toBeGreaterThan(sedan.ratings.handling);
   });
 
   it('correctly leaves a traction-limited launch unchanged by mass alone', () => {

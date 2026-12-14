@@ -24,6 +24,7 @@ import type {
   DrivelineState,
   DifferentialType,
   EngineLayout,
+  EnginePlacement,
   Facing,
   FuelType,
   GearIndex,
@@ -83,6 +84,14 @@ export interface EngineSpec {
    * ECU tunes can clear this via `PartEffects.removeSpeedLimiter`.
    */
   speedLimiterKph?: number | null;
+  /**
+   * Mechanical health of the engine, `0..1` (`1` = factory healthy, `0` = completely malfunctioned).
+   *
+   * Populated by `applyDamage()` in `@carstasy/physics` so the step function can model
+   * hard starts, misfires and breakdown stalls without taking a separate `damage` parameter.
+   * Omitted on stock specs (treated as `1`).
+   */
+  condition?: number;
 }
 
 export interface TransmissionSpec {
@@ -113,6 +122,11 @@ export interface TransmissionSpec {
    * dog-box sequential).
    */
   shiftDurationSeconds?: number;
+  /**
+   * Mechanical health of the transmission/clutch, `0..1` (`1` = healthy, `0` = malfunctioned).
+   * Populated by `applyDamage()` in `@carstasy/physics`; omitted on stock specs (`1`).
+   */
+  condition?: number;
 }
 
 export interface TyreSpec {
@@ -139,6 +153,13 @@ export interface TyreSpec {
   compound?: TyreCompound;
   /** Standard tyre sidewall sizing designation, e.g. `'215/55R17'`. */
   size?: string;
+  /**
+   * Tread wear / damage (`0..1`, `0` = fresh tread, `1` = blown).
+   *
+   * Populated by `applyDamage()` in `@carstasy/physics` so wet/snowy surfaces can
+   * apply realistic bald-tread hydroplaning penalties without passing `damage` into the step.
+   */
+  wear?: number;
 }
 
 export interface ChassisSpec {
@@ -147,6 +168,15 @@ export interface ChassisSpec {
   wheelbaseM: number;
   /** Static fraction of weight on the driven axle, `0..1`. */
   drivenAxleWeightFraction: number;
+  /**
+   * Static fraction of weight on the front axle, `0..1` (`0.5` = 50/50 balanced,
+   * `> 0.5` = nose-heavy, `< 0.5` = rear-biased).
+   *
+   * Optional on authored stock specs (inferred from `drivenAxleWeightFraction` and
+   * `driveType` when omitted); always populated by `resolveVehicleBuild()` after folding
+   * part masses and aero balance.
+   */
+  frontWeightFraction?: number;
   /** Height of the centre of gravity, metres. Drives load transfer. */
   centreOfGravityHeightM: number;
   /** Drag area: Cd * frontal area, m^2. */
@@ -171,6 +201,12 @@ export interface ChassisSpec {
    * express neither.
    */
   structuralToughness: number;
+  /**
+   * Alignment pull & steering wander severity from damaged suspension/tyres, `0..1`.
+   *
+   * Populated by `applyDamage()` in `@carstasy/physics`; omitted on healthy specs (`0`).
+   */
+  handlingInstability?: number;
 }
 
 /**
@@ -233,6 +269,8 @@ export interface PowertrainSpec {
   compressionRatio?: number;
   /** Fuel delivery architecture, e.g. `'direct_port'`. */
   injectionType?: InjectionType;
+  /** Longitudinal bay where the engine is mounted (`'front'`, `'mid'`, `'rear'`). Defaults to `'front'`. */
+  placement?: EnginePlacement;
 }
 
 /** Descriptive front/rear suspension architecture for dealership and garage spec sheets. */

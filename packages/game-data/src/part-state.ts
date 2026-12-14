@@ -15,6 +15,8 @@ import {
 import type {
   FittedParts,
   FittedPartStates,
+  PartDamageSubsystem,
+  PartSideDamage,
   PartState,
   PartThermalSubsystem,
   Tick,
@@ -202,13 +204,23 @@ export function repairPartStates(
     const sub = info.damageSubsystem;
 
     let nextDamage = existing.damage;
+    let nextSideDamage = existing.sideDamage;
     if (sub === 'cosmetic' || sub === 'headlight' || sub === 'taillight') {
-      if (full) nextDamage = 0;
+      if (full) {
+        nextDamage = 0;
+        nextSideDamage = undefined;
+      }
     } else if (sub !== undefined) {
       nextDamage = Math.max(0, existing.damage - amount);
     }
 
-    next[slot] = { ...existing, damage: nextDamage };
+    const updated: PartState = { ...existing, damage: nextDamage };
+    if (nextSideDamage === undefined) {
+      delete updated.sideDamage;
+    } else {
+      updated.sideDamage = nextSideDamage;
+    }
+    next[slot] = updated;
   }
 
   return Object.freeze(next);
@@ -244,7 +256,10 @@ export function coolPartState(
   const excess = state.temperatureC - ambientTemperatureC;
   if (Math.abs(excess) <= AMBIENT_EQUILIBRIUM_EPSILON_C) {
     // Reached ambient equilibrium — clear thermal tracking so pristine parts stay clean.
-    const cooled: PartState = { damage: state.damage };
+    const cooled: PartState = {
+      damage: state.damage,
+      ...(state.sideDamage !== undefined ? { sideDamage: state.sideDamage } : {}),
+    };
     return cooled;
   }
 
@@ -259,11 +274,15 @@ export function coolPartState(
   }
 
   if (Math.abs(temp - ambientTemperatureC) <= AMBIENT_EQUILIBRIUM_EPSILON_C) {
-    return { damage: state.damage };
+    return {
+      damage: state.damage,
+      ...(state.sideDamage !== undefined ? { sideDamage: state.sideDamage } : {}),
+    };
   }
 
   return {
     damage: state.damage,
+    ...(state.sideDamage !== undefined ? { sideDamage: state.sideDamage } : {}),
     temperatureC: Math.round(temp * 10) / 10,
     lastThermalTick: currentTick,
   };
@@ -279,6 +298,123 @@ export function partConditionOf(damage: number): ConditionState {
   return ConditionState.Healthy;
 }
 
+const SUBSYSTEM_CONDITION_LABELS: Readonly<
+  Record<PartDamageSubsystem, Readonly<Record<ConditionState, string>>>
+> = Object.freeze({
+  engine: Object.freeze({
+    [ConditionState.Healthy]: 'healthy',
+    [ConditionState.Worn]: 'worn',
+    [ConditionState.Damaged]: 'damaged',
+    [ConditionState.Critical]: 'critical',
+    [ConditionState.Malfunction]: 'malfunctioned',
+  }),
+  transmission: Object.freeze({
+    [ConditionState.Healthy]: 'healthy',
+    [ConditionState.Worn]: 'worn',
+    [ConditionState.Damaged]: 'slipping',
+    [ConditionState.Critical]: 'critical',
+    [ConditionState.Malfunction]: 'malfunctioned',
+  }),
+  brakes: Object.freeze({
+    [ConditionState.Healthy]: 'healthy',
+    [ConditionState.Worn]: 'worn',
+    [ConditionState.Damaged]: 'faded',
+    [ConditionState.Critical]: 'critical',
+    [ConditionState.Malfunction]: 'failed',
+  }),
+  suspension: Object.freeze({
+    [ConditionState.Healthy]: 'healthy',
+    [ConditionState.Worn]: 'worn',
+    [ConditionState.Damaged]: 'bent',
+    [ConditionState.Critical]: 'critical',
+    [ConditionState.Malfunction]: 'collapsed',
+  }),
+  tyres: Object.freeze({
+    [ConditionState.Healthy]: 'fresh',
+    [ConditionState.Worn]: 'worn',
+    [ConditionState.Damaged]: 'balding',
+    [ConditionState.Critical]: 'corded',
+    [ConditionState.Malfunction]: 'blown',
+  }),
+  cosmetic: Object.freeze({
+    [ConditionState.Healthy]: 'pristine',
+    [ConditionState.Worn]: 'scuffed',
+    [ConditionState.Damaged]: 'dented',
+    [ConditionState.Critical]: 'battered',
+    [ConditionState.Malfunction]: 'wrecked',
+  }),
+  headlight: Object.freeze({
+    [ConditionState.Healthy]: 'intact',
+    [ConditionState.Worn]: 'scuffed',
+    [ConditionState.Damaged]: 'cracked',
+    [ConditionState.Critical]: 'shattered',
+    [ConditionState.Malfunction]: 'smashed',
+  }),
+  taillight: Object.freeze({
+    [ConditionState.Healthy]: 'intact',
+    [ConditionState.Worn]: 'scuffed',
+    [ConditionState.Damaged]: 'cracked',
+    [ConditionState.Critical]: 'shattered',
+    [ConditionState.Malfunction]: 'smashed',
+  }),
+});
+
+const GLASS_CONDITION_LABELS: Readonly<Record<ConditionState, string>> = Object.freeze({
+  [ConditionState.Healthy]: 'intact',
+  [ConditionState.Worn]: 'scratched',
+  [ConditionState.Damaged]: 'cracked',
+  [ConditionState.Critical]: 'shattered',
+  [ConditionState.Malfunction]: 'smashed',
+});
+
+/**
+ * Human-readable condition label tailored to the part's physical subsystem
+ * (e.g. `wrecked` for body panels, `smashed` for lamps/glass, `blown` for tyres,
+ * `malfunctioned` for engines/transmissions).
+ */
+export function partConditionLabel(slot: PartSlot, damage: number): string {
+  const condition = partConditionOf(damage);
+  if (slot === PartSlot.Window) return GLASS_CONDITION_LABELS[condition];
+  const subsystem = getPartSlotInfo(slot).damageSubsystem;
+  if (subsystem === undefined) return condition;
+  return SUBSYSTEM_CONDITION_LABELS[subsystem][condition];
+}
+
+/**
+ * Resolve left/right flank damage (`0..1`) for a bilateral part state.
+ * Falls back to symmetric `state.damage` when no per-side breakdown is stored.
+ */
+export function resolvePartSideDamage(state: PartState | undefined): PartSideDamage {
+  if (state === undefined) return { left: 0, right: 0 };
+  if (state.sideDamage !== undefined) {
+    return {
+      left: clamp01(state.sideDamage.left),
+      right: clamp01(state.sideDamage.right),
+    };
+  }
+  const d = clamp01(state.damage);
+  return { left: d, right: d };
+}
+
+/**
+ * Optical light output multiplier (`0..1`) for a headlight or taillight at `damage` (`0..1`).
+ *
+ * Mirrors the lamp condition bands (`intact` -> `scuffed` -> `cracked` -> `shattered` -> `smashed`):
+ * - `< 0.12` (intact): `1.0` -> `0.85`
+ * - `0.12..0.35` (scuffed): `0.85` -> `0.52`
+ * - `0.35..0.65` (cracked): `0.52` -> `0.18`
+ * - `0.65..0.90` (shattered): `0.18` -> `0.0` (only a faint glimmer)
+ * - `>= 0.90` (smashed): `0.0` (completely dark)
+ */
+export function lampIntensityForDamage(damage: number): number {
+  const d = clamp01(damage);
+  if (d >= 0.9) return 0;
+  if (d >= 0.65) return 0.18 * (1 - (d - 0.65) / 0.25);
+  if (d >= 0.35) return 0.52 - ((d - 0.35) / 0.3) * 0.34;
+  if (d >= 0.12) return 0.85 - ((d - 0.12) / 0.23) * 0.33;
+  return 1 - (d / 0.12) * 0.15;
+}
+
 /** Read which thermal subsystem a slot physically owns, if any (`engine`, `brakes`, `tyres`). */
 export function thermalSubsystemOfSlot(slot: PartSlot): PartThermalSubsystem | undefined {
   return getPartSlotInfo(slot).thermalSubsystem;
@@ -291,6 +427,12 @@ export function hasNotablePartState(
 ): boolean {
   if (state === undefined) return false;
   if (state.damage > 0.001) return true;
+  if (
+    state.sideDamage !== undefined &&
+    (state.sideDamage.left > 0.001 || state.sideDamage.right > 0.001)
+  ) {
+    return true;
+  }
   if (state.temperatureC !== undefined) {
     if (ambientTemperatureC === undefined) return true;
     return Math.abs(state.temperatureC - ambientTemperatureC) > AMBIENT_EQUILIBRIUM_EPSILON_C;
