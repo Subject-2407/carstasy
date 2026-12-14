@@ -25,9 +25,13 @@ A 2D side-view pixel-art open-world driving game built with TypeScript, Phaser 3
   <sub><b>Venice, Los Angeles</b></sub>
 </p>
 
-| <img src="preview/venice_3.png" alt="Venice, Los Angeles" width="100%" /> | <img src="preview/los_angeles_2.png" alt="Hollywood, Los Angeles" width="100%" /> |
-| :---: | :---: |
-| <sub><b>Venice, Los Angeles</b></sub> | <sub><b>Hollywood, Los Angeles</b></sub> |
+<p align="center">
+  <img src="preview/venice_3.png" alt="Venice, Los Angeles" width="49%" />
+  &nbsp;
+  <img src="preview/los_angeles_2.png" alt="Hollywood, Los Angeles" width="49%" />
+  <br />
+  <sub><b>Venice, Los Angeles</b> &nbsp;·&nbsp; <b>Hollywood, Los Angeles</b></sub>
+</p>
 
 ## Workspace Layout
 
