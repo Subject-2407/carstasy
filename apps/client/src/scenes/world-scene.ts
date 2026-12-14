@@ -193,6 +193,7 @@ import {
   registerVehicleTelemetrySection,
 } from '../ui/vehicle-hud-section.js';
 import { ShiftCoachingTracker } from '../ui/driving-hud-state.js';
+import { VERSION_OVERLAY_SCENE_KEY } from './version-overlay-scene.js';
 import { effectiveSfxGain, getPlayerSettings, onPlayerSettingsChange } from '../game/player-settings.js';
 import { AutoTransmissionDriver } from '../game/auto-transmission.js';
 import { remapDrivingInput } from '../game/driving-input.js';
@@ -623,6 +624,7 @@ export class WorldScene extends Phaser.Scene {
   private appearance!: AvatarAppearance;
   private interiorView!: InteriorView;
   private prompt!: InteractionPrompt;
+  private promptInOverlay = false;
   private readonly vehiclePrompt = new VehiclePromptTracker();
   private readonly shiftCoaching = new ShiftCoachingTracker();
   private readonly autoTransmission = new AutoTransmissionDriver();
@@ -643,10 +645,11 @@ export class WorldScene extends Phaser.Scene {
   /** Cooldown ticks throttling continuous curb-grind VFX sparks and scrape SFX. */
   private curbScrapeVfxCooldownTicks = 0;
   private curbScrapeAudioCooldownTicks = 0;
-  /** Temporary mirror/cruise ghost vehicle for testing moving collisions (`K` toggles). */
-  private mirrorGhostId: string | null = null;
-  private mirrorGhostMode: 'mirror' | 'cruise' = 'mirror';
-  private readonly ghostAutoTransmission = new AutoTransmissionDriver();
+  /** Temporary mirror/cruise ghost vehicles for testing moving collisions (`K` toggles). */
+  private readonly testGhosts = new Map<
+    string,
+    { mode: 'mirror' | 'cruise'; auto: AutoTransmissionDriver }
+  >();
   /** Requires releasing the ignition key after a blocked press so holding through cooldown never double-toggles. */
   private ignitionMustRelease = false;
   private lastHandbrakeHeld = false;
@@ -1008,9 +1011,15 @@ export class WorldScene extends Phaser.Scene {
     this.outdoorAvatar = new AvatarView(this, gameplay.container, this.avatarArt, this.appearance, poses);
     this.indoorAvatar = new AvatarView(this, this.interiorView.root, this.avatarArt, this.appearance, poses);
 
-    this.prompt = new InteractionPrompt(this);
+    // Host the prompt & vignette on the always-active overlay scene so WorldScene's camera
+    // zoom and motion-blur PostFX never blur prompts and the vignette never darkens cars
+    // before the PostFX vehicle silhouette mask compares RGB.
+    const overlayScene = this.scene.get(VERSION_OVERLAY_SCENE_KEY);
+    const uiScene = overlayScene?.sys?.isActive() ? overlayScene : this;
+    this.promptInOverlay = uiScene !== this;
+    this.prompt = new InteractionPrompt(uiScene);
     this.streaks = new SpeedStreaks(this);
-    this.vignette = new ScreenVignette(this);
+    this.vignette = new ScreenVignette(uiScene, this.promptInOverlay ? 0 : undefined);
     this.cameraPostFx = new CameraPostFxController(this);
     this.drivingVfx = new DrivingVfx(this, gameplay.container);
     this.vehicleFoley = new WorldVehicleFoley(this);
@@ -1351,7 +1360,7 @@ export class WorldScene extends Phaser.Scene {
       debugRemoveMirrorGhost: (): void => {
         this.removeMirrorGhost();
       },
-      debugHasMirrorGhost: (): boolean => this.mirrorGhostId !== null,
+      debugHasMirrorGhost: (): boolean => this.testGhosts.size > 0,
 
       toast: (message: string): void => this.overlay?.say(message),
     };
@@ -1406,7 +1415,13 @@ export class WorldScene extends Phaser.Scene {
    * and mirrors steering (`left` <-> `right`) for testing moving side collisions.
    */
   private spawnMirrorGhost(side: 'opposite' | 'left' | 'right' | 'ahead' = 'opposite'): void {
-    this.removeMirrorGhost();
+    const isCruiseAhead = side === 'ahead';
+    if (!isCruiseAhead) {
+      // Keep at most one mirror ghost at a time, while allowing multiple cruise-ahead cars.
+      for (const [ghostId, info] of this.testGhosts) {
+        if (info.mode === 'mirror') this.removeGhostById(ghostId);
+      }
+    }
     const host = this.riddenVehicle() ?? this.describedVehicle();
     if (host === null) {
       this.overlay?.say('Get into a vehicle first to spawn a test ghost.');
@@ -1425,7 +1440,6 @@ export class WorldScene extends Phaser.Scene {
     const clampRoad = (y: number): number =>
       Math.min(Math.max(y, band.lateralMinY), band.lateralMaxY);
 
-    const isCruiseAhead = side === 'ahead';
     // Resolve lateral position strictly inside curb-to-curb road bounds:
     // - 'ahead': same lane, 10 m ahead of the player, cruising straight with auto gears
     // - 'opposite': mirror across the carriageway (top lane <-> bottom lane)
@@ -1456,6 +1470,9 @@ export class WorldScene extends Phaser.Scene {
 
     const stockModel = getVehicleModel(host.owned.build.model.id);
     const id = `mirror_ghost_${this.spawnSequence++}`;
+    const paint = isCruiseAhead
+      ? (PARKED_CAR_PAINTS[Math.floor(Math.random() * PARKED_CAR_PAINTS.length)] as string)
+      : 'part_paint_cobalt_blue';
     const initialVelocityMs = isCruiseAhead
       ? Math.max(8, Math.abs(hostState.velocityMs)) * hostState.facing
       : hostState.velocityMs;
@@ -1465,7 +1482,7 @@ export class WorldScene extends Phaser.Scene {
     const owned = new OwnedVehicle({
       id,
       model: stockModel,
-      paint: 'part_paint_cobalt_blue',
+      paint,
       state: {
         positionM: isCruiseAhead ? hostState.positionM + 10 * hostState.facing : hostState.positionM,
         lateralM: ghostLat,
@@ -1484,7 +1501,7 @@ export class WorldScene extends Phaser.Scene {
     });
 
     const view = new VehicleView(this, gameplay.container, owned.build);
-    view.setAlpha(0.78);
+    if (!isCruiseAhead) view.setAlpha(0.78);
     this.vehicles.push({
       id,
       owned,
@@ -1496,20 +1513,19 @@ export class WorldScene extends Phaser.Scene {
       view,
       headlightControl: { ...host.headlightControl },
     });
-    this.mirrorGhostId = id;
-    this.mirrorGhostMode = isCruiseAhead ? 'cruise' : 'mirror';
-    this.ghostAutoTransmission.reset();
+    this.testGhosts.set(id, {
+      mode: isCruiseAhead ? 'cruise' : 'mirror',
+      auto: new AutoTransmissionDriver(),
+    });
     this.overlay?.say(
       isCruiseAhead
-        ? 'Cruise ghost spawned ahead (press K to remove)'
+        ? `Cruise car spawned ahead (${this.testGhosts.size} active, press K to clear)`
         : 'Mirror ghost spawned (press K to remove)',
     );
   }
 
-  /** Remove the temporary mirror-ghost test vehicle if present. */
-  private removeMirrorGhost(): void {
-    if (this.mirrorGhostId === null) return;
-    const idx = this.vehicles.findIndex((v) => v.id === this.mirrorGhostId);
+  private removeGhostById(ghostId: string): void {
+    const idx = this.vehicles.findIndex((v) => v.id === ghostId);
     if (idx >= 0) {
       const [ghost] = this.vehicles.splice(idx, 1);
       if (ghost !== undefined) {
@@ -1517,8 +1533,16 @@ export class WorldScene extends Phaser.Scene {
         this.drivingVfx.removeVehicle(ghost.id);
       }
     }
-    this.mirrorGhostId = null;
-    this.overlay?.say('Mirror ghost removed');
+    this.testGhosts.delete(ghostId);
+  }
+
+  /** Remove all temporary test ghost vehicles if present. */
+  private removeMirrorGhost(): void {
+    if (this.testGhosts.size === 0) return;
+    for (const ghostId of [...this.testGhosts.keys()]) {
+      this.removeGhostById(ghostId);
+    }
+    this.overlay?.say('Test ghosts removed');
   }
 
   /**
@@ -1825,7 +1849,7 @@ export class WorldScene extends Phaser.Scene {
       }
       if (event.code === 'KeyK') {
         event.preventDefault();
-        if (this.mirrorGhostId !== null) this.removeMirrorGhost();
+        if (this.testGhosts.size > 0) this.removeMirrorGhost();
         else this.spawnMirrorGhost('opposite');
         return;
       }
@@ -2636,8 +2660,9 @@ export class WorldScene extends Phaser.Scene {
       };
 
       const driven = isDriving && vehicle === ridden;
-      const isMirrorGhost = this.mirrorGhostId !== null && vehicle.id === this.mirrorGhostId;
-      const isCruiseGhost = isMirrorGhost && this.mirrorGhostMode === 'cruise';
+      const ghostInfo = this.testGhosts.get(vehicle.id);
+      const isMirrorGhost = ghostInfo !== undefined;
+      const isCruiseGhost = ghostInfo?.mode === 'cruise';
       const handbrake = driven
         ? frame.handbrake
         : isCruiseGhost
@@ -2664,7 +2689,7 @@ export class WorldScene extends Phaser.Scene {
           throttle: 1.0,
           startEngine: !vehicle.owned.state.engineRunning,
         };
-        vehicleFrame = this.ghostAutoTransmission.apply(
+        vehicleFrame = ghostInfo.auto.apply(
           cruiseRaw,
           vehicle.owned.state,
           vehicle.owned.simModel,
@@ -3481,7 +3506,7 @@ export class WorldScene extends Phaser.Scene {
     }
     if (view === null) {
       main.setZoom(1).setOrigin(0, 0).setScroll(0, 0);
-      this.prompt.pinToScreen(1, 0, 0);
+      if (!this.promptInOverlay) this.prompt.pinToScreen(1, 0, 0);
       return;
     }
     const spare = view.zoom - 1;
@@ -3493,8 +3518,11 @@ export class WorldScene extends Phaser.Scene {
       .setScroll(0, 0)
       .setZoom(view.zoom)
       .setOrigin(originX / Math.max(1, main.width), originY / Math.max(1, main.height));
-    // The prompt is screen furniture drawn in the world scene; it keeps its size.
-    this.prompt.pinToScreen(view.zoom, view.viewX, view.viewY);
+    // Only counter-scale the prompt if it fell back onto the world camera; normally it
+    // renders 1:1 on the un-postfx overlay scene.
+    if (!this.promptInOverlay) {
+      this.prompt.pinToScreen(view.zoom, view.viewX, view.viewY);
+    }
   }
 
   /**
@@ -3858,7 +3886,8 @@ export class WorldScene extends Phaser.Scene {
       deltaSeconds,
     );
     this.vignette.setVisible(settings.vignette);
-    this.vignette.update(screenView, floorY, inside ? 0 : view.wind, deltaSeconds);
+    const vignetteView = this.promptInOverlay ? { zoom: 1, viewX: 0, viewY: 0 } : screenView;
+    this.vignette.update(vignetteView, floorY, inside ? 0 : view.wind, deltaSeconds);
 
     if (this.vehicleFoley !== null) {
       this.vehicleFoley.setMasterLevel(effectiveSfxGain(getPlayerSettings()));
@@ -3964,15 +3993,29 @@ export class WorldScene extends Phaser.Scene {
     this.updateVehicleAudio(deltaSeconds);
     this.renderPrompt(deltaSeconds);
 
-    // Run camera PostFX last so `gameplay.container` and `focusCar` are in their final
-    // frame positions for the pixel-exact occlusion-aware car mask.
+    // Run camera PostFX last so `gameplay.container` and every vehicle are in their final
+    // frame positions for the pixel-exact occlusion-aware relative-speed vehicle mask.
     const ridden = isRiding(this.avatar.state) ? this.riddenVehicle() : null;
     const surface = renderSurface();
     const carFocusPos = localPositionOnCamera(
       { xM: target.positionM, lateralM: 0, altitudeM: target.altitudeM },
       entityCamera,
     );
-    const focusCarSprite = ridden?.owned.build.model.sprite ?? null;
+    const maskVehicles =
+      !inside && settings.motionBlur !== 'off'
+        ? this.vehicles.map((vehicle) => {
+            const sprite = vehicle.owned.build.model.sprite;
+            return {
+              container: vehicle.view.displayContainer,
+              canvasWidth: sprite.canvasWidth,
+              canvasHeight: sprite.canvasHeight,
+              originX: sprite.origin.x,
+              originY: sprite.origin.y,
+              velocityMs: vehicle.owned.state.velocityMs,
+              isFocused: ridden !== null && vehicle.id === ridden.id,
+            };
+          })
+        : [];
     this.cameraPostFx.update({
       view: screenView,
       surfaceW: surface.width,
@@ -3994,16 +4037,7 @@ export class WorldScene extends Phaser.Scene {
         ridden !== null && this.shiftCoaching.isCarstasyActive(ridden.owned.state.carstasyRewardSeconds),
       inside,
       gameplayContainer: inside ? null : (this.parallax.view('gameplay')?.container ?? null),
-      focusCar:
-        ridden !== null && focusCarSprite !== null
-          ? {
-              container: ridden.view.displayContainer,
-              canvasWidth: focusCarSprite.canvasWidth,
-              canvasHeight: focusCarSprite.canvasHeight,
-              originX: focusCarSprite.origin.x,
-              originY: focusCarSprite.origin.y,
-            }
-          : null,
+      vehicles: maskVehicles,
     });
   }
 

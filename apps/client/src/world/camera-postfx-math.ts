@@ -35,6 +35,9 @@ export const EDGE_SMOOTH_FULL_ZOOM = 0.78;
 /** Minimum signed blur span (native pixels) above which the car silhouette mask updates. */
 export const MOTION_BLUR_MASK_MIN_PX = 0.25;
 
+/** Maximum simultaneous masked vehicles rendered into dedicated PostFX silhouette slots. */
+export const MAX_BLUR_MASK_VEHICLES = 4;
+
 /**
  * Whether the offscreen pixel-exact car mask should be rendered this frame.
  */
@@ -110,6 +113,54 @@ export function computeMotionBlurPx(
   const boost = carstasyActive ? MOTION_BLUR_CARSTASY_BOOST : 1;
   const magnitude = curved * MOTION_BLUR_MAX_PX[quality] * boost;
   return velocityMs >= 0 ? magnitude : -magnitude;
+}
+
+/**
+ * Signed horizontal motion blur span for a vehicle moving at `vehicleVelocityMs` as seen
+ * from a camera tracking `cameraVelocityMs`.
+ *
+ * Driven purely by relative velocity (`cameraVelocityMs - vehicleVelocityMs`):
+ * - The focused car (`v_car == v_cam`) gets `0` (100% sharp).
+ * - Another speeding car pacing at nearly the same speed (`|v_cam - v_car| <= min speed`)
+ *   also gets `0` (sharp).
+ * - A parked car (`v_car == 0`) matches the static road blur (`computeMotionBlurPx(v_cam)`).
+ * - A slower, faster, or oncoming car blurs proportionally to its relative speed.
+ */
+export function computeRelativeMotionBlurPx(
+  cameraVelocityMs: number,
+  vehicleVelocityMs: number,
+  quality: MotionBlurQuality,
+  carstasyActive: boolean,
+  inside: boolean,
+): number {
+  return computeMotionBlurPx(
+    cameraVelocityMs - vehicleVelocityMs,
+    quality,
+    carstasyActive,
+    inside,
+  );
+}
+
+/** True when a projected car UV rectangle overlaps the visible `[0..1, 0..1]` framebuffer. */
+export function isCarRectVisible(rect: CarMaskRectUv): boolean {
+  return rect.uMax > 0 && rect.uMin < 1 && rect.vTop > 0 && rect.vBottom < 1;
+}
+
+/**
+ * Whether a visible vehicle needs an offscreen mask slot this frame:
+ * - The focused car needs one whenever the background is blurred (to keep it crisp).
+ * - Any other vehicle needs one whenever its relative-speed blur differs meaningfully
+ *   from the background's blur (parked cars match the background and need no slot).
+ */
+export function shouldMaskVehicle(
+  isFocused: boolean,
+  backgroundBlurPx: number,
+  vehicleBlurPx: number,
+  inside: boolean,
+): boolean {
+  if (inside) return false;
+  if (isFocused) return Math.abs(backgroundBlurPx) > MOTION_BLUR_MASK_MIN_PX;
+  return Math.abs(vehicleBlurPx - backgroundBlurPx) > MOTION_BLUR_MASK_MIN_PX;
 }
 
 /**

@@ -13,8 +13,11 @@ import {
   computeFocusUv,
   computeMotionBlurPx,
   computePresentationScale,
+  computeRelativeMotionBlurPx,
+  isCarRectVisible,
   isFractionalPresentationScale,
   layoutYToGlV,
+  shouldMaskVehicle,
   shouldUpdateCarMask,
   shouldUseSmoothMinification,
 } from '../src/world/camera-postfx-math.js';
@@ -140,5 +143,44 @@ describe('camera-postfx-math', () => {
     );
     expect(rect2x.uMax - rect2x.uMin).toBeCloseTo((rect1x.uMax - rect1x.uMin) * 2, 5);
     expect(rect2x.vTop - rect2x.vBottom).toBeCloseTo((rect1x.vTop - rect1x.vBottom) * 2, 5);
+  });
+
+  it('computes relative-speed motion blur so pacing cars stay sharp and slower/oncoming cars blur proportionally', () => {
+    // Camera at 60 m/s (~216 km/h):
+    const bgBlur = computeMotionBlurPx(60, 'high', false, false);
+    // Exact same speed -> 0 blur.
+    expect(computeRelativeMotionBlurPx(60, 60, 'high', false, false)).toBe(0);
+    // Nearly same speed (52 m/s, delta = 8 m/s <= 15 m/s min speed) -> 0 blur (sharp).
+    expect(computeRelativeMotionBlurPx(60, 52, 'high', false, false)).toBe(0);
+    // Moderately slower (30 m/s, delta = 30 m/s) -> partial blur, clearly less than road.
+    const halfBlur = computeRelativeMotionBlurPx(60, 30, 'high', false, false);
+    expect(halfBlur).toBeGreaterThan(0);
+    expect(halfBlur).toBeLessThan(bgBlur);
+    // Parked car (0 m/s) -> identical to road blur.
+    expect(computeRelativeMotionBlurPx(60, 0, 'high', false, false)).toBeCloseTo(bgBlur, 5);
+    // Faster overtaking car (90 m/s, delta = -30 m/s) -> opposite-sign partial blur.
+    expect(computeRelativeMotionBlurPx(60, 90, 'high', false, false)).toBeCloseTo(-halfBlur, 5);
+    // Stationary camera with a car flying past at 50 m/s -> negative blur on that car.
+    const flyby = computeRelativeMotionBlurPx(0, 50, 'low', false, false);
+    expect(flyby).toBeLessThan(0);
+  });
+
+  it('selects vehicle mask slots only when a vehicle blur differs from the background', () => {
+    const bg = computeMotionBlurPx(60, 'low', false, false);
+    // Focused car needs a slot when background is blurred, not when stationary.
+    expect(shouldMaskVehicle(true, bg, 0, false)).toBe(true);
+    expect(shouldMaskVehicle(true, 0, 0, false)).toBe(false);
+    expect(shouldMaskVehicle(true, bg, 0, true)).toBe(false);
+    // Parked other car matches background blur -> no slot wasted.
+    expect(shouldMaskVehicle(false, bg, bg, false)).toBe(false);
+    // Pacing other car has 0 blur vs bg -> needs a slot.
+    expect(shouldMaskVehicle(false, bg, 0, false)).toBe(true);
+    // Flyby car while camera is stationary -> needs a slot.
+    expect(shouldMaskVehicle(false, 0, -5, false)).toBe(true);
+
+    // Off-screen rects are skipped.
+    expect(isCarRectVisible({ uMin: 0.2, vBottom: 0.1, uMax: 0.5, vTop: 0.4 })).toBe(true);
+    expect(isCarRectVisible({ uMin: 1.05, vBottom: 0.1, uMax: 1.3, vTop: 0.4 })).toBe(false);
+    expect(isCarRectVisible({ uMin: -0.4, vBottom: 0.1, uMax: -0.05, vTop: 0.4 })).toBe(false);
   });
 });

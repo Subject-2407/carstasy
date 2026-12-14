@@ -1,31 +1,36 @@
 /**
- * Combined WebGL camera PostFX pipeline for Pixel-Exact Occlusion-Aware Car-Focused
+ * Combined WebGL camera PostFX pipeline for Pixel-Exact Occlusion-Aware Relative-Speed
  * Motion Blur + Adaptive Anti-Aliasing.
  *
- * Runs as a single GPU pass on `WorldScene`'s main camera (never touches the DOM HUD or
- * `StreetView`'s container/depth sorting):
+ * Runs as a single GPU pass on `WorldScene`'s main camera (never touches the DOM HUD,
+ * overlay scenes, or `StreetView`'s container/depth sorting):
  * - **Screen-space FXAA anti-aliasing**: smooths diagonal and downsampled edges when
  *   zoomed out (`zoom < 0.99`) or at fractional browser zoom (`90%`, `125%`, etc.).
- * - **Occlusion-aware car-focused directional motion blur**: renders only the active
- *   player car into a small car-sized offscreen `RenderTexture` (`uCarSampler`), keeping
- *   the exact pixel silhouette of the car 100% sharp while blurring everything around it
- *   right up to the car's outline (and rejecting car pixels from neighbour blur taps so
- *   the car never bleeds a halo onto the asphalt). Comparing `uMainSampler` against
- *   `uCarSampler` RGB automatically detects foreground occluders (palm trunks, poles,
- *   closer-lane cars) passing *in front* of the car so they still receive motion blur.
+ * - **Occlusion-aware relative-speed directional motion blur**: renders the focused car
+ *   and up to 3 other visible moving vehicles into dedicated offscreen silhouette textures
+ *   (`uCarSampler0`..`uCarSampler3`), shading each vehicle by its velocity relative to the
+ *   camera (`v_cam - v_car`). The focused car and any vehicle pacing at nearly the same
+ *   speed stay 100% sharp; slower/faster/oncoming vehicles blur proportionally to their
+ *   relative speed; parked cars match the road blur without spending a mask slot.
+ *   Opaque foreground occluders (palm trunks, poles, closer-lane parked cars) are erased
+ *   from each slot's mask so they still receive motion blur when passing in front.
  */
 
 import Phaser from 'phaser';
 import type { MotionBlurQuality } from '../game/player-settings.js';
 import type { StreakWindow } from './speed-streaks.js';
 import {
+  MAX_BLUR_MASK_VEHICLES,
+  type CarMaskRectUv,
   computeCarMaskRectUv,
   computeEdgeSmoothingStrength,
   computeFocusUv,
   computeMotionBlurPx,
+  computeRelativeMotionBlurPx,
+  isCarRectVisible,
   isFractionalPresentationScale,
   layoutYToGlV,
-  shouldUpdateCarMask,
+  shouldMaskVehicle,
   shouldUseSmoothMinification,
 } from './camera-postfx-math.js';
 import { clampTileSpriteVerticalWrap, setTileSpriteFilter } from './tile-sprite-wrap.js';
@@ -36,7 +41,10 @@ const FRAG_SHADER = `
 precision mediump float;
 
 uniform sampler2D uMainSampler;
-uniform sampler2D uCarSampler;
+uniform sampler2D uCarSampler0;
+uniform sampler2D uCarSampler1;
+uniform sampler2D uCarSampler2;
+uniform sampler2D uCarSampler3;
 uniform vec2 uResolution;
 uniform float uBlurPx;
 uniform vec2 uFocusUv;
@@ -45,8 +53,12 @@ uniform float uEdgeSmooth;
 uniform float uHudCutoffV;
 uniform float uHorizonV;
 uniform float uGroundV;
-uniform vec4 uCarRect;
-uniform float uHasCarMask;
+uniform float uCarCount;
+uniform vec4 uCarRect0;
+uniform vec4 uCarRect1;
+uniform vec4 uCarRect2;
+uniform vec4 uCarRect3;
+uniform vec4 uCarBlur;
 
 varying vec2 outTexCoord;
 
@@ -94,19 +106,41 @@ vec4 sampleSmoothed(vec2 uv, vec2 texel) {
   return vec4(mix(center.rgb, smoothed, clamp(uEdgeSmooth, 0.0, 1.0)), center.a);
 }
 
-bool isUnoccludedCarPixel(vec2 uv, vec3 sceneRgb) {
-  if (uHasCarMask < 0.5) return false;
-  if (uv.x < uCarRect.x || uv.x > uCarRect.z || uv.y < uCarRect.y || uv.y > uCarRect.w) {
-    return false;
-  }
-  vec2 carUv = vec2(
-    (uv.x - uCarRect.x) / max(1e-5, uCarRect.z - uCarRect.x),
-    (uv.y - uCarRect.y) / max(1e-5, uCarRect.w - uCarRect.y)
+bool inRect(vec2 uv, vec4 r) {
+  return uv.x >= r.x && uv.x <= r.z && uv.y >= r.y && uv.y <= r.w;
+}
+
+vec2 rectUv(vec2 uv, vec4 r) {
+  return vec2(
+    (uv.x - r.x) / max(1e-5, r.z - r.x),
+    (uv.y - r.y) / max(1e-5, r.w - r.y)
   );
-  vec4 car = texture2D(uCarSampler, carUv);
-  if (car.a < 0.35) return false;
-  float tol = 0.16 + 0.08 * uEdgeSmooth;
-  return length(sceneRgb - car.rgb) <= tol;
+}
+
+// Pure geometric alpha silhouette per vehicle: each slot has its own exact-size offscreen
+// RenderTexture with opaque foreground occluders (palm trunks, poles, closer-lane parked
+// cars) already erased out, so every unoccluded car pixel matches 100% without RGB guesswork.
+int matchCarSlot(vec2 uv) {
+  if (uCarCount < 0.5) return -1;
+  if (inRect(uv, uCarRect0) && texture2D(uCarSampler0, rectUv(uv, uCarRect0)).a >= 0.08) return 0;
+  if (uCarCount > 1.5 && inRect(uv, uCarRect1) && texture2D(uCarSampler1, rectUv(uv, uCarRect1)).a >= 0.08) return 1;
+  if (uCarCount > 2.5 && inRect(uv, uCarRect2) && texture2D(uCarSampler2, rectUv(uv, uCarRect2)).a >= 0.08) return 2;
+  if (uCarCount > 3.5 && inRect(uv, uCarRect3) && texture2D(uCarSampler3, rectUv(uv, uCarRect3)).a >= 0.08) return 3;
+  return -1;
+}
+
+float carBlurForSlot(int slot) {
+  if (slot == 0) return uCarBlur.x;
+  if (slot == 1) return uCarBlur.y;
+  if (slot == 2) return uCarBlur.z;
+  return uCarBlur.w;
+}
+
+bool shouldRejectTap(vec2 tUv, int centerSlot, float centerAbsBlur, float depthWeight) {
+  int tapSlot = matchCarSlot(tUv);
+  if (tapSlot < 0 || tapSlot == centerSlot) return false;
+  float tapAbsBlur = abs(carBlurForSlot(tapSlot) * depthWeight);
+  return tapAbsBlur < centerAbsBlur * 0.75 || tapAbsBlur <= 0.25;
 }
 
 void main() {
@@ -122,13 +156,11 @@ void main() {
   vec4 base = sampleSmoothed(uv, texel);
 
   float absBlur = abs(uBlurPx);
-  if (absBlur <= 0.25) {
-    gl_FragColor = base;
-    return;
-  }
-
-  // Pixel-exact car focus: unoccluded player-car pixels stay 100% sharp.
-  if (isUnoccludedCarPixel(uv, base.rgb)) {
+  float maxCarBlur = max(
+    max(abs(uCarBlur.x), abs(uCarBlur.y)),
+    max(abs(uCarBlur.z), abs(uCarBlur.w))
+  );
+  if (absBlur <= 0.25 && (uCarCount < 0.5 || maxCarBlur <= 0.25)) {
     gl_FragColor = base;
     return;
   }
@@ -142,53 +174,63 @@ void main() {
     ? smoothstep(0.0, 1.0, aboveGroundT) * 0.55
     : 0.55 + smoothstep(0.0, 1.0, belowGroundT) * 0.45;
 
-  // Fallback soft mask only if no car mask texture is active this frame.
-  float carMask = 1.0;
-  if (uHasCarMask < 0.5) {
-    float z = max(0.5, uFocusZoom);
-    float ry = uv.y >= uFocusUv.y ? (0.12 * z) : (0.065 * z);
-    vec2 delta = (uv - uFocusUv) / vec2(0.16 * z, ry);
-    carMask = smoothstep(1.0, 2.2, length(delta));
+  // Pixel-exact per-vehicle relative-speed blur: focused car & pacing rivals get 0 blur,
+  // slower/faster/oncoming cars blur proportionally to (v_cam - v_car).
+  int centerSlot = matchCarSlot(uv);
+  float effectiveBlur;
+  if (centerSlot >= 0) {
+    effectiveBlur = carBlurForSlot(centerSlot) * depthWeight;
+  } else {
+    // Fallback soft mask only if no vehicle mask texture is active this frame.
+    float carMask = 1.0;
+    if (uCarCount < 0.5) {
+      float z = max(0.5, uFocusZoom);
+      float ry = uv.y >= uFocusUv.y ? (0.12 * z) : (0.065 * z);
+      vec2 delta = (uv - uFocusUv) / vec2(0.16 * z, ry);
+      carMask = smoothstep(1.0, 2.2, length(delta));
+    }
+    effectiveBlur = uBlurPx * depthWeight * carMask;
   }
-  float effectiveBlur = uBlurPx * depthWeight * carMask;
 
-  if (abs(effectiveBlur) <= 0.2) {
+  float centerAbsBlur = abs(effectiveBlur);
+  if (centerAbsBlur <= 0.2) {
     gl_FragColor = base;
     return;
   }
 
-  // 9-tap Gaussian-weighted directional horizontal blur, rejecting unoccluded car taps
-  // so the crisp car never bleeds a ghost halo onto adjacent asphalt or background.
+  // 9-tap Gaussian-weighted directional horizontal blur, rejecting sharper masked car taps
+  // so crisp/pacing cars never bleed a ghost halo onto adjacent asphalt or passing vehicles.
   float stepU = (effectiveBlur * texel.x) * 0.25;
   vec3 acc = base.rgb * 0.227027;
   float wSum = 0.227027;
 
   vec2 tUv;
-  vec3 tRgb;
 
-  tUv = clamp(uv + vec2(stepU * 1.0, 0.0), 0.0, 1.0); tRgb = texture2D(uMainSampler, tUv).rgb;
-  if (!isUnoccludedCarPixel(tUv, tRgb)) { acc += tRgb * 0.1945946; wSum += 0.1945946; }
-  tUv = clamp(uv - vec2(stepU * 1.0, 0.0), 0.0, 1.0); tRgb = texture2D(uMainSampler, tUv).rgb;
-  if (!isUnoccludedCarPixel(tUv, tRgb)) { acc += tRgb * 0.1945946; wSum += 0.1945946; }
+  tUv = clamp(uv + vec2(stepU * 1.0, 0.0), 0.0, 1.0);
+  if (!shouldRejectTap(tUv, centerSlot, centerAbsBlur, depthWeight)) { acc += texture2D(uMainSampler, tUv).rgb * 0.1945946; wSum += 0.1945946; }
+  tUv = clamp(uv - vec2(stepU * 1.0, 0.0), 0.0, 1.0);
+  if (!shouldRejectTap(tUv, centerSlot, centerAbsBlur, depthWeight)) { acc += texture2D(uMainSampler, tUv).rgb * 0.1945946; wSum += 0.1945946; }
 
-  tUv = clamp(uv + vec2(stepU * 2.0, 0.0), 0.0, 1.0); tRgb = texture2D(uMainSampler, tUv).rgb;
-  if (!isUnoccludedCarPixel(tUv, tRgb)) { acc += tRgb * 0.1216216; wSum += 0.1216216; }
-  tUv = clamp(uv - vec2(stepU * 2.0, 0.0), 0.0, 1.0); tRgb = texture2D(uMainSampler, tUv).rgb;
-  if (!isUnoccludedCarPixel(tUv, tRgb)) { acc += tRgb * 0.1216216; wSum += 0.1216216; }
+  tUv = clamp(uv + vec2(stepU * 2.0, 0.0), 0.0, 1.0);
+  if (!shouldRejectTap(tUv, centerSlot, centerAbsBlur, depthWeight)) { acc += texture2D(uMainSampler, tUv).rgb * 0.1216216; wSum += 0.1216216; }
+  tUv = clamp(uv - vec2(stepU * 2.0, 0.0), 0.0, 1.0);
+  if (!shouldRejectTap(tUv, centerSlot, centerAbsBlur, depthWeight)) { acc += texture2D(uMainSampler, tUv).rgb * 0.1216216; wSum += 0.1216216; }
 
-  tUv = clamp(uv + vec2(stepU * 3.0, 0.0), 0.0, 1.0); tRgb = texture2D(uMainSampler, tUv).rgb;
-  if (!isUnoccludedCarPixel(tUv, tRgb)) { acc += tRgb * 0.054054; wSum += 0.054054; }
-  tUv = clamp(uv - vec2(stepU * 3.0, 0.0), 0.0, 1.0); tRgb = texture2D(uMainSampler, tUv).rgb;
-  if (!isUnoccludedCarPixel(tUv, tRgb)) { acc += tRgb * 0.054054; wSum += 0.054054; }
+  tUv = clamp(uv + vec2(stepU * 3.0, 0.0), 0.0, 1.0);
+  if (!shouldRejectTap(tUv, centerSlot, centerAbsBlur, depthWeight)) { acc += texture2D(uMainSampler, tUv).rgb * 0.054054; wSum += 0.054054; }
+  tUv = clamp(uv - vec2(stepU * 3.0, 0.0), 0.0, 1.0);
+  if (!shouldRejectTap(tUv, centerSlot, centerAbsBlur, depthWeight)) { acc += texture2D(uMainSampler, tUv).rgb * 0.054054; wSum += 0.054054; }
 
-  tUv = clamp(uv + vec2(stepU * 4.0, 0.0), 0.0, 1.0); tRgb = texture2D(uMainSampler, tUv).rgb;
-  if (!isUnoccludedCarPixel(tUv, tRgb)) { acc += tRgb * 0.016216; wSum += 0.016216; }
-  tUv = clamp(uv - vec2(stepU * 4.0, 0.0), 0.0, 1.0); tRgb = texture2D(uMainSampler, tUv).rgb;
-  if (!isUnoccludedCarPixel(tUv, tRgb)) { acc += tRgb * 0.016216; wSum += 0.016216; }
+  tUv = clamp(uv + vec2(stepU * 4.0, 0.0), 0.0, 1.0);
+  if (!shouldRejectTap(tUv, centerSlot, centerAbsBlur, depthWeight)) { acc += texture2D(uMainSampler, tUv).rgb * 0.016216; wSum += 0.016216; }
+  tUv = clamp(uv - vec2(stepU * 4.0, 0.0), 0.0, 1.0);
+  if (!shouldRejectTap(tUv, centerSlot, centerAbsBlur, depthWeight)) { acc += texture2D(uMainSampler, tUv).rgb * 0.016216; wSum += 0.016216; }
 
   gl_FragColor = vec4(acc / wSum, base.a);
 }
 `;
+
+const ZERO_RECT: CarMaskRectUv = { uMin: 0, vBottom: 0, uMax: 0, vTop: 0 };
 
 export class CameraPostFxPipeline extends Phaser.Renderer.WebGL.Pipelines.PostFXPipeline {
   blurPx = 0;
@@ -199,12 +241,15 @@ export class CameraPostFxPipeline extends Phaser.Renderer.WebGL.Pipelines.PostFX
   hudCutoffV = 0;
   horizonV = 0.75;
   groundV = 0.4;
-  carRectUMin = 0;
-  carRectVBottom = 0;
-  carRectUMax = 0;
-  carRectVTop = 0;
-  hasCarMask = false;
-  carMaskTexture: Phaser.Renderer.WebGL.Wrappers.WebGLTextureWrapper | null = null;
+  carCount = 0;
+  readonly carRects: CarMaskRectUv[] = [ZERO_RECT, ZERO_RECT, ZERO_RECT, ZERO_RECT];
+  readonly carBlurs: [number, number, number, number] = [0, 0, 0, 0];
+  readonly carMaskTextures: Array<Phaser.Renderer.WebGL.Wrappers.WebGLTextureWrapper | null> = [
+    null,
+    null,
+    null,
+    null,
+  ];
 
   constructor(game: Phaser.Game) {
     super({
@@ -223,34 +268,44 @@ export class CameraPostFxPipeline extends Phaser.Renderer.WebGL.Pipelines.PostFX
     this.set1f('uHudCutoffV', this.hudCutoffV);
     this.set1f('uHorizonV', this.horizonV);
     this.set1f('uGroundV', this.groundV);
-    this.set4f(
-      'uCarRect',
-      this.carRectUMin,
-      this.carRectVBottom,
-      this.carRectUMax,
-      this.carRectVTop,
-    );
-    this.set1f('uHasCarMask', this.hasCarMask ? 1 : 0);
-    this.set1i('uCarSampler', 1);
+    this.set1f('uCarCount', this.carCount);
+    const r0 = this.carRects[0] ?? ZERO_RECT;
+    const r1 = this.carRects[1] ?? ZERO_RECT;
+    const r2 = this.carRects[2] ?? ZERO_RECT;
+    const r3 = this.carRects[3] ?? ZERO_RECT;
+    this.set4f('uCarRect0', r0.uMin, r0.vBottom, r0.uMax, r0.vTop);
+    this.set4f('uCarRect1', r1.uMin, r1.vBottom, r1.uMax, r1.vTop);
+    this.set4f('uCarRect2', r2.uMin, r2.vBottom, r2.uMax, r2.vTop);
+    this.set4f('uCarRect3', r3.uMin, r3.vBottom, r3.uMax, r3.vTop);
+    this.set4f('uCarBlur', this.carBlurs[0], this.carBlurs[1], this.carBlurs[2], this.carBlurs[3]);
+    this.set1i('uCarSampler0', 1);
+    this.set1i('uCarSampler1', 2);
+    this.set1i('uCarSampler2', 3);
+    this.set1i('uCarSampler3', 4);
   }
 
   override onDraw(renderTarget: Phaser.Renderer.WebGL.RenderTarget): void {
-    const maskTex = this.hasCarMask && this.carMaskTexture !== null
-      ? this.carMaskTexture
-      : renderTarget.texture;
-    if (maskTex !== null && maskTex !== undefined) {
-      this.bindTexture(maskTex, 1);
+    for (let i = 0; i < MAX_BLUR_MASK_VEHICLES; i++) {
+      const slotTex = i < this.carCount ? this.carMaskTextures[i] : null;
+      const maskTex = slotTex ?? renderTarget.texture;
+      if (maskTex !== null && maskTex !== undefined) {
+        this.bindTexture(maskTex, i + 1);
+      }
     }
     this.bindAndDraw(renderTarget);
   }
 }
 
-export interface FocusCarMaskSpec {
+export interface VehicleMaskSpec {
   readonly container: Phaser.GameObjects.Container;
   readonly canvasWidth: number;
   readonly canvasHeight: number;
   readonly originX: number;
   readonly originY: number;
+  /** Signed world velocity along the road, m/s. */
+  readonly velocityMs: number;
+  /** True for the currently focused / ridden vehicle (always stays 0 blur). */
+  readonly isFocused: boolean;
 }
 
 export interface CameraPostFxUpdateInput {
@@ -271,10 +326,10 @@ export interface CameraPostFxUpdateInput {
   readonly edgeSmoothing: boolean;
   readonly carstasyActive: boolean;
   readonly inside: boolean;
-  /** Gameplay container carrying `focusCar.container` (used to map its local position to layout pixels). */
+  /** Gameplay container carrying vehicle containers (used to map local positions to layout pixels). */
   readonly gameplayContainer?: Phaser.GameObjects.Container | null;
-  /** Active player car container & sprite canvas contract for pixel-exact occlusion-aware masking. */
-  readonly focusCar?: FocusCarMaskSpec | null;
+  /** Outdoor vehicles eligible for pixel-exact relative-speed motion blur masking. */
+  readonly vehicles?: readonly VehicleMaskSpec[];
 }
 
 /**
@@ -288,9 +343,11 @@ export class CameraPostFxController {
   private smoothFilterActive = false;
   private lastSyncedTextureCount = 0;
   private lastSyncedChildCount = 0;
-  private carMaskRt: Phaser.GameObjects.RenderTexture | null = null;
-  private carMaskW = 0;
-  private carMaskH = 0;
+  private readonly carMaskSlots: Array<{
+    rt: Phaser.GameObjects.RenderTexture;
+    w: number;
+    h: number;
+  } | null> = [null, null, null, null];
 
   constructor(private readonly scene: Phaser.Scene) {
     this.isWebGL = scene.renderer.type === Phaser.WEBGL;
@@ -361,33 +418,75 @@ export class CameraPostFxController {
     );
 
     const gameplay = input.gameplayContainer ?? null;
-    const focusCar = input.focusCar ?? null;
-    const wantMask =
-      gameplay !== null &&
-      focusCar !== null &&
-      shouldUpdateCarMask(blurPx, input.inside, true);
+    const vehicles = input.vehicles ?? [];
+    let carCount = 0;
 
-    let hasMask = false;
-    if (wantMask) {
-      const glTex = this.renderCarMask(focusCar);
-      if (glTex !== null) {
-        const rect = computeCarMaskRectUv(
-          gameplay.x + focusCar.container.x,
-          gameplay.y + focusCar.container.y,
-          focusCar.canvasWidth,
-          focusCar.canvasHeight,
-          focusCar.originX,
-          focusCar.originY,
+    for (let i = 0; i < MAX_BLUR_MASK_VEHICLES; i++) {
+      pipeline.carRects[i] = ZERO_RECT;
+      pipeline.carBlurs[i] = 0;
+      pipeline.carMaskTextures[i] = null;
+    }
+
+    if (gameplay !== null && !input.inside && input.motionBlur !== 'off' && vehicles.length > 0) {
+      interface Candidate {
+        readonly spec: VehicleMaskSpec;
+        readonly screenRect: CarMaskRectUv;
+        readonly blurPx: number;
+        readonly priority: number;
+      }
+      const candidates: Candidate[] = [];
+      for (const spec of vehicles) {
+        if (!spec.container.visible) continue;
+        const vehicleBlurPx = spec.isFocused
+          ? 0
+          : computeRelativeMotionBlurPx(
+              input.velocityMs,
+              spec.velocityMs,
+              input.motionBlur,
+              input.carstasyActive,
+              input.inside,
+            );
+        if (!shouldMaskVehicle(spec.isFocused, blurPx, vehicleBlurPx, input.inside)) continue;
+        const screenRect = computeCarMaskRectUv(
+          gameplay.x + spec.container.x,
+          gameplay.y + spec.container.y,
+          spec.canvasWidth,
+          spec.canvasHeight,
+          spec.originX,
+          spec.originY,
           input.view,
           input.surfaceW,
           input.surfaceH,
         );
-        pipeline.carRectUMin = rect.uMin;
-        pipeline.carRectVBottom = rect.vBottom;
-        pipeline.carRectUMax = rect.uMax;
-        pipeline.carRectVTop = rect.vTop;
-        pipeline.carMaskTexture = glTex;
-        hasMask = true;
+        if (!isCarRectVisible(screenRect)) continue;
+        candidates.push({
+          spec,
+          screenRect,
+          blurPx: vehicleBlurPx,
+          priority: spec.isFocused ? Number.POSITIVE_INFINITY : Math.abs(vehicleBlurPx - blurPx),
+        });
+      }
+
+      if (candidates.length > MAX_BLUR_MASK_VEHICLES) {
+        candidates.sort((a, b) => b.priority - a.priority);
+        candidates.length = MAX_BLUR_MASK_VEHICLES;
+      }
+
+      if (candidates.length > 0) {
+        // Sort front-to-back (highest depth first) so closer-lane vehicles win overlap tests.
+        candidates.sort((a, b) => b.spec.container.depth - a.spec.container.depth);
+        const maskedContainers = new Set<Phaser.GameObjects.GameObject>(
+          candidates.map((c) => c.spec.container),
+        );
+        for (let i = 0; i < candidates.length; i++) {
+          const item = candidates[i]!;
+          const glTex = this.renderCarMaskSlot(i, item.spec, gameplay, maskedContainers);
+          if (glTex === null) continue;
+          pipeline.carRects[carCount] = item.screenRect;
+          pipeline.carBlurs[carCount] = item.blurPx;
+          pipeline.carMaskTextures[carCount] = glTex;
+          carCount++;
+        }
       }
     }
 
@@ -399,10 +498,7 @@ export class CameraPostFxController {
     pipeline.hudCutoffV = Math.max(0, Math.min(1, 1 - input.hudTopPx / Math.max(1, input.surfaceH)));
     pipeline.horizonV = layoutYToGlV(input.horizonY, input.view, input.surfaceH);
     pipeline.groundV = layoutYToGlV(input.groundY, input.view, input.surfaceH);
-    pipeline.hasCarMask = hasMask;
-    if (!hasMask) {
-      pipeline.carMaskTexture = null;
-    }
+    pipeline.carCount = carCount;
   }
 
   destroy(): void {
@@ -415,39 +511,89 @@ export class CameraPostFxController {
       this.scene.cameras?.main?.removePostPipeline(CAMERA_POSTFX_KEY);
       this.pipelineAttached = false;
     }
-    this.carMaskRt?.destroy();
-    this.carMaskRt = null;
-    this.carMaskW = 0;
-    this.carMaskH = 0;
+    for (let i = 0; i < this.carMaskSlots.length; i++) {
+      this.carMaskSlots[i]?.rt.destroy();
+      this.carMaskSlots[i] = null;
+    }
   }
 
-  private renderCarMask(
-    spec: FocusCarMaskSpec,
+  /**
+   * Render one vehicle into its dedicated exact-size offscreen `RenderTexture` slot.
+   *
+   * Note: Phaser 3.90's `DynamicTexture` constructs its `RenderTarget` with
+   * `autoResize = false`, so calling `rt.resize(w, h)` silently leaves the underlying
+   * WebGL FBO at its original dimensions. Giving each slot its own fixed-size RT (and
+   * recreating only if a different vehicle size class lands in that slot) avoids `resize`
+   * altogether and guarantees every vehicle gets a 1:1 exact silhouette texture.
+   */
+  private renderCarMaskSlot(
+    slotIndex: number,
+    spec: VehicleMaskSpec,
+    gameplay: Phaser.GameObjects.Container,
+    maskedContainers: ReadonlySet<Phaser.GameObjects.GameObject>,
   ): Phaser.Renderer.WebGL.Wrappers.WebGLTextureWrapper | null {
     const w = Math.max(2, Math.round(spec.canvasWidth));
     const h = Math.max(2, Math.round(spec.canvasHeight));
-    if (this.carMaskRt === null) {
-      this.carMaskRt = this.scene.make.renderTexture({ width: w, height: h }, false);
+    let slot = this.carMaskSlots[slotIndex] ?? null;
+    if (slot !== null && (slot.w !== w || slot.h !== h)) {
+      slot.rt.destroy();
+      slot = null;
+      this.carMaskSlots[slotIndex] = null;
+    }
+    if (slot === null) {
+      const rt = this.scene.make.renderTexture({ width: w, height: h }, false);
       // Keep bottom-up WebGL FBO orientation matching `uMainSampler` (do not flip for sprites).
-      (this.carMaskRt.texture as Phaser.Textures.DynamicTexture).setIsSpriteTexture(false);
-      this.carMaskRt.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
-      this.carMaskW = w;
-      this.carMaskH = h;
-    } else if (this.carMaskW !== w || this.carMaskH !== h) {
-      this.carMaskRt.resize(w, h);
-      (this.carMaskRt.texture as Phaser.Textures.DynamicTexture).setIsSpriteTexture(false);
-      this.carMaskW = w;
-      this.carMaskH = h;
+      (rt.texture as Phaser.Textures.DynamicTexture).setIsSpriteTexture(false);
+      rt.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
+      slot = { rt, w, h };
+      this.carMaskSlots[slotIndex] = slot;
     }
 
-    const rt = this.carMaskRt;
+    const rt = slot.rt;
     rt.clear();
-    // `draw(container, x, y)` temporarily places `container` at `(x, y)` inside the RT and
-    // restores its world position immediately after drawing.
     rt.draw(spec.container, spec.originX, spec.originY);
+    this.eraseForegroundOccluders(rt, spec, gameplay, maskedContainers);
 
-    const glTex = rt.texture.source[0]?.glTexture ?? null;
-    return glTex;
+    return rt.texture.source[0]?.glTexture ?? null;
+  }
+
+  /**
+   * Punch out opaque foreground objects in `gameplay` (palm trunks, poles, signs, closer-lane
+   * parked cars) that sort strictly in front of `spec.container`, so they still receive
+   * motion blur when passing in front of a sharp/pacing vehicle. Semi-transparent VFX
+   * (smoke puffs, shadows, Carstasy afterimages) and additive light glows are skipped.
+   */
+  private eraseForegroundOccluders(
+    targetRt: Phaser.GameObjects.RenderTexture,
+    spec: VehicleMaskSpec,
+    gameplay: Phaser.GameObjects.Container,
+    maskedContainers: ReadonlySet<Phaser.GameObjects.GameObject>,
+  ): void {
+    const list = gameplay.list;
+    const carIdx = list.indexOf(spec.container);
+    if (carIdx < 0) return;
+
+    const carDepth = spec.container.depth;
+    const carX = spec.container.x;
+    const carY = spec.container.y;
+    const halfCarW = spec.canvasWidth * 0.5;
+
+    for (let i = carIdx + 1; i < list.length; i++) {
+      const child = list[i];
+      if (child === undefined || maskedContainers.has(child)) continue;
+
+      if (child instanceof Phaser.GameObjects.Image || child instanceof Phaser.GameObjects.Sprite) {
+        if (!child.visible || child.alpha < 0.72 || child.depth <= carDepth) continue;
+        if (child.blendMode !== Phaser.BlendModes.NORMAL) continue;
+        const reach = halfCarW + (child.displayWidth || 256);
+        if (Math.abs(child.x - carX) > reach) continue;
+        targetRt.erase(child, spec.originX + (child.x - carX), spec.originY + (child.y - carY));
+      } else if (child instanceof Phaser.GameObjects.Container) {
+        if (!child.visible || child.alpha < 0.72 || child.depth <= carDepth) continue;
+        if (Math.abs(child.x - carX) > spec.canvasWidth + 256) continue;
+        targetRt.erase(child, spec.originX + (child.x - carX), spec.originY + (child.y - carY));
+      }
+    }
   }
 
   private syncMinificationFilters(wantSmooth: boolean): void {

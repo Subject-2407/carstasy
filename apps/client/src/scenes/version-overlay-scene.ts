@@ -27,6 +27,7 @@ export class VersionOverlayScene extends Phaser.Scene {
 
   create(): void {
     this.label = createPixelText(this, MARGIN_PX, MARGIN_PX, `V${CARSTASY_VERSION}`, getPaletteColour('ui_05').hex)
+      .setDepth(10)
       .setAlpha(ALPHA)
       .setVisible(!isHudHiddenByPlayer());
   }

@@ -137,7 +137,7 @@ export interface CameraState {
   /** Whole-pixel screen offset of the shake, already clamped to the frame. */
   readonly shakeX: number;
   readonly shakeY: number;
-  /** `0..1`, how hard the wind is blowing past — for the speed streaks. Dynamic only. */
+  /** `0..1`, how hard the wind is blowing past — for speed streaks, vignette and wind audio. */
   readonly wind: number;
 }
 
@@ -611,17 +611,16 @@ export class FollowCamera {
 
     let shakeX = 0;
     let shakeY = 0;
-    let wind = 0;
     let amplitude = 0;
+    const wind =
+      smoothstep(CAMERA_WIND_ONSET_MS, CAMERA_DYNAMIC_FULL_SPEED_MS, Math.abs(target.velocityMs)) *
+      clamp01(target.vehicleWeight ?? 1);
     if (this.cameraMode === 'dynamic') {
       const signals = driveSignals(target, this.accelerationMs2, this.shiftKick);
       if (this.shakeEnabled) {
         amplitude = shakeAmplitudeFor(signals);
         this.shakePhase += deltaSeconds * shakeRateFor(signals);
       }
-      wind =
-        smoothstep(CAMERA_WIND_ONSET_MS, CAMERA_DYNAMIC_FULL_SPEED_MS, Math.abs(target.velocityMs)) *
-        clamp01(target.vehicleWeight ?? 1);
     }
 
     if (this.impulseRemainingS > 0) {

@@ -87,7 +87,7 @@ export class SettingsPanel {
     this.addToggle(
       gfx.root.querySelector('.cst-section__rows') as HTMLElement,
       'Speed Streaks',
-      'High-speed wind lines in Dynamic camera',
+      'High-speed wind lines while driving',
       (s) => s.speedStreaks,
       (value) => updatePlayerSettings({ speedStreaks: value }),
     );

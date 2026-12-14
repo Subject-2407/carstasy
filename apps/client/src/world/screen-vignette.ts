@@ -106,21 +106,21 @@ export class ScreenVignette {
   private impactDecaySeconds = IMPACT_DECAY_MAX_SECONDS;
   private visible = true;
 
-  constructor(scene: Phaser.Scene) {
+  constructor(scene: Phaser.Scene, depth = DEPTH) {
     const inkTint = Number.parseInt(getPaletteColour('ink_02').hex.slice(1), 16);
     this.image = scene.add
       .image(0, 0, VIGNETTE_TEXTURE_KEY)
       .setScrollFactor(0)
       .setOrigin(0, 0)
       .setTint(inkTint)
-      .setDepth(DEPTH)
+      .setDepth(depth)
       .setAlpha(VIGNETTE_BASE_ALPHA);
     this.impactImage = scene.add
       .image(0, 0, VIGNETTE_TEXTURE_KEY)
       .setScrollFactor(0)
       .setOrigin(0, 0)
       .setTint(inkTint)
-      .setDepth(DEPTH + 1)
+      .setDepth(depth + 1)
       .setVisible(false);
   }
 

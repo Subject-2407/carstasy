@@ -218,6 +218,26 @@ describe('FollowCamera', () => {
       expect(view.shakeY).toBe(0);
     }
   });
+
+  it('produces speed wind in default (fixed) camera mode as well as dynamic mode', () => {
+    const fixedCam = new FollowCamera();
+    fixedCam.mode = 'default';
+    fixedCam.snapTo(target(0, 60));
+    const fixedFast = fixedCam.update(target(10, 60), frame);
+    expect(fixedFast.wind).toBeGreaterThan(0);
+
+    const dynCam = new FollowCamera();
+    dynCam.mode = 'dynamic';
+    dynCam.snapTo(target(0, 60));
+    const dynFast = dynCam.update(target(10, 60), frame);
+    expect(fixedFast.wind).toBeCloseTo(dynFast.wind, 6);
+
+    // Zero wind when walking (vehicleWeight = 0) or parked.
+    const parked = fixedCam.update(target(10, 0), frame);
+    expect(parked.wind).toBe(0);
+    const walking = fixedCam.update({ ...target(10, 60), vehicleWeight: 0 }, frame);
+    expect(walking.wind).toBe(0);
+  });
 });
 
 describe('camera framing', () => {

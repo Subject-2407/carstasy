@@ -1,5 +1,5 @@
 /**
- * Wind streaks past the frame at speed — the dynamic camera's motion smear.
+ * Wind streaks past the frame at speed — high-speed motion smear in any camera mode.
  *
  * Thin horizontal lines in the palette's highlight white, running against the direction
  * of travel, more and longer and faster the harder `wind` blows. Screen-space: kept in

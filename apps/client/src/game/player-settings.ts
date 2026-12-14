@@ -27,7 +27,7 @@ export interface PlayerSettings {
   particles: boolean;
   /** Camera & chassis motion: screen shake and rev-limiter jitter. */
   cameraEffects: boolean;
-  /** High-speed wind streaks in Dynamic camera mode. */
+  /** High-speed wind streaks while driving. */
   speedStreaks: boolean;
   /** Subtle edge darkening around the game viewport (never covers the HUD). */
   vignette: boolean;
