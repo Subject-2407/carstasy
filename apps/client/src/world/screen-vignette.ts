@@ -24,7 +24,7 @@ export const VIGNETTE_TEXTURE_KEY = 'vfx_vignette';
 const DEPTH = 9_100;
 
 /** Subtle resting opacity so the centre stays crisp while edges gain atmospheric depth. */
-export const VIGNETTE_BASE_ALPHA = 0.5;
+export const VIGNETTE_BASE_ALPHA = 0.6;
 
 /** Slight additional edge focus at high speed (`wind = 1`). */
 export const VIGNETTE_WIND_BOOST_ALPHA = 1.0;
