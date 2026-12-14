@@ -13,10 +13,11 @@
  * what it cost.
  */
 
-import { AVATAR_HEIGHT_M } from '@carstasy/game-data';
+import { AVATAR_HEIGHT_M, GRAVITY_MS2 } from '@carstasy/game-data';
 import { Facing } from '@carstasy/shared-types';
 import type { Aabb } from '@carstasy/shared-types';
 import { normalizeZero } from '@carstasy/utilities';
+import { computeAeroDownforceN } from './tyre.js';
 
 /**
  * How much of the closing speed is returned rather than absorbed.
@@ -41,10 +42,27 @@ export const CONTACT_SPEED_THRESHOLD_MS = 0.25;
 /** Closing speed at which an impact counts as maximum severity, m/s (~108 km/h). */
 export const MAX_SEVERITY_SPEED_MS = 30;
 
+/** Restitution for vehicle-to-vehicle side collisions (movie-style lateral shove). */
+export const SIDE_COLLISION_RESTITUTION = 0.36;
+
+/** Lateral closing speed below which side contact is treated as a gentle nudge, m/s. */
+export const SIDE_CONTACT_SPEED_THRESHOLD_MS = 0.2;
+
+/** Lateral closing speed corresponding to maximum side-impact severity, m/s. */
+export const MAX_SIDE_SEVERITY_SPEED_MS = 7.5;
+
+/** Longitudinal relative speed above which side contact scrapes metal even at low lateral speed, m/s. */
+export const SIDE_SCRAPE_SPEED_MIN_MS = 3.0;
+
+/** Metal-on-metal longitudinal friction factor during a vehicle side collision. */
+const SIDE_SCRAPE_FRICTION_COEFF = 0.08;
+
 /** Where an impact landed, relative to the way the vehicle faces. */
 export const ImpactSide = {
   Front: 'front',
   Rear: 'rear',
+  Left: 'left',
+  Right: 'right',
 } as const;
 export type ImpactSide = (typeof ImpactSide)[keyof typeof ImpactSide];
 
@@ -114,6 +132,16 @@ export interface CollisionBody {
   lateralNearExtentM?: number;
   altitudeM: number;
   velocityMs: number;
+  /** Lateral velocity across the depth axis, m/s. Optional, defaulting to zero. */
+  lateralVelocityMs?: number;
+  /** Active longitudinal drive traction force, N. Optional, used for moving side-shove authority. */
+  tractionForceN?: number;
+  /** Live tyre-surface grip coefficient (includes compound, wear, suspension, temp, surface). */
+  gripCoefficient?: number;
+  /** Centre-of-gravity height above ground, metres. Lower CG resists lateral shove better. */
+  cgHeightM?: number;
+  /** Effective aerodynamic downforce pressing tyres into the road at current speed, N. */
+  aeroDownforceN?: number;
   massKg: number;
   bodyLengthM: number;
   bodyHeightM: number;
@@ -157,6 +185,9 @@ export function vehicleCollisionBody(
   state: {
     positionM: number;
     lateralM?: number;
+    lateralVelocityMs?: number;
+    tractionForceN?: number;
+    gripCoefficient?: number;
     altitudeM: number;
     velocityMs: number;
     facing: Facing;
@@ -165,12 +196,30 @@ export function vehicleCollisionBody(
     massKg: number;
     bodyLengthM: number;
     bodyHeightM: number;
+    cgHeightM?: number;
+    liftCoefficient?: number;
+    dragAreaM2?: number;
   },
   options: { pedestrian?: boolean } = {},
 ): CollisionBody {
+  const aeroDownforceN =
+    chassis.liftCoefficient !== undefined && chassis.liftCoefficient !== 0
+      ? computeAeroDownforceN(
+          {
+            liftCoefficient: chassis.liftCoefficient,
+            dragAreaM2: chassis.dragAreaM2 ?? 0.7,
+          },
+          state.velocityMs,
+        )
+      : 0;
   return {
     positionM: state.positionM,
     lateralM: state.lateralM ?? 0,
+    lateralVelocityMs: state.lateralVelocityMs ?? 0,
+    ...(state.tractionForceN !== undefined ? { tractionForceN: state.tractionForceN } : {}),
+    ...(state.gripCoefficient !== undefined ? { gripCoefficient: state.gripCoefficient } : {}),
+    ...(chassis.cgHeightM !== undefined ? { cgHeightM: chassis.cgHeightM } : {}),
+    ...(aeroDownforceN > 0 ? { aeroDownforceN } : {}),
     lateralExtentM: VEHICLE_LATERAL_EXTENT_M,
     ...(options.pedestrian === true
       ? {
@@ -269,6 +318,17 @@ export function impactSide(body: CollisionBody, otherPositionM: number): ImpactS
 }
 
 /**
+ * Which flank took a side impact, relative to the vehicle's own left/right frame.
+ *
+ * Facing right (`+1`): larger `lateralM` (near/camera side) is the vehicle's right flank.
+ * Facing left (`-1`): larger `lateralM` (near/camera side) is the vehicle's left flank.
+ */
+export function impactLateralSide(body: CollisionBody, otherLateralM: number): ImpactSide {
+  const otherIsRight = (otherLateralM - (body.lateralM ?? 0)) * body.facing > 0;
+  return otherIsRight ? ImpactSide.Right : ImpactSide.Left;
+}
+
+/**
  * Rotation imparted by an impact, in turns.
  *
  * A function of severity and of how much heavier the other party is, so being rear-
@@ -292,25 +352,37 @@ export function spinFromImpact(
 export interface VehicleCollisionResult {
   /** Whether the bodies were touching at all. */
   collided: boolean;
-  /** New velocity for body A, m/s. */
+  /** True when the contact resolved along the lateral (side-to-side) axis rather than front/rear. */
+  isSideCollision: boolean;
+  /** New longitudinal velocity for body A, m/s. */
   velocityA: number;
-  /** New velocity for body B, m/s. */
+  /** New longitudinal velocity for body B, m/s. */
   velocityB: number;
-  /** Positional correction for A, metres. Add to its position. */
+  /** New lateral velocity for body A after a side impulse, m/s. */
+  lateralVelocityA: number;
+  /** New lateral velocity for body B after a side impulse, m/s. */
+  lateralVelocityB: number;
+  /** Longitudinal positional correction for A, metres. Add to its `positionM`. */
   separationA: number;
+  /** Longitudinal positional correction for B, metres. Add to its `positionM`. */
   separationB: number;
+  /** Lateral positional correction for A, metres. Add to its `lateralM`. */
+  separationLateralA: number;
+  /** Lateral positional correction for B, metres. Add to its `lateralM`. */
+  separationLateralB: number;
   /** `null` when the contact was too gentle to count as an impact. */
   impactA: ImpactReport | null;
   impactB: ImpactReport | null;
 }
 
 /**
- * Resolve a collision between two vehicles.
+ * Resolve a collision between two vehicles on the 2D ground plane (`positionM`, `lateralM`).
  *
- * Momentum-conserving impulse along x, then a positional correction split by inverse
- * mass so the heavier body barely moves. Solving position as well as velocity matters:
- * velocity alone leaves the two overlapping for several ticks, and they visibly
- * intersect before the impulse pushes them apart.
+ * - **Longitudinal (front/rear)** collisions solve a momentum-conserving impulse and
+ *   inverse-mass positional separation along `x`.
+ * - **Lateral (side-to-side)** collisions separate along `lateralM` (preventing horizontal
+ *   teleportation), impart a lateral shove/bounce impulse, apply metal-on-metal scrape
+ *   friction along `x`, and report `ImpactSide.Left` / `ImpactSide.Right` per vehicle.
  */
 export function resolveVehicleCollision(
   a: CollisionBody,
@@ -319,47 +391,266 @@ export function resolveVehicleCollision(
 ): VehicleCollisionResult {
   const boxA = bodyAabb(a);
   const boxB = bodyAabb(b);
-  // Depth first: two cars in different lanes pass each other, they do not crash.
-  const depth = lateralsOverlap(a, b) ? overlapDepthM(boxA, boxB) : 0;
+  const latVelA = a.lateralVelocityMs ?? 0;
+  const latVelB = b.lateralVelocityMs ?? 0;
+
+  const overlapX = overlapDepthM(boxA, boxB);
+  const overlapLat = overlapX > 0 ? lateralOverlapDepthM(a, b) : 0;
 
   const unchanged: VehicleCollisionResult = {
     collided: false,
+    isSideCollision: false,
     velocityA: a.velocityMs,
     velocityB: b.velocityMs,
+    lateralVelocityA: latVelA,
+    lateralVelocityB: latVelB,
     separationA: 0,
     separationB: 0,
+    separationLateralA: 0,
+    separationLateralB: 0,
     impactA: null,
     impactB: null,
   };
 
-  if (depth <= 0) return unchanged;
-
-  // Direction from A to B. At identical positions, fall back to a stable choice rather
-  // than dividing by zero or picking arbitrarily.
-  const direction = b.positionM > a.positionM ? 1 : b.positionM < a.positionM ? -1 : 1;
-
-  // Closing speed along that direction. Positive means they are approaching.
-  const relativeVelocity = (a.velocityMs - b.velocityMs) * direction;
+  if (overlapX <= 0 || overlapLat <= 0) return unchanged;
 
   const inverseMassA = a.massKg > 0 ? 1 / a.massKg : 0;
   const inverseMassB = b.massKg > 0 ? 1 / b.massKg : 0;
   const inverseMassSum = inverseMassA + inverseMassB;
   if (inverseMassSum === 0) return unchanged;
 
+  const latA = a.lateralM ?? 0;
+  const latB = b.lateralM ?? 0;
+  const combinedHalfLat =
+    ((a.lateralExtentM ?? VEHICLE_LATERAL_EXTENT_M) +
+      (b.lateralExtentM ?? VEHICLE_LATERAL_EXTENT_M)) /
+    2;
+  const isSideCollision =
+    overlapLat < overlapX &&
+    Math.abs(latB - latA) > 0.05 &&
+    overlapLat < combinedHalfLat * 0.75;
+
+  if (isSideCollision) {
+    const latDir = latB >= latA ? 1 : -1;
+    const latClosing = (latVelA - latVelB) * latDir;
+    const scrapeSpeed = Math.abs(a.velocityMs - b.velocityMs);
+
+    // Effective lateral resistance combines every physical factor on the ground plane:
+    // 1) Planted normal load = kerb mass + aerodynamic downforce at speed (N / g),
+    // 2) Live tyre-surface lateral grip (`gripCoefficient`: compound, wear, suspension, surface),
+    // 3) CG stability (lower centre of gravity resists lateral roll/shove better),
+    // 4) Planted-tyre static anchor for stationary/idle cars, or directional speed stability
+    //    + active drive traction force for moving cars.
+    const gripFactorOf = (body: CollisionBody): number =>
+      Math.max(0.25, Math.min(1.8, body.gripCoefficient ?? 1));
+    const cgStabilityOf = (body: CollisionBody): number => {
+      if (body.cgHeightM === undefined) return 1;
+      return 1 + Math.max(-0.12, Math.min(0.14, (0.55 - body.cgHeightM) * 0.45));
+    };
+    const effectivePlantedMass = (body: CollisionBody): number =>
+      body.massKg + Math.max(0, body.aeroDownforceN ?? 0) / GRAVITY_MS2;
+
+    const lateralResistanceFactor = (body: CollisionBody): number => {
+      const absV = Math.abs(body.velocityMs);
+      const grip = gripFactorOf(body);
+      const cg = cgStabilityOf(body);
+      if (absV < 0.8) return 10 * grip * cg;
+      const slowGrip = Math.max(0, 1 - absV / 8);
+      const speedStability = Math.min(0.35, absV / 40);
+      const powerAuthority = Math.min(0.4, Math.abs(body.tractionForceN ?? 0) / 12000);
+      return (1 + slowGrip * slowGrip * 9 + speedStability + powerAuthority) * grip * cg;
+    };
+    const effMassA = effectivePlantedMass(a) * lateralResistanceFactor(a);
+    const effMassB = effectivePlantedMass(b) * lateralResistanceFactor(b);
+    const invEffMassA = effMassA > 0 ? 1 / effMassA : 0;
+    const invEffMassB = effMassB > 0 ? 1 / effMassB : 0;
+    const invEffMassSum = invEffMassA + invEffMassB;
+
+    // Static lateral tyre friction threshold scales with live tyre/surface grip:
+    // dry sticky tyres stay firmly planted while ice/bald tyres break away easily.
+    const lateralBreakawayMs = (body: CollisionBody): number => {
+      const speedFraction = Math.min(1, Math.abs(body.velocityMs) / 8);
+      return (3.0 - speedFraction * 2.45) * gripFactorOf(body);
+    };
+
+    const aParked = Math.abs(a.velocityMs) < 0.8;
+    const bParked = Math.abs(b.velocityMs) < 0.8;
+    const bothMoving = !aParked && !bParked;
+    const aAnchored = aParked && !bParked && latClosing * (b.massKg / Math.max(1, a.massKg)) < lateralBreakawayMs(a);
+    const bAnchored = bParked && !aParked && latClosing * (a.massKg / Math.max(1, b.massKg)) < lateralBreakawayMs(b);
+
+    const sepShareA = aAnchored ? 0 : bAnchored ? 1 : invEffMassA / invEffMassSum;
+    const sepShareB = aAnchored ? 1 : bAnchored ? 0 : invEffMassB / invEffMassSum;
+    const separationLateralA = -latDir * overlapLat * sepShareA;
+    const separationLateralB = latDir * overlapLat * sepShareB;
+
+    const applyLateralGripResistance = (
+      currentLatVel: number,
+      rawDeltaLatVel: number,
+      body: CollisionBody,
+    ): number => {
+      const breakawayMs = lateralBreakawayMs(body);
+      const mag = Math.abs(rawDeltaLatVel);
+      if (mag <= breakawayMs) return normalizeZero(currentLatVel);
+      return normalizeZero(currentLatVel + Math.sign(rawDeltaLatVel) * (mag - breakawayMs));
+    };
+
+    let nextLatVelA = latVelA;
+    let nextLatVelB = latVelB;
+    if (latClosing > SIDE_CONTACT_SPEED_THRESHOLD_MS) {
+      // Moving side-to-side slams are mostly plastic metal-on-metal shoves (low bounce).
+      // Solve the exact impulse first so closing velocity is always fully resolved, then
+      // damp the post-impact lateral slide by rolling tyre scrub so cars shove heavily
+      // rather than launching like pinballs across multiple lanes.
+      const sideRestitution = bothMoving ? 0.08 : SIDE_COLLISION_RESTITUTION;
+      const latImpulse = (-(1 + sideRestitution) * latClosing) / invEffMassSum;
+      const rawDeltaA = latImpulse * invEffMassA * latDir;
+      const rawDeltaB = -latImpulse * invEffMassB * latDir;
+      if (bothMoving) {
+        const tyreScrubDamping = 0.62;
+        const maxSlideMs = 2.6;
+        nextLatVelA = normalizeZero(
+          Math.max(-maxSlideMs, Math.min(maxSlideMs, (latVelA + rawDeltaA) * tyreScrubDamping)),
+        );
+        nextLatVelB = normalizeZero(
+          Math.max(-maxSlideMs, Math.min(maxSlideMs, (latVelB + rawDeltaB) * tyreScrubDamping)),
+        );
+      } else {
+        // One car is parked: the moving striker rebounds while the parked target resists via grip.
+        nextLatVelA = aParked
+          ? applyLateralGripResistance(latVelA, rawDeltaA, a)
+          : normalizeZero(latVelA + rawDeltaA);
+        nextLatVelB = bParked
+          ? applyLateralGripResistance(latVelB, rawDeltaB, b)
+          : normalizeZero(latVelB + rawDeltaB);
+      }
+    } else if (scrapeSpeed > SIDE_SCRAPE_SPEED_MIN_MS) {
+      // High-speed scrape deflects moving cars away from each other proportional to effective mass.
+      const deflect = Math.min(1.0, 0.25 + scrapeSpeed * 0.025);
+      const deflectImpulse = -deflect / invEffMassSum;
+      nextLatVelA = aAnchored
+        ? latVelA
+        : bothMoving
+          ? normalizeZero(latVelA + deflectImpulse * invEffMassA * latDir)
+          : applyLateralGripResistance(latVelA, deflectImpulse * invEffMassA * latDir, a);
+      nextLatVelB = bAnchored
+        ? latVelB
+        : bothMoving
+          ? normalizeZero(latVelB - deflectImpulse * invEffMassB * latDir)
+          : applyLateralGripResistance(latVelB, -deflectImpulse * invEffMassB * latDir, b);
+    }
+
+    // Metal-on-metal longitudinal scrape friction pulls both speeds slightly together
+    // without dragging a parked/stationary car down the road on a light side rub.
+    let nextVelA = a.velocityMs;
+    let nextVelB = b.velocityMs;
+    if (scrapeSpeed > 0.1) {
+      const scrapeFactor = Math.min(
+        0.12,
+        SIDE_SCRAPE_FRICTION_COEFF * (0.3 + Math.min(1, Math.max(0, latClosing) / 5)),
+      );
+      const dragImpulse = (-(a.velocityMs - b.velocityMs) * scrapeFactor) / inverseMassSum;
+      nextVelA = aAnchored ? a.velocityMs : normalizeZero(a.velocityMs + dragImpulse * inverseMassA);
+      nextVelB = bAnchored ? b.velocityMs : normalizeZero(b.velocityMs - dragImpulse * inverseMassB);
+    }
+
+    if (
+      latClosing <= SIDE_CONTACT_SPEED_THRESHOLD_MS &&
+      scrapeSpeed <= SIDE_SCRAPE_SPEED_MIN_MS
+    ) {
+      return {
+        collided: true,
+        isSideCollision: true,
+        velocityA: nextVelA,
+        velocityB: nextVelB,
+        lateralVelocityA: nextLatVelA,
+        lateralVelocityB: nextLatVelB,
+        separationA: 0,
+        separationB: 0,
+        separationLateralA,
+        separationLateralB,
+        impactA: null,
+        impactB: null,
+      };
+    }
+
+    const posLatClosing = Math.max(0, latClosing);
+    const latNorm = Math.min(1, posLatClosing / MAX_SIDE_SEVERITY_SPEED_MS);
+    const scrapeNorm =
+      scrapeSpeed > SIDE_SCRAPE_SPEED_MIN_MS
+        ? Math.min(1, (scrapeSpeed - SIDE_SCRAPE_SPEED_MIN_MS) / MAX_SEVERITY_SPEED_MS)
+        : 0;
+    // Calibrated so low-speed rubs produce light scuffs (~0.04-0.12) rather than wrecking panels.
+    const severity = Math.min(
+      1,
+      latNorm * latNorm * 0.72 + scrapeNorm * scrapeNorm * 0.18 + latNorm * scrapeNorm * 0.22,
+    );
+    const dmgMassA = bothMoving ? effMassA : a.massKg;
+    const dmgMassB = bothMoving ? effMassB : b.massKg;
+    const severityA = Math.min(
+      1,
+      severity * Math.min(1.45, Math.max(0.55, dmgMassB / Math.max(1, dmgMassA))),
+    );
+    const severityB = Math.min(
+      1,
+      severity * Math.min(1.45, Math.max(0.55, dmgMassA / Math.max(1, dmgMassB))),
+    );
+    const closingSpeedMs = Math.hypot(posLatClosing, scrapeSpeed);
+    const sideA = impactLateralSide(a, latB);
+    const sideB = impactLateralSide(b, latA);
+
+    return {
+      collided: true,
+      isSideCollision: true,
+      velocityA: nextVelA,
+      velocityB: nextVelB,
+      lateralVelocityA: nextLatVelA,
+      lateralVelocityB: nextLatVelB,
+      separationA: 0,
+      separationB: 0,
+      separationLateralA,
+      separationLateralB,
+      impactA: {
+        closingSpeedMs,
+        severity: severityA,
+        side: sideA,
+        spinTurns: 0,
+      },
+      impactB: {
+        closingSpeedMs,
+        severity: severityB,
+        side: sideB,
+        spinTurns: 0,
+      },
+    };
+  }
+
+  // Direction from A to B along x. At identical positions, fall back to a stable choice
+  // rather than dividing by zero or picking arbitrarily.
+  const direction = b.positionM > a.positionM ? 1 : b.positionM < a.positionM ? -1 : 1;
+
+  // Closing speed along that direction. Positive means they are approaching.
+  const relativeVelocity = (a.velocityMs - b.velocityMs) * direction;
+
   // Positional correction happens whether or not there is an impulse, so resting
   // bodies are pushed out of each other rather than sinking together.
-  const separationA = -direction * depth * (inverseMassA / inverseMassSum);
-  const separationB = direction * depth * (inverseMassB / inverseMassSum);
+  const separationA = -direction * overlapX * (inverseMassA / inverseMassSum);
+  const separationB = direction * overlapX * (inverseMassB / inverseMassSum);
 
   if (relativeVelocity <= CONTACT_SPEED_THRESHOLD_MS) {
     // Touching, but not an impact. Separate them and leave the velocities alone: any
     // impulse here would have the two jittering against each other indefinitely.
     return {
       collided: true,
+      isSideCollision: false,
       velocityA: a.velocityMs,
       velocityB: b.velocityMs,
+      lateralVelocityA: latVelA,
+      lateralVelocityB: latVelB,
       separationA,
       separationB,
+      separationLateralA: 0,
+      separationLateralB: 0,
       impactA: null,
       impactB: null,
     };
@@ -373,10 +664,15 @@ export function resolveVehicleCollision(
 
   return {
     collided: true,
+    isSideCollision: false,
     velocityA: normalizeZero(a.velocityMs + impulse * inverseMassA * direction),
     velocityB: normalizeZero(b.velocityMs - impulse * inverseMassB * direction),
+    lateralVelocityA: latVelA,
+    lateralVelocityB: latVelB,
     separationA,
     separationB,
+    separationLateralA: 0,
+    separationLateralB: 0,
     impactA: {
       closingSpeedMs: relativeVelocity,
       severity,

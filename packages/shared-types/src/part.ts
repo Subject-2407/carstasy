@@ -452,6 +452,29 @@ export type PartDamageSubsystem =
 export type PartThermalSubsystem = 'engine' | 'brakes' | 'tyres';
 
 /**
+ * Longitudinal crash zone a part slot physically occupies on the vehicle.
+ *
+ * `'engine'` resolves dynamically from the vehicle's `powertrain.placement`
+ * (`'front'`, `'mid'`, or `'rear'`). `'all'` covers components mounted across both
+ * axles (suspension, brakes, tyres).
+ */
+export type PartImpactZone = 'front' | 'middle' | 'rear' | 'engine' | 'all';
+
+/**
+ * Per-side physical damage (`0..1`) for bilateral exterior parts that appear on both
+ * flanks of a vehicle (doors, windows, side mirrors, side skirts, fenders, etc.).
+ *
+ * `left` and `right` are always in the vehicle's own reference frame (driver/passenger
+ * side), independent of which way the sprite is currently facing on screen.
+ */
+export interface PartSideDamage {
+  /** `0..1` damage on the vehicle's left flank. */
+  left: number;
+  /** `0..1` damage on the vehicle's right flank. */
+  right: number;
+}
+
+/**
  * Mutable condition & thermal state carried by one physical part instance.
  *
  * Travels with the part everywhere it goes — bolted onto a vehicle (`Vehicle.partStates`),
@@ -463,6 +486,12 @@ export type PartThermalSubsystem = 'engine' | 'brakes' | 'tyres';
 export interface PartState {
   /** `0..1` physical wear/damage on this specific component (`0` = pristine, `1` = destroyed). */
   damage: number;
+  /**
+   * Optional per-side damage (`0..1`) for bilateral exterior slots (`Door`, `Window`,
+   * `Mirror`, `SideSkirt`, etc.) so left-side and right-side impacts damage each flank
+   * independently.
+   */
+  sideDamage?: PartSideDamage;
   /**
    * Physical component temperature in °C (for thermal slots: engine, brakes, tyres).
    * Omitted on non-thermal parts and on fresh parts sitting at ambient temperature.

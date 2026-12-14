@@ -24,17 +24,21 @@
  * the client's prediction and the server's verdict, and the two agree by construction.
  */
 
-import { PART_SLOTS, PartSlot } from '@carstasy/shared-types';
+import { Facing, PART_SLOTS, PartSlot } from '@carstasy/shared-types';
 import type {
+  EnginePlacement,
   FittedParts,
   FittedPartStates,
+  PartImpactZone,
   PartState,
   VehicleDamage,
   VehicleModel,
 } from '@carstasy/shared-types';
-import { BROKEN_LIGHT_DAMAGE_THRESHOLD, getPartSlotInfo } from '@carstasy/game-data';
+import { getPartSlotInfo, resolvePartSideDamage } from '@carstasy/game-data';
 import { clamp01 } from '@carstasy/utilities';
+import { ImpactSide } from './collision.js';
 import type { ImpactReport } from './collision.js';
+import { ENGINE_DEAD_CONDITION_THRESHOLD, deterministicSimRoll } from './engine.js';
 
 /** Linear interpolation from `1` down to `worst` as damage runs `0..1`. */
 const derate = (damage: number, worst: number): number => 1 - clamp01(damage) * (1 - worst);
@@ -52,6 +56,7 @@ const inflate = (damage: number, worst: number): number => 1 + clamp01(damage) *
  */
 export function applyDamage(model: VehicleModel, damage: VehicleDamage): VehicleModel {
   const worst = Math.max(
+    damage.cosmetic,
     damage.engine,
     damage.transmission,
     damage.brakes,
@@ -59,6 +64,15 @@ export function applyDamage(model: VehicleModel, damage: VehicleDamage): Vehicle
     damage.tyres,
   );
   if (worst <= 0) return model;
+
+  const suspSevere = clamp01((damage.suspension - 0.45) / 0.55);
+  const tyreSevere = clamp01((damage.tyres - 0.45) / 0.55);
+  const handlingInstability = clamp01(
+    Math.max(suspSevere, tyreSevere) * 0.75 + Math.min(suspSevere, tyreSevere) * 0.25,
+  );
+  // Brake torque drops progressively to 40% at 65% damage, then collapses to 12% when failed.
+  const brakeTorqueScale =
+    derate(damage.brakes, 0.4) - clamp01((damage.brakes - 0.65) / 0.35) * 0.28;
 
   return {
     ...model,
@@ -80,21 +94,35 @@ export function applyDamage(model: VehicleModel, damage: VehicleDamage): Vehicle
       idleGovernorTorqueNm: model.engine.idleGovernorTorqueNm * derate(damage.engine, 0.5),
       throttleResponseSeconds:
         model.engine.throttleResponseSeconds * inflate(damage.engine, 1.8),
+      condition: clamp01(1 - damage.engine),
     },
     transmission: {
       ...model.transmission,
       /*
        * A slipping clutch is the signature transmission failure and the one the manual
-       * mechanic notices first: capacity falls, so the same throttle that used to drive
-       * the car now just spins the plate.
+       * mechanic notices first: capacity falls progressively to 40% at 65% damage and
+       * collapses to 14% when malfunctioned, so throttle flares RPM with almost no drive.
        */
       clutchTorqueCapacityNm:
-        model.transmission.clutchTorqueCapacityNm * derate(damage.transmission, 0.4),
+        model.transmission.clutchTorqueCapacityNm *
+        (derate(damage.transmission, 0.4) - clamp01((damage.transmission - 0.65) / 0.35) * 0.26),
       drivetrainEfficiency:
-        model.transmission.drivetrainEfficiency * derate(damage.transmission, 0.82),
+        model.transmission.drivetrainEfficiency * derate(damage.transmission, 0.65),
       clutchEngagementSeconds:
-        model.transmission.clutchEngagementSeconds * inflate(damage.transmission, 1.6),
+        model.transmission.clutchEngagementSeconds * inflate(damage.transmission, 2.0),
+      condition: clamp01(1 - damage.transmission),
     },
+    induction:
+      model.induction.peakBoostBar > 0 && damage.engine > 0
+        ? {
+            ...model.induction,
+            // Boost leaks and worn bearings cut peak boost and slow spool-up.
+            peakBoostBar: model.induction.peakBoostBar * derate(damage.engine, 0.35),
+            peakTorqueScale:
+              1 + (model.induction.peakTorqueScale - 1) * derate(damage.engine, 0.35),
+            spoolSeconds: model.induction.spoolSeconds * inflate(damage.engine, 1.8),
+          }
+        : model.induction,
     tyres: {
       ...model.tyres,
       /*
@@ -103,21 +131,42 @@ export function applyDamage(model: VehicleModel, damage: VehicleDamage): Vehicle
        * skipping is not gripping — which is both physically right and, because the
        * ratings are derived from grip, automatically drops the car's handling figure
        * without a second penalty being applied anywhere.
+       *
+       * Tyre wear drops progressively down to 55% at balding/corded, then falls sharply
+       * to 32% when blown so a completely ruined tyre slips even under light throttle.
        */
       peakFrictionCoefficient:
         model.tyres.peakFrictionCoefficient *
-        derate(damage.tyres, 0.55) *
+        (derate(damage.tyres, 0.55) - clamp01((damage.tyres - 0.65) / 0.35) * 0.23) *
         derate(damage.suspension, 0.8),
+      peakSlipRatio: model.tyres.peakSlipRatio * derate(damage.tyres, 0.72),
       rollingResistanceCoefficient:
         model.tyres.rollingResistanceCoefficient * inflate(damage.tyres, 1.7),
       // Worn rubber lets go with far less warning than new rubber.
       postPeakFalloffSharpness:
         model.tyres.postPeakFalloffSharpness * inflate(damage.tyres, 1.8),
+      wear: clamp01(damage.tyres),
     },
     chassis: {
       ...model.chassis,
-      maxBrakeTorqueNm: model.chassis.maxBrakeTorqueNm * derate(damage.brakes, 0.4),
-      handbrakeTorqueNm: model.chassis.handbrakeTorqueNm * derate(damage.brakes, 0.5),
+      maxBrakeTorqueNm: model.chassis.maxBrakeTorqueNm * brakeTorqueScale,
+      handbrakeTorqueNm:
+        model.chassis.handbrakeTorqueNm *
+        (derate(damage.brakes, 0.5) - clamp01((damage.brakes - 0.65) / 0.35) * 0.3),
+      // Smashed bodywork disrupts airflow: higher drag and lost wing/splitter downforce.
+      dragAreaM2: model.chassis.dragAreaM2 * inflate(damage.cosmetic, 1.35),
+      liftCoefficient: model.chassis.liftCoefficient * derate(damage.cosmetic, 0.35),
+      handlingInstability,
+    },
+    ratings: {
+      ...model.ratings,
+      // Damaged suspension, tyres, and brakes genuinely degrade handling and braking ratings.
+      handling: Math.round(
+        model.ratings.handling * derate(damage.tyres, 0.55) * derate(damage.suspension, 0.6),
+      ),
+      braking: Math.round(
+        model.ratings.braking * brakeTorqueScale * derate(damage.tyres, 0.55),
+      ),
     },
     thermal: {
       ...model.thermal,
@@ -125,7 +174,10 @@ export function applyDamage(model: VehicleModel, damage: VehicleDamage): Vehicle
       engineCoolingKwPerK: model.thermal.engineCoolingKwPerK * derate(damage.engine, 0.6),
       engineCoolingRamKwPerKPerMs:
         model.thermal.engineCoolingRamKwPerKPerMs * derate(damage.engine, 0.6),
-      brakeCoolingKwPerK: model.thermal.brakeCoolingKwPerK * derate(damage.brakes, 0.7),
+      brakeCoolingKwPerK: model.thermal.brakeCoolingKwPerK * derate(damage.brakes, 0.65),
+      // Worn/glazed pads overheat and fade at much lower rotor temperatures.
+      brakeFadeStartC: model.thermal.brakeFadeStartC * derate(damage.brakes, 0.65),
+      brakeFadeFullC: model.thermal.brakeFadeFullC * derate(damage.brakes, 0.65),
     },
     energy: {
       ...model.energy,
@@ -139,6 +191,20 @@ export function applyDamage(model: VehicleModel, damage: VehicleDamage): Vehicle
       rpmToleranceFraction:
         model.carstasy.rpmToleranceFraction * derate(damage.transmission, 0.55),
     },
+    ...(model.electronics !== undefined
+      ? {
+          electronics: {
+            // Destroyed brakes or collapsed suspension knock out ABS wheel-speed modulation.
+            abs: model.electronics.abs && damage.brakes < 0.7 && damage.suspension < 0.85,
+            // Blown tyres, collapsed suspension, or critical engine damage disable TCS.
+            tractionControl:
+              model.electronics.tractionControl &&
+              damage.tyres < 0.8 &&
+              damage.suspension < 0.85 &&
+              damage.engine < 0.85,
+          },
+        }
+      : {}),
   };
 }
 
@@ -165,6 +231,11 @@ export interface WearStress {
   tyreScrubM: number;
   /** How far past the redline the engine was held, rpm. `0` when behaved. */
   overRevRpm: number;
+  /**
+   * How far past the hard mechanical ceiling (`engine.maxRpm`) the driveline forced the
+   * crank during a money-shift, rpm. Zero during normal rev-limiter bounces.
+   */
+  severeOverRevRpm?: number;
   /** True on a tick where a gear change crunched without disengaging the clutch. */
   gearCrunched?: boolean;
 }
@@ -193,6 +264,8 @@ const WEAR_PER_SECOND = Object.freeze({
   clutchSlip: 1.2e-7,
   tyreScrub: 4.5e-5,
   overRev: 2.4e-6,
+  /** Steep mechanical over-rev rate (past `maxRpm` on a money-shift): ~45% dmg per 1000 rpm·s. */
+  severeOverRev: 4.5e-4,
   /** Direct discrete dog-ring/synchro wear from one clutchless gear crunch. */
   gearCrunch: 0.015,
 });
@@ -223,7 +296,8 @@ export function accumulateWear(
     engine: addRate(
       damage.engine,
       stress.engineHeatStress * WEAR_PER_SECOND.engineHeat +
-        stress.overRevRpm * WEAR_PER_SECOND.overRev,
+        stress.overRevRpm * WEAR_PER_SECOND.overRev +
+        (stress.severeOverRevRpm ?? 0) * WEAR_PER_SECOND.severeOverRev,
     ),
     transmission: addIntegral(
       damage.transmission,
@@ -253,12 +327,18 @@ export function accumulatePartWear(
   deltaSeconds: number,
 ): FittedPartStates {
   const resilience = structuralToughness > 0 ? 1 / structuralToughness : 1;
+  const severeOverRev = stress.severeOverRevRpm ?? 0;
   const engineDelta =
     (stress.engineHeatStress * WEAR_PER_SECOND.engineHeat +
-      stress.overRevRpm * WEAR_PER_SECOND.overRev) *
+      stress.overRevRpm * WEAR_PER_SECOND.overRev +
+      severeOverRev * WEAR_PER_SECOND.severeOverRev) *
     resilience *
     deltaSeconds;
-  const internalsDelta = stress.overRevRpm * WEAR_PER_SECOND.overRev * 0.45 * resilience * deltaSeconds;
+  const internalsDelta =
+    (stress.overRevRpm * WEAR_PER_SECOND.overRev * 0.45 +
+      severeOverRev * WEAR_PER_SECOND.severeOverRev * 1.4) *
+    resilience *
+    deltaSeconds;
   const clutchDelta = stress.clutchSlipEnergyJ * WEAR_PER_SECOND.clutchSlip * resilience;
   const gearboxDelta =
     stress.gearCrunched === true ? WEAR_PER_SECOND.gearCrunch * resilience : 0;
@@ -297,18 +377,63 @@ export function accumulatePartWear(
 }
 
 /**
- * Route collision impact damage directly onto the currently fitted parts.
+ * How strongly an impact on `side` (`front` | `rear` | `left` | `right`) reaches a part
+ * in `zone`, `0..1`.
  *
- * Driven by `PART_SLOT_INFO` metadata (`damageSubsystem`): mechanical slots absorb their
- * subsystem's impact share (`engine`, `gearbox`, `brakes`, `suspension`, `tyre`), every
- * fitted exterior panel absorbs cosmetic impact damage, and a severe hit shatters the
- * fitted `headlight` part past `BROKEN_LIGHT_DAMAGE_THRESHOLD`.
+ * - **Front/rear hits**: struck end absorbs `1.0`, opposite end `0`, middle absorbs
+ *   progressive structural ripple above `0.25` severity, `'all'` absorbs `0.75`.
+ * - **Side hits (`left` | `right`)**: middle flank parts (doors, windows, mirrors, side
+ *   skirts, pillars, widebody, mid-engine) absorb `1.0`, front/rear corner panels absorb
+ *   `0.35`, both-axle running gear (`'all'`) absorbs `0.65`, and front/rear engines
+ *   absorb a reduced `0.22` unless the crash is severe.
+ */
+export function impactZoneExposure(
+  zone: PartImpactZone,
+  side: ImpactSide,
+  severity: number,
+  enginePlacement: EnginePlacement = 'front',
+): number {
+  const isSideHit = side === ImpactSide.Left || side === ImpactSide.Right;
+
+  if (zone === 'all') return isSideHit ? 0.65 : 0.75;
+
+  const resolved: 'front' | 'middle' | 'rear' =
+    zone === 'engine'
+      ? enginePlacement === 'rear'
+        ? 'rear'
+        : enginePlacement === 'mid'
+          ? 'middle'
+          : 'front'
+      : zone;
+
+  if (isSideHit) {
+    if (resolved === 'middle') return 1;
+    if (zone === 'engine') return 0.22;
+    return 0.35;
+  }
+
+  if (resolved === side) return 1;
+  if (resolved === 'middle') {
+    const s = clamp01(severity);
+    return s <= 0.25 ? 0 : clamp01((s - 0.25) / 0.75) * 0.45;
+  }
+  return 0;
+}
+
+/**
+ * Route collision impact damage directly onto the currently fitted parts, weighted by
+ * each slot's physical `impactZone` and the vehicle's `enginePlacement`.
+ *
+ * Driven strictly by `PART_SLOT_INFO` metadata (`damageSubsystem`, `impactZone`):
+ * a front crash damages front bodywork, headlights, and a front-mounted engine while
+ * sparing rear panels and taillights (and vice versa for a rear crash or rear-engine car).
  */
 export function accumulatePartImpactDamage(
   fitted: FittedParts,
   partStates: FittedPartStates,
   impact: ImpactReport,
   structuralToughness: number,
+  enginePlacement: EnginePlacement = 'front',
 ): FittedPartStates {
   const resilience = structuralToughness > 0 ? 1 / structuralToughness : 1;
   const severity = clamp01(impact.severity) * resilience;
@@ -320,39 +445,62 @@ export function accumulatePartImpactDamage(
     if (fitted[slot] === undefined) continue;
     const info = getPartSlotInfo(slot);
     if (info.damageSubsystem === undefined) continue;
+    const exposure =
+      info.impactZone !== undefined
+        ? impactZoneExposure(info.impactZone, impact.side, severity, enginePlacement)
+        : 1;
+    if (exposure <= 0) continue;
+
+    const localSeverity = severity * exposure;
     const prev = partStates[slot] ?? { damage: 0 };
     let delta = 0;
 
     switch (info.damageSubsystem) {
       case 'engine':
-        delta = slot === PartSlot.Engine ? severity * 0.35 : 0;
+        delta = slot === PartSlot.Engine ? localSeverity * 0.45 : 0;
         break;
       case 'transmission':
-        delta = slot === PartSlot.Gearbox ? severity * 0.12 : 0;
+        delta = slot === PartSlot.Gearbox ? localSeverity * 0.18 : 0;
         break;
       case 'brakes':
-        delta = severity * 0.1;
+        delta = localSeverity * 0.12;
         break;
       case 'suspension':
-        delta = severity * 0.4;
+        delta = localSeverity * 0.42;
         break;
       case 'tyres':
-        delta = severity * 0.15;
+        delta = localSeverity * 0.16;
         break;
       case 'cosmetic':
-        delta = severity * 0.8;
+        delta = localSeverity * 0.9;
         break;
       case 'headlight':
-        if (severity > 0.45) {
-          delta = Math.max(0, BROKEN_LIGHT_DAMAGE_THRESHOLD + 0.25 - prev.damage);
-        }
-        break;
       case 'taillight':
+        delta = localSeverity > 0.1 ? localSeverity * 1.15 : 0;
         break;
     }
 
     if (delta > 0) {
-      next[slot] = { ...prev, damage: clamp01(prev.damage + delta) };
+      if (info.bilateral === true) {
+        const sides = resolvePartSideDamage(prev);
+        let left = sides.left;
+        let right = sides.right;
+        if (impact.side === ImpactSide.Left) {
+          left = clamp01(left + delta);
+        } else if (impact.side === ImpactSide.Right) {
+          right = clamp01(right + delta);
+        } else {
+          left = clamp01(left + delta);
+          right = clamp01(right + delta);
+        }
+        next[slot] = {
+          ...prev,
+          damage: clamp01((left + right) / 2),
+          sideDamage: { left, right },
+        };
+      } else {
+        next[slot] = { ...prev, damage: clamp01(prev.damage + delta) };
+      }
     }
   }
 
@@ -420,5 +568,116 @@ export function repairDamage(damage: VehicleDamage, strength: number): VehicleDa
     suspension: heal(damage.suspension),
     tyres: heal(damage.tyres),
     brokenLights: full ? [] : damage.brokenLights,
+  };
+}
+
+const OVERALL_HEALTH_WEIGHTS = Object.freeze({
+  engine: 0.3,
+  transmission: 0.18,
+  brakes: 0.16,
+  suspension: 0.14,
+  tyres: 0.12,
+  cosmetic: 0.1,
+});
+
+/**
+ * Overall vehicle health, `0..1` (`1` = pristine, `0` = completely wrecked).
+ *
+ * Weighted across mechanical subsystems (engine highest) plus body/cosmetic condition
+ * so every form of wear or crash damage reflects on a single glanceable gauge.
+ */
+export function overallVehicleHealth(damage: VehicleDamage): number {
+  const weightedDamage =
+    clamp01(damage.engine) * OVERALL_HEALTH_WEIGHTS.engine +
+    clamp01(damage.transmission) * OVERALL_HEALTH_WEIGHTS.transmission +
+    clamp01(damage.brakes) * OVERALL_HEALTH_WEIGHTS.brakes +
+    clamp01(damage.suspension) * OVERALL_HEALTH_WEIGHTS.suspension +
+    clamp01(damage.tyres) * OVERALL_HEALTH_WEIGHTS.tyres +
+    clamp01(damage.cosmetic) * OVERALL_HEALTH_WEIGHTS.cosmetic;
+  return clamp01(1 - weightedDamage);
+}
+
+/**
+ * Whether a collision impact stalls/kills a running engine.
+ *
+ * Pure and deterministic so client prediction and server authority agree. Front hits
+ * shock the engine bay harder than rear hits; pushing engine damage to total malfunction
+ * (`>= 1 - ENGINE_DEAD_CONDITION_THRESHOLD`) always kills the engine immediately.
+ */
+export function shouldImpactStallEngine(
+  impact: ImpactReport,
+  engineDamage: number,
+  engineRunning: boolean,
+  tick: number,
+  enginePlacement: EnginePlacement = 'front',
+): boolean {
+  if (!engineRunning) return false;
+  const dmg = clamp01(engineDamage);
+  if (dmg >= 1 - ENGINE_DEAD_CONDITION_THRESHOLD) return true;
+
+  const isSideHit = impact.side === ImpactSide.Left || impact.side === ImpactSide.Right;
+  const sideWeight = isSideHit
+    ? enginePlacement === 'mid'
+      ? 0.95
+      : 0.55
+    : enginePlacement === 'mid'
+      ? 0.9
+      : enginePlacement === impact.side
+        ? 1.25
+        : 0.65;
+  const shock = clamp01(impact.severity) * sideWeight;
+
+  // Severe crash, or a noticeable impact on an already heavily damaged engine.
+  if (shock >= 0.65) return true;
+  if (dmg >= 0.65 && shock >= 0.25) return true;
+  if (dmg >= 0.85 && shock >= 0.1) return true;
+
+  if (dmg < 0.35 || shock < 0.08) return false;
+  const chance = clamp01((dmg - 0.3) * 0.85 + shock * 0.75);
+  const mix = Math.round(impact.severity * 1000) ^ Math.round(dmg * 1000);
+  return deterministicSimRoll(tick, 0x494d5054, mix) < chance;
+}
+
+/** Minimum longitudinal speed (m/s) before scraping along a curb causes friction wear. */
+export const CURB_GRIND_MIN_SPEED_MS = 2.0;
+
+/**
+ * Pure, deterministic per-tick curb-friction grind calculation when a moving vehicle is
+ * pressed against the top (`-1`) or bottom (`+1`) road curb.
+ *
+ * Returns a gentle per-tick `ImpactReport` targeted strictly at the curb-facing flank
+ * (`ImpactSide.Left` or `ImpactSide.Right`) plus concrete-scrape deceleration `dragDecelMs2`,
+ * or `null` when the car is too slow or not being pressed into the curb.
+ */
+export function computeCurbGrindImpact(params: {
+  velocityMs: number;
+  facing: Facing;
+  /** `-1` for far/top curb (`-lateralM`), `+1` for near/bottom curb (`+lateralM`). */
+  curbDirection: -1 | 1;
+  /** Relative pushing pressure into the curb (`~0.5` self-steer rub, `1..2.5` pinned by another car). */
+  pushForceFactor: number;
+  deltaSeconds: number;
+}): { impact: ImpactReport; dragDecelMs2: number } | null {
+  const absSpeed = Math.abs(params.velocityMs);
+  if (absSpeed < CURB_GRIND_MIN_SPEED_MS || params.pushForceFactor <= 0 || params.deltaSeconds <= 0) {
+    return null;
+  }
+  const speedNorm = clamp01((absSpeed - CURB_GRIND_MIN_SPEED_MS) / 36);
+  const pressure = Math.min(2.5, Math.max(0.35, params.pushForceFactor));
+  // Gradual wear: ~10-15%/s at moderate speed, up to ~40%/s when pinned hard at highway speed.
+  const severity = clamp01(speedNorm * pressure * 0.24 * params.deltaSeconds);
+  if (severity <= 0) return null;
+
+  const side: ImpactSide =
+    params.curbDirection * params.facing > 0 ? ImpactSide.Right : ImpactSide.Left;
+
+  return {
+    impact: {
+      closingSpeedMs: absSpeed,
+      severity,
+      side,
+      spinTurns: 0,
+    },
+    dragDecelMs2: 1.2 + speedNorm * pressure * 3.0,
   };
 }

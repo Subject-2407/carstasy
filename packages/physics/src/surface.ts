@@ -133,6 +133,28 @@ export interface GripModifiers {
   slidingGripScale?: number;
 }
 
+/**
+ * Extra grip penalty for bald/worn tread on wet, snowy, or loose surfaces (hydroplaning
+ * and lost tread bite). Dry asphalt grip loss is already carried on `peakFrictionCoefficient`.
+ */
+export function treadWearSurfaceMultiplier(wear: number, surface: SurfaceType): number {
+  const w = wear < 0 ? 0 : wear > 1 ? 1 : wear;
+  if (w <= 0.12) return 1;
+  const baldFrac = (w - 0.12) / 0.88;
+  switch (surface) {
+    case 'wet_asphalt':
+    case 'mud':
+      return 1 - baldFrac * 0.55;
+    case 'grass':
+      return 1 - baldFrac * 0.4;
+    case 'dirt':
+      return 1 - baldFrac * 0.28;
+    case 'asphalt':
+    case 'ice':
+      return 1;
+  }
+}
+
 export function resolveGrip(
   tyres: TyreSpec,
   environment: VehicleEnvironment,
@@ -143,6 +165,7 @@ export function resolveGrip(
   const gripScale = modifiers.gripScale ?? 1;
   const slidingScale = modifiers.slidingGripScale ?? 1;
   const compoundScale = compoundSurfaceGripMultiplier(tyres.compound, environment.surface);
+  const treadScale = treadWearSurfaceMultiplier(tyres.wear ?? 0, environment.surface);
 
   return {
     surface: environment.surface,
@@ -150,6 +173,7 @@ export function resolveGrip(
       tyres.peakFrictionCoefficient *
       properties.gripMultiplier *
       compoundScale *
+      treadScale *
       multiplier *
       gripScale,
     slidingGripRatio: Math.min(1, properties.slidingGripRatio * slidingScale),

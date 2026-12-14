@@ -32,6 +32,62 @@ export const EDGE_SMOOTH_ZOOM_THRESHOLD = 0.99;
 /** Zoom at which adaptive edge smoothing reaches full strength. */
 export const EDGE_SMOOTH_FULL_ZOOM = 0.78;
 
+/** Minimum signed blur span (native pixels) above which the car silhouette mask updates. */
+export const MOTION_BLUR_MASK_MIN_PX = 0.25;
+
+/**
+ * Whether the offscreen pixel-exact car mask should be rendered this frame.
+ */
+export function shouldUpdateCarMask(
+  blurPx: number,
+  inside: boolean,
+  hasFocusCar: boolean,
+): boolean {
+  return !inside && hasFocusCar && Math.abs(blurPx) > MOTION_BLUR_MASK_MIN_PX;
+}
+
+/**
+ * WebGL framebuffer UV rectangle (`uMin, vBottom, uMax, vTop`) covering a car's offscreen
+ * sprite canvas (`canvasW × canvasH`, anchored at `originX, originY`) positioned at
+ * `(originLayoutX, originLayoutY)` in 1:1 layout pixels.
+ *
+ * Values are intentionally unclamped so the shader maps screen UVs linearly into the car's
+ * offscreen texture even if a bumper extends slightly past a viewport edge.
+ */
+export interface CarMaskRectUv {
+  readonly uMin: number;
+  readonly vBottom: number;
+  readonly uMax: number;
+  readonly vTop: number;
+}
+
+export function computeCarMaskRectUv(
+  originLayoutX: number,
+  originLayoutY: number,
+  canvasW: number,
+  canvasH: number,
+  originX: number,
+  originY: number,
+  view: StreakWindow,
+  surfaceW: number,
+  surfaceH: number,
+): CarMaskRectUv {
+  const safeW = Math.max(1, surfaceW);
+  const safeH = Math.max(1, surfaceH);
+  const left = originLayoutX - originX;
+  const top = originLayoutY - originY;
+  const right = left + canvasW;
+  const bottom = top + canvasH;
+
+  const uMin = ((left - view.viewX) * view.zoom) / safeW;
+  const uMax = ((right - view.viewX) * view.zoom) / safeW;
+  // WebGL V runs bottom (0) to top (1), opposite top-down layout Y.
+  const vTop = 1 - ((top - view.viewY) * view.zoom) / safeH;
+  const vBottom = 1 - ((bottom - view.viewY) * view.zoom) / safeH;
+
+  return { uMin, vBottom, uMax, vTop };
+}
+
 /**
  * Signed horizontal motion blur span in native screen pixels (`0` when off/slow/indoors).
  * Sign matches travel direction so trails flow naturally behind passing scenery.

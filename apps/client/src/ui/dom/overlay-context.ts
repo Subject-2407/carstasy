@@ -22,6 +22,7 @@ import type {
   FittedPartStates,
   FittedParts,
   ItemId,
+  PartDamageSubsystem,
   PartId,
   PartSlot,
   RegionId,
@@ -159,6 +160,21 @@ export interface OverlayContext {
   /** Free look latched on. Holding the right mouse button turns it on regardless. */
   freeLookLatched(): boolean;
   setFreeLookLatched(on: boolean): void;
+
+  /** Debug sandbox mutators for experimenting with damage, fuel, and temperatures. */
+  debugSetSubsystemDamage?(subsystem: PartDamageSubsystem, damage: number): void;
+  debugRepairAll?(): void;
+  debugSetVitals?(patch: {
+    fuelFraction?: number;
+    engineTemperatureC?: number;
+    brakeTemperatureC?: number;
+    tyreTemperatureC?: number;
+    nitrousCharge?: number;
+  }): void;
+  /** Temporary collision-test mirror ghost controls. */
+  debugSpawnMirrorGhost?(side?: 'opposite' | 'left' | 'right' | 'ahead'): void;
+  debugRemoveMirrorGhost?(): void;
+  debugHasMirrorGhost?(): boolean;
 
   /** Say something to the player, briefly, in the middle of the screen. */
   toast(message: string): void;

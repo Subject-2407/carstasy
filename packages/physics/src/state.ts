@@ -37,6 +37,12 @@ export interface VehicleSimState extends VehicleDynamicState {
    */
   targetLateralM: number;
 
+  /** Effective lateral velocity across the carriageway from steering and knockback, m/s. */
+  lateralVelocityMs: number;
+
+  /** Decaying lateral velocity imparted by a side collision, m/s. */
+  lateralKnockbackMs: number;
+
   /** Whether the rev limiter was cutting fuel last tick. Carries the hysteresis. */
   revLimiterLatched: boolean;
 
@@ -68,6 +74,12 @@ export interface VehicleSimState extends VehicleDynamicState {
    * the engine the shut-off had just killed, sixty times a second.
    */
   ignitionCranking: boolean;
+
+  /** Seconds the starter has been cranking during the current catch cycle. */
+  ignitionCrankSeconds: number;
+
+  /** Seconds remaining in an active damage-induced engine misfire sputter. */
+  engineMisfireRemainingSeconds: number;
 
   /**
    * Longitudinal acceleration from the previous tick, m/s^2.
@@ -230,9 +242,13 @@ export function createVehicleSimState(
     nitrousActive: false,
 
     targetLateralM: 0,
+    lateralVelocityMs: 0,
+    lateralKnockbackMs: 0,
     revLimiterLatched: false,
     ignitionHeld: false,
     ignitionCranking: false,
+    ignitionCrankSeconds: 0,
+    engineMisfireRemainingSeconds: 0,
     previousAccelerationMs2: 0,
     clutchOpenSeconds: 0,
     shiftClutchOpenSeconds: 0,
@@ -275,6 +291,32 @@ export function createVehicleSimState(
 /** Deep copy. Used by the replay tests and by client-side reconciliation rollback. */
 export function cloneVehicleSimState(state: VehicleSimState): VehicleSimState {
   return { ...state, direction: { ...state.direction } };
+}
+
+/**
+ * Stop a running engine in place, clearing rev-limiter and misfire latches.
+ *
+ * Shared by intentional key-off (`keepElectrical: false`), clutch stalls, fuel
+ * starvation, damage-induced cut-outs, and collision impact stalls (`keepElectrical: true`,
+ * leaving the key in RUN so lights/electrics stay live).
+ */
+export function killEngineState(
+  state: VehicleSimState,
+  options: { keepElectrical?: boolean; zeroRpm?: boolean } = {},
+): void {
+  state.engineRunning = false;
+  if (options.keepElectrical === false) {
+    state.electricalOn = false;
+  }
+  if (options.zeroRpm === true) {
+    state.engineRpm = 0;
+  }
+  state.revLimiterLatched = false;
+  state.gearHitRevLimiter = false;
+  state.revLimiterSecondsInGear = 0;
+  state.ignitionCranking = false;
+  state.ignitionCrankSeconds = 0;
+  state.engineMisfireRemainingSeconds = 0;
 }
 
 /**
@@ -330,6 +372,8 @@ export function hashVehicleSimState(state: VehicleSimState): string {
   hasher.float(state.altitudeM);
   hasher.float(state.lateralM);
   hasher.float(state.targetLateralM);
+  hasher.float(state.lateralVelocityMs);
+  hasher.float(state.lateralKnockbackMs);
   hasher.float(state.velocityMs);
   hasher.int(state.facing);
 
@@ -367,6 +411,8 @@ export function hashVehicleSimState(state: VehicleSimState): string {
   hasher.bool(state.revLimiterLatched);
   hasher.bool(state.ignitionHeld);
   hasher.bool(state.ignitionCranking);
+  hasher.float(state.ignitionCrankSeconds);
+  hasher.float(state.engineMisfireRemainingSeconds);
   hasher.float(state.previousAccelerationMs2);
   hasher.float(state.clutchOpenSeconds);
   hasher.float(state.shiftClutchOpenSeconds);

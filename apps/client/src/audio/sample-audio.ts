@@ -110,6 +110,8 @@ export interface OneShotSampleOptions {
   fadeInS?: number;
   /** Optional smooth tail fade-out duration in seconds (ramped over the end of the clip). */
   fadeOutS?: number;
+  /** Optional maximum playback duration in seconds (truncates long clips cleanly, e.g. crank-only). */
+  maxDurationS?: number;
 }
 
 /**
@@ -165,7 +167,11 @@ export class SampleOneShotPool {
     source.playbackRate.setValueAtTime(rate, startAt);
 
     const gainNode = ctx.createGain();
-    const playDurationS = buffer.duration / rate;
+    const fullPlayDurationS = buffer.duration / rate;
+    const playDurationS =
+      options.maxDurationS !== undefined && options.maxDurationS > 0
+        ? Math.min(fullPlayDurationS, options.maxDurationS)
+        : fullPlayDurationS;
     const fadeInS =
       options.fadeInS !== undefined && options.fadeInS > 0.005
         ? Math.min(options.fadeInS, playDurationS * 0.45)
@@ -203,7 +209,11 @@ export class SampleOneShotPool {
       filterNode?.disconnect();
       gainNode.disconnect();
     };
-    source.start(startAt);
+    if (options.maxDurationS !== undefined && options.maxDurationS > 0 && playDurationS < fullPlayDurationS) {
+      source.start(startAt, 0, playDurationS * rate);
+    } else {
+      source.start(startAt);
+    }
     return true;
   }
 

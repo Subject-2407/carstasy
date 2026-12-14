@@ -236,6 +236,33 @@ export function turnaroundRedirectAuthority(speedMs: number, gripStrength: numbe
   return clamp01(gripStrength * (TURNAROUND_REDIRECT_REFERENCE_SPEED_MS / speed));
 }
 
+/**
+ * Extra uncontrolled spin turns (`0`, `0.5`, `1.0`, or `1.5`) triggered when a turnaround
+ * is entered too fast for the car's grip and suspension/tyre integrity.
+ *
+ * - A healthy car (`handlingInstability === 0`) only spins out on extreme high-speed
+ *   entries relative to grip (e.g. > 30 m/s on dry asphalt).
+ * - Badly damaged suspension/tyres (`handlingInstability > 0`) slash the safe U-turn
+ *   speed dramatically so throwing a damaged car into a high-speed U-turn snaps it into
+ *   an uncontrolled spin-out.
+ */
+export function turnaroundSpinOutTurns(
+  entrySpeedMs: number,
+  gripStrength: number,
+  handlingInstability = 0,
+): number {
+  const instability = clamp01(handlingInstability);
+  if (instability <= 0.15) return 0;
+  const speed = Math.abs(entrySpeedMs);
+  const grip = boundedGripStrength(gripStrength);
+  const baseSafeSpeedMs = 10 + 18 * grip;
+  const safeSpeedMs = baseSafeSpeedMs * (1 - instability * 0.65);
+  const excessMs = speed - safeSpeedMs;
+  if (excessMs <= 2) return 0;
+  const halfTurns = Math.min(3, Math.max(1, Math.floor(excessMs / 7) + 1));
+  return halfTurns * 0.5;
+}
+
 /** Slip ratio beyond which the driven wheels are considered to be sliding. */
 export const DRIFT_SLIP_THRESHOLD = 0.35;
 
@@ -418,6 +445,11 @@ export interface DirectionUpdateInput {
    * turnaround demands is the room it would really use.
    */
   lateralRateMs: number;
+  /**
+   * Optional handling instability (`0..1`) from damaged suspension/tyres.
+   * Lowers the safe U-turn speed threshold before the rear snaps into an uncontrolled spin.
+   */
+  handlingInstability?: number;
   deltaSeconds: number;
 }
 
@@ -649,6 +681,17 @@ export function updateDirection(
       // Whether the hand is on the wheel as the car comes round decides which of the
       // three exits this becomes — see `steerHeldThroughFlip`.
       steerHeldThroughFlip = Math.abs(steer) >= LANE_INTENT_STEER_THRESHOLD;
+
+      // High-speed U-turns that exceed grip/suspension stability over-rotate into a spin-out.
+      const extraSpin = turnaroundSpinOutTurns(
+        turnaroundEntrySpeedMs,
+        gripStrength,
+        input.handlingInstability ?? 0,
+      );
+      if (extraSpin > 0) {
+        spinTurns = turnaroundLateralDirection >= 0 ? extraSpin : -extraSpin;
+        spinPhaseTurns = 0;
+      }
       // The exit curve always follows the flip (see `TURNAROUND_EXIT_MIN_FRACTION`),
       // so the manoeuvre never actually finishes on this same tick — completion and
       // the latch are the slip branch's to set, below.

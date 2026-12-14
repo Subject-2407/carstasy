@@ -77,6 +77,7 @@ export class DebugOverlayScene extends Phaser.Scene {
     modeVal: Phaser.GameObjects.BitmapText;
     abs: Phaser.GameObjects.BitmapText;
     tcs: Phaser.GameObjects.BitmapText;
+    fuel: Phaser.GameObjects.BitmapText;
     lights: Phaser.GameObjects.BitmapText;
     highBeam: Phaser.GameObjects.BitmapText;
     stalled: Phaser.GameObjects.BitmapText;
@@ -146,6 +147,7 @@ export class DebugOverlayScene extends Phaser.Scene {
       modeVal: createPixelText(this, 0, 0, 'MANUAL', dimHex).setDepth(13).setVisible(false),
       abs: createPixelText(this, 0, 0, 'ABS', dimHex).setDepth(13).setVisible(false),
       tcs: createPixelText(this, 0, 0, 'TCS', dimHex).setDepth(13).setVisible(false),
+      fuel: createPixelText(this, 0, 0, 'FUEL 100%', dimHex).setDepth(13).setVisible(false),
       lights: createPixelText(this, 0, 0, 'V:OFF', dimHex).setDepth(13).setVisible(false),
       highBeam: createPixelText(this, 0, 0, 'B:HI', dimHex).setDepth(13).setVisible(false),
       stalled: createPixelText(this, 0, 0, 'STALL', dimHex).setDepth(13).setVisible(false),
@@ -507,6 +509,7 @@ export class DebugOverlayScene extends Phaser.Scene {
       this.indicatorLabels.modeVal.setVisible(false);
       this.indicatorLabels.abs.setVisible(false);
       this.indicatorLabels.tcs.setVisible(false);
+      this.indicatorLabels.fuel.setVisible(false);
       this.indicatorLabels.lights.setVisible(false);
       this.indicatorLabels.highBeam.setVisible(false);
       this.indicatorLabels.stalled.setVisible(false);
@@ -586,7 +589,7 @@ export class DebugOverlayScene extends Phaser.Scene {
     // 60 Hz flanking indicator panels positioned strictly outside the widest centre content
     // (RPM bar, vitals/header text, or gear strip + optional STALL alert) so numbers and
     // badges never overlap regardless of fitted parts (boost, NOS) or gearbox count.
-    //   Left  (156 px) — Row 1: [THR] [CLU] [SLIP/SPIN/LOCK];  Row 2: [ABS] [TCS]
+    //   Left  (156 px) — Row 1: [THR] [CLU] [SLIP/SPIN/LOCK];  Row 2: [ABS] [TCS];  Row 3: [FUEL 100%]
     //   Right (126 px) — Row 1: [E+] [Q-];                     Row 2: [SHIFT | MANUAL/AUTO];  Row 3: [V:LOW] [B:HI]
     const centerHalfW = Math.ceil(Math.max(drawnWidth, this.centerMaxTextWidth, gearFootprintW) / 2);
     const screenMidX = Math.round(surfaceWidth() / 2);
@@ -756,8 +759,32 @@ export class DebugOverlayScene extends Phaser.Scene {
         .setAlpha(1)
         .setVisible(true);
 
-      // Right Row 3 (126 px): [V:OFF / V:LOW 60] [B:HI 60] automotive light indicators.
+      // Left Row 3 (156 px): fuel capacity gauge (`FUEL 100%`).
       const row3Y = hudTop + 72;
+      const fuelFrac = live.hasFuelTank ? Math.max(0, Math.min(1, live.fuelFraction)) : 1;
+      const fuelPct = Math.round(fuelFrac * 100);
+      const fuelCritical = live.hasFuelTank && fuelFrac < 0.12;
+      const fuelLow = live.hasFuelTank && !fuelCritical && fuelFrac < 0.25;
+      const fuelColour = fuelCritical
+        ? flashPhase
+          ? this.colWarn
+          : this.colBad
+        : fuelLow
+          ? this.colWarn
+          : this.colGood;
+      this.indicatorLabels.fuel.setText(live.hasFuelTank ? `FUEL ${fuelPct}%` : 'FUEL --');
+      drawPill(
+        this.indicatorLabels.fuel,
+        leftStart,
+        row3Y,
+        leftColW,
+        live.hasFuelTank,
+        fuelColour,
+        live.hasFuelTank ? Math.max(0.04, fuelFrac) : 0,
+        !live.hasFuelTank,
+      );
+
+      // Right Row 3 (126 px): [V:OFF / V:LOW 60] [B:HI 60] automotive light indicators.
       const lightsOn = live.headlightMode !== 'off';
       const highBeamOn = live.headlightMode === 'high';
       this.indicatorLabels.lights.setText(lightsOn ? 'V:LOW' : 'V:OFF');
@@ -791,6 +818,7 @@ export class DebugOverlayScene extends Phaser.Scene {
       this.indicatorLabels.modeVal.setVisible(false);
       this.indicatorLabels.abs.setVisible(false);
       this.indicatorLabels.tcs.setVisible(false);
+      this.indicatorLabels.fuel.setVisible(false);
       this.indicatorLabels.lights.setVisible(false);
       this.indicatorLabels.highBeam.setVisible(false);
     }

@@ -468,6 +468,15 @@ export const EngineLayout = {
 export type EngineLayout = (typeof EngineLayout)[keyof typeof EngineLayout];
 export const ENGINE_LAYOUTS = values(EngineLayout);
 
+/** Longitudinal bay where the engine/motor is mounted (governs crash exposure & layout). */
+export const EnginePlacement = {
+  Front: 'front',
+  Mid: 'mid',
+  Rear: 'rear',
+} as const;
+export type EnginePlacement = (typeof EnginePlacement)[keyof typeof EnginePlacement];
+export const ENGINE_PLACEMENTS = values(EnginePlacement);
+
 /**
  * How air gets into the engine.
  *

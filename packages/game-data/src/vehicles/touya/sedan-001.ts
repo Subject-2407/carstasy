@@ -163,6 +163,7 @@ const powertrain = {
   valvetrain: 'DOHC 16V VVT-iE',
   compressionRatio: 13.0,
   injectionType: 'direct_port',
+  placement: 'front',
 } as const;
 
 /** No compressor. Every term collapses to "leave the engine alone". */
@@ -385,6 +386,7 @@ const ratings = computeVehicleRatings({
   tyres,
   driveType: 'fwd',
   differential,
+  powertrain,
 });
 
 export const VEHICLE_SEDAN_001: VehicleModel = Object.freeze({

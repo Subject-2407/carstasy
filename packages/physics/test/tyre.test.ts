@@ -200,11 +200,15 @@ describe('computeAxleLoads', () => {
     }
   });
 
-  it('adds downforce for a vehicle that generates it', () => {
+  it('adds downforce for a vehicle that generates it, and trims it in dirty air', () => {
     const winged = { ...model.chassis, liftCoefficient: 1.2 };
     const parked = computeAxleLoads(winged, DriveType.Rwd, 0, 0);
     const flatOut = computeAxleLoads(winged, DriveType.Rwd, 0, 60);
+    const inDraft = computeAxleLoads(winged, DriveType.Rwd, 0, 60, 'front', 0.4);
     expect(flatOut.drivenN).toBeGreaterThan(parked.drivenN);
+    expect(flatOut.aeroLoadN).toBeGreaterThan(0);
+    expect(inDraft.aeroLoadN).toBeLessThan(flatOut.aeroLoadN);
+    expect(inDraft.aeroLoadN).toBeGreaterThan(0);
   });
 
   it('adds no downforce for a road car', () => {
@@ -212,6 +216,19 @@ describe('computeAxleLoads', () => {
     const parked = computeAxleLoads(model.chassis, DriveType.Fwd, 0, 0);
     const flatOut = computeAxleLoads(model.chassis, DriveType.Fwd, 0, 60);
     expect(flatOut.drivenN).toBeCloseTo(parked.drivenN, 6);
+  });
+
+  it('tracks real front and rear weight transfer even on AWD cars', () => {
+    const parked = computeAxleLoads(model.chassis, DriveType.Awd, 0, 0, 'front');
+    const accelerating = computeAxleLoads(model.chassis, DriveType.Awd, 6, 0, 'front');
+    const braking = computeAxleLoads(model.chassis, DriveType.Awd, -6, 0, 'front');
+
+    expect(parked.drivenN).toBeCloseTo(weightN, 4);
+    expect(parked.frontN + parked.rearN).toBeCloseTo(weightN, 4);
+    expect(accelerating.frontN).toBeLessThan(parked.frontN);
+    expect(accelerating.rearN).toBeGreaterThan(parked.rearN);
+    expect(braking.frontN).toBeGreaterThan(parked.frontN);
+    expect(braking.rearN).toBeLessThan(parked.rearN);
   });
 });
 

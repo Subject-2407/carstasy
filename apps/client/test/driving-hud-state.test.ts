@@ -151,6 +151,14 @@ describe('resolveDrivingBanner', () => {
       text: 'LOW FUEL',
       tone: 'warn',
     });
+    expect(resolveDrivingBanner({ ...base, engineMalfunctioned: true })).toEqual({
+      text: 'ENGINE MALFUNCTION!',
+      tone: 'bad',
+    });
+    expect(resolveDrivingBanner({ ...base, engineHealth: 0.25 })).toEqual({
+      text: 'ENGINE CRITICAL!',
+      tone: 'bad',
+    });
   });
 });
 

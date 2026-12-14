@@ -319,10 +319,12 @@ export class DrivingVfx {
     const yawScaleX = input.yawScaleX ?? 1;
 
     // Headlights: sprite-shaped forward beam cone + compact lens halo + ray-aligned road reflection.
-    if (input.lights.headlights && yawLight > 0.04) {
+    const headIntensity = Math.max(0, Math.min(1, input.lights.headlightIntensity ?? 1));
+    if (input.lights.headlights && yawLight > 0.04 && headIntensity > 0.01) {
       const highBeam = input.lights.highBeams === true;
       const beam = input.headlightBeam;
       const tints = deriveHeadlightTints(input.headlightTint ?? this.colHeadBeam);
+      const beamThrowScale = 0.45 + 0.55 * headIntensity;
       if (rig.headBeam.texture.key !== beam.textureKey) {
         rig.headBeam.setTexture(beam.textureKey);
       }
@@ -333,15 +335,15 @@ export class DrivingVfx {
         .setOrigin(flipped ? 1 - beam.originX : beam.originX, beam.originY)
         .setFlipX(flipped)
         .setTint(tints.beamTint)
-        .setScale(yawScaleX, 1)
+        .setScale(yawScaleX * beamThrowScale, 0.75 + 0.25 * headIntensity)
         .setDepth(input.carDepth + 2)
-        .setAlpha((highBeam ? 0.58 : 0.42) * strength * yawLight)
+        .setAlpha((highBeam ? 0.58 : 0.42) * strength * yawLight * headIntensity)
         .setVisible(true);
 
       const glow = beam.lensGlow;
       const glowX = Math.round(input.x + glow.offsetPx.x * yawScaleX * dir);
       const glowY = Math.round(input.y + glow.offsetPx.y);
-      const headGlowStrength = Math.max(highBeam ? 0.34 : 0.24, strength) * yawLight;
+      const headGlowStrength = Math.max(highBeam ? 0.34 : 0.24, strength) * yawLight * headIntensity;
       const glowBoost = highBeam ? 1.12 : 1;
       rig.headGlow
         .setPosition(glowX, glowY)
@@ -351,13 +353,13 @@ export class DrivingVfx {
         .setAlpha(Math.min(0.62, glow.alpha * (highBeam ? 1.28 : 1)) * headGlowStrength)
         .setVisible(true);
 
-      const poolX = Math.round(hlX + dir * beam.roadPoolAheadPx * yawScaleX);
+      const poolX = Math.round(hlX + dir * beam.roadPoolAheadPx * beamThrowScale * yawScaleX);
       rig.headPool
         .setPosition(poolX, Math.round(input.groundY - 8))
         .setTint(tints.poolTint)
-        .setScale(beam.roadPoolScaleX * 1.16 * yawScaleX, beam.roadPoolScaleY * 1.18)
+        .setScale(beam.roadPoolScaleX * 1.16 * beamThrowScale * yawScaleX, beam.roadPoolScaleY * 1.18)
         .setDepth(ROAD_LIGHT_POOL_DEPTH + 1)
-        .setAlpha((highBeam ? 0.56 : 0.44) * strength * yawLight)
+        .setAlpha((highBeam ? 0.56 : 0.44) * strength * yawLight * headIntensity)
         .setVisible(true);
     } else {
       rig.headBeam.setVisible(false);
@@ -367,13 +369,14 @@ export class DrivingVfx {
 
     // Taillights / Brake lights: red lens halo + compact asphalt reflection behind the rear bumper.
     const braking = input.lights.brakeLights;
-    const tailOn = (braking || input.lights.headlights) && yawLight > 0.04;
+    const tailIntensity = Math.max(0, Math.min(1, input.lights.taillightIntensity ?? 1));
+    const tailOn = (braking || input.lights.headlights) && yawLight > 0.04 && tailIntensity > 0.01;
     if (tailOn) {
       const tlX = Math.round(input.x + input.taillightOffsetPx.x * yawScaleX * dir);
       const tlY = Math.round(input.y + input.taillightOffsetPx.y);
       const tint = braking ? this.colBrake : this.colTail;
       // Brake lights remain clearly noticeable even at dusk/late afternoon.
-      const brakeStrength = Math.max(0.28, strength) * yawLight;
+      const brakeStrength = Math.max(0.28, strength) * yawLight * tailIntensity;
       rig.tailGlow
         .setPosition(tlX - dir * Math.round(5 * yawScaleX), tlY)
         .setTint(tint)
@@ -387,7 +390,7 @@ export class DrivingVfx {
         .setTint(tint)
         .setScale((braking ? 0.4 : 0.3) * yawScaleX, braking ? 0.4 : 0.28)
         .setDepth(ROAD_LIGHT_POOL_DEPTH + 1)
-        .setAlpha((braking ? 0.32 : 0.24) * strength * yawLight)
+        .setAlpha((braking ? 0.32 : 0.24) * strength * yawLight * tailIntensity)
         .setVisible(true);
     } else {
       rig.tailGlow.setVisible(false);
@@ -501,34 +504,65 @@ export class DrivingVfx {
     }
   }
 
-  /** Trigger a spark burst at a vehicle collision impact point. */
+  /** Trigger a spark burst at a vehicle collision impact point (with directional scrape ribbons on side hits). */
   triggerCollisionSparks(
     x: number,
     y: number,
     severity: number,
     depth: number,
     particlesEnabled: boolean,
+    options: { isSide?: boolean; scrapeDirection?: -1 | 1; scrapeSpeedMs?: number } = {},
   ): void {
     if (!particlesEnabled) return;
-    const count = Math.min(12, Math.max(4, Math.round(severity * 14)));
+    const isSide = options.isSide === true;
+    const scrapeDir = options.scrapeDirection ?? -1;
+    const scrapeBoost = isSide ? Math.min(1.8, 0.7 + (options.scrapeSpeedMs ?? 0) * 0.06) : 1;
+    const count = Math.min(isSide ? 18 : 12, Math.max(4, Math.round(severity * (isSide ? 18 : 14))));
     for (let i = 0; i < count; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const speed = 70 + Math.random() * (120 + severity * 140);
-      this.spawnParticle({
-        texture: VFX_TEXTURES.spark,
-        x,
-        y,
-        depth: depth + 2,
-        tint: i % 2 === 0 ? this.colFlash : this.colSpark,
-        blend: Phaser.BlendModes.ADD,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 40,
-        startScale: 1.3,
-        endScale: 0.5,
-        startAlpha: 1,
-        lifeS: 0.18 + Math.random() * 0.22,
-        gravityY: 260,
-      });
+      let vx: number;
+      let vy: number;
+      if (isSide) {
+        // Directional movie-style metal-scrape sparks streaming back along the flank.
+        const spreadX = (Math.random() - 0.5) * 34;
+        const streamSpeed = (110 + Math.random() * (160 + severity * 170)) * scrapeBoost;
+        vx = scrapeDir * streamSpeed + (Math.random() - 0.5) * 65;
+        vy = -30 - Math.random() * 95;
+        this.spawnParticle({
+          texture: VFX_TEXTURES.spark,
+          x: x + spreadX,
+          y: y + (Math.random() - 0.5) * 14,
+          depth: depth + 2,
+          tint: i % 3 === 0 ? this.colFlash : this.colSpark,
+          blend: Phaser.BlendModes.ADD,
+          vx,
+          vy,
+          startScale: 1.45,
+          endScale: 0.4,
+          startAlpha: 1,
+          lifeS: 0.2 + Math.random() * 0.26,
+          gravityY: 280,
+        });
+      } else {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 70 + Math.random() * (120 + severity * 140);
+        vx = Math.cos(angle) * speed;
+        vy = Math.sin(angle) * speed - 40;
+        this.spawnParticle({
+          texture: VFX_TEXTURES.spark,
+          x,
+          y,
+          depth: depth + 2,
+          tint: i % 2 === 0 ? this.colFlash : this.colSpark,
+          blend: Phaser.BlendModes.ADD,
+          vx,
+          vy,
+          startScale: 1.3,
+          endScale: 0.5,
+          startAlpha: 1,
+          lifeS: 0.18 + Math.random() * 0.22,
+          gravityY: 260,
+        });
+      }
     }
   }
 

@@ -14,8 +14,8 @@
  */
 
 import { DriveType } from '@carstasy/shared-types';
-import type { ChassisSpec, TyreSpec } from '@carstasy/shared-types';
-import { AIR_DENSITY_KGM3, GRAVITY_MS2 } from '@carstasy/game-data';
+import type { ChassisSpec, EnginePlacement, TyreSpec } from '@carstasy/shared-types';
+import { AIR_DENSITY_KGM3, GRAVITY_MS2, resolveFrontWeightFraction } from '@carstasy/game-data';
 
 /**
  * Speed used in the slip-ratio denominator when the car is barely moving.
@@ -96,12 +96,46 @@ export function computeLongitudinalForce(input: TyreForceInput): number {
   return input.peakFrictionCoefficient * input.normalLoadN * fraction;
 }
 
-/** Which axle drives, and which one merely carries load and brakes. */
+/**
+ * Fraction of downforce lost per unit of slipstream drag reduction ("dirty air").
+ *
+ * Tucking into a leader's wake cuts drag by up to 40%, while turbulent air trims
+ * wing/diffuser efficiency by ~18% at peak draft — the classic racing trade-off.
+ */
+export const SLIPSTREAM_DOWNFORCE_LOSS_RATIO = 0.45;
+
+/** Aerodynamic downforce at `velocityMs` (newtons), reduced by dirty air when drafting. */
+export function computeAeroDownforceN(
+  chassis: Pick<ChassisSpec, 'liftCoefficient' | 'dragAreaM2'>,
+  velocityMs: number,
+  slipstreamFraction = 0,
+): number {
+  if (chassis.liftCoefficient <= 0) return 0;
+  const clampedSlip = slipstreamFraction < 0 ? 0 : slipstreamFraction > 1 ? 1 : slipstreamFraction;
+  const dirtyAirScale = Math.max(0, 1 - clampedSlip * SLIPSTREAM_DOWNFORCE_LOSS_RATIO);
+  return (
+    0.5 *
+    AIR_DENSITY_KGM3 *
+    chassis.liftCoefficient *
+    chassis.dragAreaM2 *
+    velocityMs *
+    velocityMs *
+    dirtyAirScale
+  );
+}
+
+/** Which axle drives, and the physical front/rear vertical loads under weight transfer. */
 export interface AxleLoads {
   /** Vertical load on the driven wheels, newtons. */
   drivenN: number;
   /** Vertical load on the non-driven wheels, newtons. Zero for all-wheel drive. */
   nonDrivenN: number;
+  /** Dynamic vertical load on the front axle, newtons (all drivetrains including AWD). */
+  frontN: number;
+  /** Dynamic vertical load on the rear axle, newtons (all drivetrains including AWD). */
+  rearN: number;
+  /** Aerodynamic downforce component included in the total load, newtons. */
+  aeroLoadN: number;
 }
 
 /**
@@ -120,35 +154,37 @@ export function computeAxleLoads(
   driveType: DriveType,
   accelerationMs2: number,
   velocityMs: number,
+  enginePlacement: EnginePlacement = 'front',
+  slipstreamFraction = 0,
 ): AxleLoads {
   const weightN = chassis.massKg * GRAVITY_MS2;
-  // Downforce, if the vehicle has any. Zero for a road car.
-  const aeroLoadN =
-    0.5 * AIR_DENSITY_KGM3 * chassis.liftCoefficient * chassis.dragAreaM2 * velocityMs * velocityMs;
+  // Downforce, if the vehicle has any. Zero for a road car; trimmed by dirty air in draft.
+  const aeroLoadN = computeAeroDownforceN(chassis, velocityMs, slipstreamFraction);
   const totalN = weightN + aeroLoadN;
 
-  if (driveType === DriveType.Awd) {
-    // Every wheel drives, so the whole vehicle weight is available and load transfer
-    // between axles cannot change the total.
-    return { drivenN: totalN, nonDrivenN: 0 };
-  }
+  const transferN =
+    (chassis.massKg * accelerationMs2 * chassis.centreOfGravityHeightM) / chassis.wheelbaseM;
 
-  const transferN = (chassis.massKg * accelerationMs2 * chassis.centreOfGravityHeightM) /
-    chassis.wheelbaseM;
-
-  const driveIsRear = driveType === DriveType.Rwd;
-  const staticDrivenN = totalN * chassis.drivenAxleWeightFraction;
-  const drivenN = staticDrivenN + (driveIsRear ? transferN : -transferN);
-  const nonDrivenN = totalN - drivenN;
-
+  const frontFraction = resolveFrontWeightFraction(chassis, driveType, enginePlacement);
+  const rawFrontN = totalN * frontFraction - transferN;
   // A wheel can unload completely but never pull down on the road. The other axle
   // carries the remainder, which caps out at the total load (a wheelie/stoppie).
-  const clampedDrivenN = drivenN < 0 ? 0 : drivenN > totalN ? totalN : drivenN;
-  const clampedNonDrivenN = totalN - clampedDrivenN;
+  const frontN = rawFrontN < 0 ? 0 : rawFrontN > totalN ? totalN : rawFrontN;
+  const rearN = totalN - frontN;
 
+  if (driveType === DriveType.Awd) {
+    // Every wheel drives, so the whole vehicle weight is available for longitudinal
+    // traction while `frontN` / `rearN` still track real axle load transfer.
+    return { drivenN: totalN, nonDrivenN: 0, frontN, rearN, aeroLoadN };
+  }
+
+  const driveIsRear = driveType === DriveType.Rwd;
   return {
-    drivenN: clampedDrivenN,
-    nonDrivenN: clampedNonDrivenN,
+    drivenN: driveIsRear ? rearN : frontN,
+    nonDrivenN: driveIsRear ? frontN : rearN,
+    frontN,
+    rearN,
+    aeroLoadN,
   };
 }
 

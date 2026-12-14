@@ -27,6 +27,8 @@ import {
   deriveVehicleDamageFromParts,
   fitPart,
   getPart,
+  lampIntensityForDamage,
+  partConditionLabel,
   partsForSlot,
   removePart,
   repairPartStates,
@@ -759,5 +761,22 @@ describe('per-part condition and passive thermal cooling', () => {
     const cooled = coolInventoryEntries(removedFresh.entries, 20, 60 * 60);
     expect(cooled.changed).toBe(true);
     expect(cooled.entries[0]?.partState?.temperatureC).toBeLessThan(98);
+  });
+
+  it('tailors part condition labels to subsystem type and scales lamp intensity by damage', () => {
+    expect(partConditionLabel('front_bumper', 0)).toBe('pristine');
+    expect(partConditionLabel('front_bumper', 0.95)).toBe('wrecked');
+    expect(partConditionLabel('headlight', 0.7)).toBe('shattered');
+    expect(partConditionLabel('taillight', 0.95)).toBe('smashed');
+    expect(partConditionLabel('tyre', 0.95)).toBe('blown');
+    expect(partConditionLabel('engine', 0.95)).toBe('malfunctioned');
+
+    expect(lampIntensityForDamage(0)).toBe(1);
+    expect(lampIntensityForDamage(0.25)).toBeGreaterThan(0.5);
+    expect(lampIntensityForDamage(0.25)).toBeLessThan(0.9);
+    expect(lampIntensityForDamage(0.75)).toBeGreaterThan(0);
+    expect(lampIntensityForDamage(0.75)).toBeLessThan(0.18);
+    expect(lampIntensityForDamage(0.9)).toBe(0);
+    expect(lampIntensityForDamage(1)).toBe(0);
   });
 });

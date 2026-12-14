@@ -19,6 +19,7 @@
  */
 
 import { clamp01 } from '@carstasy/utilities';
+import { deterministicSimRoll } from './engine.js';
 
 /**
  * Lateral speed, m/s, of a car with a handling rating of zero.
@@ -123,6 +124,47 @@ export function lateralIntentFromSteer(steer: number, velocityMs: number, facing
 }
 
 /**
+ * Deterministic lateral steering pull and road-bump wander caused by badly damaged
+ * suspension or tyres (`handlingInstability` in `0..1`).
+ *
+ * - Returns `0` for healthy/lightly worn cars (`instability <= 0`) or near standstill.
+ * - Scales smoothly with speed so a bent alignment or blown tyre pulls harder at road
+ *   speed and adds periodic tramlining tugs when severe, while staying clamped within
+ *   `±0.65` so full counter-steer (`±1.0`) can always hold the car in its lane.
+ */
+export function computeDamagedSteeringDrift(input: {
+  instability: number;
+  velocityMs: number;
+  tick: number;
+}): number {
+  const instability = clamp01(input.instability);
+  const absSpeed = Math.abs(input.velocityMs);
+  if (instability <= 0 || absSpeed < LANE_INTENT_MIN_SPEED_MS) return 0;
+
+  const speedFactor = clamp01((absSpeed - LANE_INTENT_MIN_SPEED_MS) / 16);
+  // Consistent alignment pull bias (bent suspension / flat tyre leans to one side).
+  const pullSign = Math.round(instability * 100) % 2 === 0 ? 1 : -1;
+  const steadyPull = pullSign * 0.26 * instability * speedFactor;
+
+  // Periodic road-bump tramlining / wander jerks once damage is severe (> 0.35 instability).
+  let wander = 0;
+  if (instability > 0.35) {
+    const windowIdx = Math.floor(input.tick / 30);
+    const triggerRoll = deterministicSimRoll(windowIdx, 0x57414e44);
+    const severeFrac = clamp01((instability - 0.35) / 0.65);
+    if (triggerRoll < 0.22 + severeFrac * 0.45) {
+      const dirRoll = deterministicSimRoll(windowIdx, 0x57444952);
+      const wanderSign = dirRoll < 0.5 ? -1 : 1;
+      const magRoll = deterministicSimRoll(windowIdx, 0x574d4147);
+      wander = wanderSign * (0.18 + magRoll * 0.26) * instability * speedFactor;
+    }
+  }
+
+  const total = steadyPull + wander;
+  return total > 0.65 ? 0.65 : total < -0.65 ? -0.65 : total;
+}
+
+/**
  * Lateral speed a vehicle can manage right now, m/s.
  *
  * Four things scale it, in order of how much they matter:
@@ -155,10 +197,17 @@ export function laneChangeSpeedMs(input: {
    * Above `1` the tyres are already sliding lengthwise and get no lateral credit at all.
    */
   longitudinalGripUtilisation: number;
+  /**
+   * Aerodynamic downforce divided by static vehicle weight (`aeroLoadN / (m * g)`).
+   * Zero on stock road cars; sharpens high-speed lateral authority when wings/diffusers
+   * press the tyres harder into the road.
+   */
+  aeroLoadFraction?: number;
 }): number {
   const rating = clamp01(input.handling / 100);
   const fromHandling =
     LANE_CHANGE_MIN_SPEED_MS + (LANE_CHANGE_MAX_SPEED_MS - LANE_CHANGE_MIN_SPEED_MS) * rating;
+  const aeroGripBoost = 1 + Math.min(0.45, Math.max(0, input.aeroLoadFraction ?? 0) * 0.5);
 
   const gripRatio =
     input.referenceFrictionCoefficient <= 0
@@ -176,7 +225,7 @@ export function laneChangeSpeedMs(input: {
 
   const tractionHeadroom = 1 - TRACTION_COUPLING_RATIO * clamp01(input.longitudinalGripUtilisation);
 
-  return Math.min(fromHandling * gripRatio, forwardCap) * tractionHeadroom;
+  return Math.min(fromHandling * aeroGripBoost * gripRatio, forwardCap) * tractionHeadroom;
 }
 
 export interface LateralStepResult {

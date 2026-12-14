@@ -280,3 +280,35 @@ export function tyreTemperatureGrip(temperatureC: number, spec: ThermalSpec): nu
   const grip = 1 - (1 - spec.tyreEdgeGripFraction) * offset;
   return grip < TYRE_MIN_GRIP_FRACTION ? TYRE_MIN_GRIP_FRACTION : grip > 1 ? 1 : grip;
 }
+
+/** Degrees above `engineDerateFullC` at which coolant boils over and can stall the engine. */
+export const ENGINE_BOILOVER_MARGIN_C = 10;
+
+/**
+ * How cold the engine is relative to its operating temperature, `0..1`.
+ *
+ * `0` once warmed near `engineOperatingC`; ramps up to `1` below `engineOperatingC - 45 °C`.
+ */
+export function coldEngineFactor(temperatureC: number, thermal: ThermalSpec): number {
+  const warmFloorC = thermal.engineOperatingC - 15;
+  const coldCeilingC = thermal.engineOperatingC - 45;
+  if (temperatureC >= warmFloorC) return 0;
+  return clamp01((warmFloorC - temperatureC) / Math.max(1, warmFloorC - coldCeilingC));
+}
+
+/**
+ * Extra mechanical wear stress (`0..1`) from revving a cold engine past 80% of redline
+ * before oil has warmed and thinned. Zero once warm or driven gently during warm-up.
+ */
+export function coldHighRevWearStress(
+  temperatureC: number,
+  rpm: number,
+  redlineRpm: number,
+  thermal: ThermalSpec,
+): number {
+  const cold = coldEngineFactor(temperatureC, thermal);
+  if (cold <= 0.1 || redlineRpm <= 0) return 0;
+  const revFrac = rpm / redlineRpm;
+  if (revFrac <= 0.8) return 0;
+  return cold * clamp01((revFrac - 0.8) / 0.2);
+}
