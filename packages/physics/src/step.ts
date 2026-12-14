@@ -29,6 +29,7 @@ import {
 import type { InputFrame, VehicleModel } from '@carstasy/shared-types';
 import {
   FIXED_TIMESTEP_SECONDS,
+  GRAVITY_MS2,
   REFERENCE_AIR_TEMPERATURE_C,
   airDensityTorqueFactor,
 } from '@carstasy/game-data';
@@ -37,8 +38,13 @@ import {
   advanceThrottle,
   canStartEngine,
   computeEngineTorque,
+  crankRpm,
+  deterministicSimRoll,
+  engineStartCatchChance,
+  evaluateEngineReliability,
   hasStalled,
   integrateEngineRpm,
+  requiredCrankSeconds,
   starterRpm,
 } from './engine.js';
 import {
@@ -73,8 +79,10 @@ import {
 } from './tyre.js';
 import { resolveGrip, tractionLimitN } from './surface.js';
 import {
+  ENGINE_BOILOVER_MARGIN_C,
   brakeFade,
   brakeHeatW,
+  coldHighRevWearStress,
   engineHeatDerate,
   engineHeatW,
   stepBrakeTemperature,
@@ -96,6 +104,7 @@ import type { ResolvedGrip, VehicleEnvironment } from './surface.js';
 import {
   LANE_INTENT_MIN_SPEED_MS,
   SINGLE_LANE_ENVIRONMENT,
+  computeDamagedSteeringDrift,
   laneChangeSpeedMs,
   lateralIntentFromSteer,
 } from './lane.js';
@@ -112,7 +121,7 @@ import {
   updateDirection,
 } from './direction.js';
 import type { VehicleSimState } from './state.js';
-import { cloneVehicleSimState } from './state.js';
+import { cloneVehicleSimState, killEngineState } from './state.js';
 import {
   CLUTCH_CLOSED_THRESHOLD,
   REV_LIMITER_CLEAR_MARGIN_RPM,
@@ -183,6 +192,11 @@ export interface StepTelemetry {
   stalled: boolean;
   /** Set on the tick the engine was started. */
   started: boolean;
+  /**
+   * Set on the tick the ignition key was turned to crank a stopped engine without
+   * immediately catching (e.g. worn/malfunctioned engine requiring cranking).
+   */
+  crankAttempted: boolean;
   /**
    * Set on the tick the engine was switched off at the key.
    *
@@ -271,6 +285,7 @@ const AUTO_COUPLING_COAST_MARGIN_RPM = 50;
  * car in tall gears.
  */
 function shouldDecoupleAutoClutch(
+  engineRunning: boolean,
   gear: number,
   velocityMs: number,
   wheelAngularVelocity: number,
@@ -281,7 +296,9 @@ function shouldDecoupleAutoClutch(
   transmission: VehicleModel['transmission'],
   engine: VehicleModel['engine'],
 ): boolean {
-  if (gear === NEUTRAL_GEAR || autoShiftReleaseActive) return true;
+  // A dead engine cannot build hydraulic/actuation pressure to couple an automatic gearbox;
+  // pressing throttle while rolling with a stalled engine must never lock the wheels into it.
+  if (!engineRunning || gear === NEUTRAL_GEAR || autoShiftReleaseActive) return true;
   const syncRpm = engineRpmForWheelOmega(
     wheelAngularVelocity,
     resolveTotalRatio(transmission, gear),
@@ -358,7 +375,10 @@ export function stepVehicle(
    * itself, so better rubber barely moved the figure and fitting it did nothing to how
    * the car turned around. See `TURNAROUND_REFERENCE_GRIP`.
    */
-  const turnaroundGripStrength = grip.peakFrictionCoefficient / TURNAROUND_REFERENCE_GRIP;
+  const handlingInstability = chassis.handlingInstability ?? 0;
+  const turnaroundGripStrength =
+    (grip.peakFrictionCoefficient / TURNAROUND_REFERENCE_GRIP) *
+    (1 - handlingInstability * 0.25);
 
   /*
    * A real U-turn scrubs off speed but does not brake to a dead stop — there is still
@@ -401,6 +421,7 @@ export function stepVehicle(
   const autoCouplingPedal =
     !hasClutchPedal &&
     shouldDecoupleAutoClutch(
+      state.engineRunning,
       state.gear,
       state.velocityMs,
       state.wheelAngularVelocity,
@@ -447,8 +468,41 @@ export function stepVehicle(
   });
 
   state.secondsSinceShift += dt;
+  const txCondition = clamp01(transmission.condition ?? 1);
+  let gearChanged = gearChange.changed;
+  let gearChangeRefused = gearChange.refused;
   let gearChangeCrunched = false;
-  if (gearChange.changed) {
+
+  // Modern electronically controlled automatics / DCTs / CVTs have TCU over-rev
+  // protection that refuses a downshift if the target gear would spin past redline.
+  // 3-pedal manuals and mechanical sequentials remain unprotected (money-shiftable).
+  if (
+    !hasClutchPedal &&
+    gearChanged &&
+    gearChange.gear >= 1 &&
+    (state.gear === NEUTRAL_GEAR || gearChange.gear < state.gear)
+  ) {
+    const projectedRpm = engineRpmForWheelOmega(
+      state.wheelAngularVelocity,
+      resolveTotalRatio(transmission, gearChange.gear),
+    );
+    if (projectedRpm > engine.redlineRpm * 1.02) {
+      gearChanged = false;
+      gearChangeRefused = true;
+    }
+  }
+
+  // Severely damaged gearboxes (>75% dmg) can refuse and crunch gear engagement.
+  if (gearChanged && gearChange.gear !== NEUTRAL_GEAR && txCondition < 0.25) {
+    const refuseChance = clamp01((0.25 - txCondition) / 0.25) * 0.55;
+    if (deterministicSimRoll(state.tick, 0x47524546, gearChange.gear) < refuseChance) {
+      gearChanged = false;
+      gearChangeRefused = true;
+      gearChangeCrunched = true;
+    }
+  }
+
+  if (gearChanged) {
     state.shiftFromGear = state.gear;
     state.rpmAtShift = state.engineRpm;
     state.secondsSinceShift = 0;
@@ -501,6 +555,24 @@ export function stepVehicle(
       input.throttle >= REV_MATCH_BLIP_THROTTLE_THRESHOLD
     ) {
       state.shiftBlippedThrottle = true;
+    }
+  }
+
+  // Worn synchros/dogs (>65% transmission dmg) can pop out of gear into neutral under load.
+  if (
+    !gearChanged &&
+    txCondition < 0.35 &&
+    state.gear !== NEUTRAL_GEAR &&
+    state.engineRunning &&
+    state.effectiveThrottle > 0.45 &&
+    state.tick % 15 === 0
+  ) {
+    const popChance = clamp01((0.35 - txCondition) / 0.35) * 0.24;
+    if (deterministicSimRoll(state.tick, 0x47504f50, state.gear) < popChance) {
+      state.gear = NEUTRAL_GEAR;
+      state.shiftFromGear = NEUTRAL_GEAR;
+      gearChanged = true;
+      gearChangeCrunched = true;
     }
   }
 
@@ -560,11 +632,21 @@ export function stepVehicle(
    *    already dropped in `direction.ts`.
    */
   const holdingThroughFlip = state.direction.steerHeldThroughFlip && steerIntent !== 0;
-  const lateralIntent = turnaroundActive
+  const damagedDrift = turnaroundArcActive
+    ? 0
+    : computeDamagedSteeringDrift({
+        instability: handlingInstability,
+        velocityMs: state.velocityMs,
+        tick: state.tick,
+      });
+  const baseLateralIntent = turnaroundActive
     ? state.direction.turnaroundLateralDirection
     : residualIntent !== 0 && (holdingThroughFlip || steerIntent === 0)
       ? residualIntent * (holdingThroughFlip ? TURNAROUND_HELD_STEER_FRACTION : 1)
       : steerIntent;
+  const rawLateralIntent = baseLateralIntent + damagedDrift;
+  const lateralIntent =
+    rawLateralIntent > 1 ? 1 : rawLateralIntent < -1 ? -1 : rawLateralIntent;
 
   /*
    * The ignition has its own control. It used to share `interact`, on the reasoning that
@@ -603,6 +685,7 @@ export function stepVehicle(
 
   let started = false;
   let stopped = false;
+  let crankAttempted = false;
   if (ignitionTurned && state.engineRunning) {
     /*
      * Switching off is never refused. A running engine can always be killed — that is
@@ -616,12 +699,7 @@ export function stepVehicle(
      * run: a stalled car keeps its headlights on the battery and a switched-off one goes
      * dark, and one bit could not have said both.
      */
-    state.engineRunning = false;
-    state.electricalOn = false;
-    state.revLimiterLatched = false;
-    state.gearHitRevLimiter = false;
-    state.revLimiterSecondsInGear = 0;
-    state.ignitionCranking = false;
+    killEngineState(state, { keepElectrical: false });
     stopped = true;
   } else if (ignitionTurned) {
     /*
@@ -634,19 +712,54 @@ export function stepVehicle(
     state.electricalOn = true;
     state.ignitionCranking = true;
   }
-  if (!input.startEngine) state.ignitionCranking = false;
+  if (!input.startEngine) {
+    state.ignitionCranking = false;
+    state.ignitionCrankSeconds = 0;
+  }
 
-  if (
+  const starterAllowed =
     state.ignitionCranking &&
     hasUsableEnergy(state.energyMj) &&
-    (!canStall ? !state.engineRunning : canStartEngine(state.engineRunning, state.gear, state.clutchEngagement))
-  ) {
-    state.engineRunning = true;
-    state.engineRpm = starterRpm(engine);
-    state.revLimiterLatched = false;
-    state.gearHitRevLimiter = false;
-    state.revLimiterSecondsInGear = 0;
-    started = true;
+    (!canStall
+      ? !state.engineRunning
+      : canStartEngine(state.engineRunning, state.gear, state.clutchEngagement));
+
+  if (starterAllowed) {
+    const neededCrankS = requiredCrankSeconds(engine);
+    const catchChance = engineStartCatchChance(engine);
+    let caught = false;
+
+    if (neededCrankS <= 0 && catchChance >= 1) {
+      caught = true;
+    } else {
+      state.ignitionCrankSeconds += dt;
+      // Turnover speed while the starter motor is spinning the crank.
+      state.engineRpm = Math.max(state.engineRpm, crankRpm(engine));
+      if (state.ignitionCrankSeconds >= neededCrankS) {
+        state.ignitionCrankSeconds = 0;
+        if (
+          catchChance > 0 &&
+          (catchChance >= 1 || deterministicSimRoll(state.tick, 0x53544152) < catchChance)
+        ) {
+          caught = true;
+        }
+      }
+    }
+
+    if (caught) {
+      state.engineRunning = true;
+      state.engineRpm = starterRpm(engine);
+      state.revLimiterLatched = false;
+      state.gearHitRevLimiter = false;
+      state.revLimiterSecondsInGear = 0;
+      state.ignitionCrankSeconds = 0;
+      state.engineMisfireRemainingSeconds = 0;
+      started = true;
+    } else if (ignitionTurned) {
+      crankAttempted = true;
+    }
+  } else if (!state.ignitionCranking || state.engineRunning) {
+    state.ignitionCrankSeconds = 0;
   }
 
   // --- 2. Engine -----------------------------------------------------------
@@ -691,7 +804,26 @@ export function stepVehicle(
    * any of them needing to know it was fuel.
    */
   const energyStarved = state.engineRunning && !hasUsableEnergy(state.energyMj);
-  if (energyStarved) state.engineRunning = false;
+  if (energyStarved) killEngineState(state, { keepElectrical: true });
+
+  const reliability = evaluateEngineReliability(engine, {
+    engineRunning: state.engineRunning,
+    rpm: state.engineRpm,
+    throttle: state.effectiveThrottle,
+    tick: state.tick,
+    misfireRemainingSeconds: state.engineMisfireRemainingSeconds,
+    deltaSeconds: dt,
+  });
+  state.engineMisfireRemainingSeconds = reliability.misfireRemainingSeconds;
+  const boilOverStalled =
+    state.engineRunning &&
+    state.engineTemperatureC >= model.thermal.engineDerateFullC + ENGINE_BOILOVER_MARGIN_C &&
+    state.tick % 30 === 0 &&
+    deterministicSimRoll(state.tick, 0x424f494c) < 0.35;
+  const damageStalled = reliability.stalled || boilOverStalled;
+  if (damageStalled) {
+    killEngineState(state, { keepElectrical: true });
+  }
 
   /*
    * Engine combustion torque scaling: boost, heat derate, ambient air density, limp mode,
@@ -738,7 +870,8 @@ export function stepVehicle(
     boostTorqueScale(model.induction, state.boostBar) *
     speedLimiterScale *
     tcsScale *
-    shiftTorqueCutScale;
+    shiftTorqueCutScale *
+    reliability.torqueScale;
 
   const engineTerms = computeEngineTorque(engine, {
     rpm: state.engineRpm,
@@ -747,6 +880,7 @@ export function stepVehicle(
     revLimiterLatched: state.revLimiterLatched,
     torqueScale: engineTorqueScale,
     addedTorqueNm: nitrous.torqueNm,
+    misfiring: reliability.misfiring,
   });
   state.revLimiterLatched = engineTerms.revLimiterLatched;
   if (
@@ -770,12 +904,15 @@ export function stepVehicle(
 
   // --- 3. Tyre force from the state at the start of the tick ---------------
 
+  const slipstreamFraction = environment.slipstreamFraction ?? 0;
   const localAccelerationMs2 = state.previousAccelerationMs2 * state.facing;
   const axleLoads = computeAxleLoads(
     chassis,
     model.driveType,
     localAccelerationMs2,
     state.velocityMs,
+    model.powertrain.placement,
+    slipstreamFraction,
   );
 
   const localVelocityMs = forwardSpeedMs(state.velocityMs, state.facing);
@@ -897,9 +1034,8 @@ export function stepVehicle(
     dt,
   );
 
-  // Drive is cut for the arc, where the car is carving rather than driving, and handed
-  // straight back for the exit, so the throttle is there to gather up the slide with.
-  const driveEnabled = !turnaroundArcActive;
+  // Drive is cut during the pre-flip arc and while spinning out of control.
+  const driveEnabled = !turnaroundArcActive && state.direction.spinTurns === 0;
 
   const totalRatio = driveEnabled ? resolveTotalRatio(transmission, state.gear) : 0;
 
@@ -993,7 +1129,6 @@ export function stepVehicle(
 
   // Body forces. The non-driven axle brakes the chassis directly, since its rotation
   // is not simulated.
-  const slipstreamFraction = environment.slipstreamFraction ?? 0;
   const dragForceN = computeDragForceN(chassis, state.velocityMs, 1 - slipstreamFraction);
   const rollingResistanceN = computeRollingResistanceN(
     chassis,
@@ -1038,6 +1173,7 @@ export function stepVehicle(
   const turnaroundRecovering = state.direction.turnaroundRecoverySeconds > 0;
   const turnaroundRealignForceN =
     (turnaroundExitActive || turnaroundRecovering) &&
+    state.direction.spinTurns === 0 &&
     localVelocityMs < 0 &&
     state.gear !== REVERSE_GEAR
       ? turnaroundRedirectAuthority(turnaroundEntrySpeedMs, turnaroundGripStrength) *
@@ -1181,12 +1317,15 @@ export function stepVehicle(
    * traction already spent all scale it exactly as before — ice is still hopeless, hard
    * braking still blunts it — just from a ceiling that suits the manoeuvre.
    */
+  const aeroLoadFraction =
+    chassis.massKg > 0 ? axleLoads.aeroLoadN / (chassis.massKg * GRAVITY_MS2) : 0;
   const lateralRateMs = laneChangeSpeedMs({
     handling: model.ratings.handling,
     velocityMs: state.velocityMs,
     peakFrictionCoefficient: grip.peakFrictionCoefficient,
     referenceFrictionCoefficient: tyres.peakFrictionCoefficient,
     longitudinalGripUtilisation: gripUtilisation,
+    aeroLoadFraction,
   });
   /*
    * The sweep eases back to the ordinary lane-change rate across the unwind rather than
@@ -1202,29 +1341,46 @@ export function stepVehicle(
 
   const lateralBefore = state.lateralM;
   let laneChangeRefused = false;
-  if (lateralSpeedMs > 0) {
-    const wanted = state.lateralM + Math.sign(lateralIntent) * lateralSpeedMs * dt;
-    const min = laneEnvironment.lateralMinY;
-    const max = laneEnvironment.lateralMaxY;
+  const minLat = laneEnvironment.lateralMinY;
+  const maxLat = laneEnvironment.lateralMaxY;
+  const steerLateralDelta =
+    lateralSpeedMs > 0 ? Math.sign(lateralIntent) * lateralSpeedMs * dt : 0;
+  const knockbackLateralDelta = state.lateralKnockbackMs * dt;
+  const totalLateralDelta = steerLateralDelta + knockbackLateralDelta;
+
+  if (totalLateralDelta !== 0) {
+    const wanted = state.lateralM + totalLateralDelta;
     const clamped =
-      min === null || max === null ? state.lateralM : Math.min(Math.max(wanted, min), max);
+      minLat === null || maxLat === null ? wanted : Math.min(Math.max(wanted, minLat), maxLat);
     // Asking to go further than the carriageway allows: the caller knows why, not us.
-    laneChangeRefused = clamped === state.lateralM;
+    laneChangeRefused = lateralSpeedMs > 0 && clamped === state.lateralM;
+    if (clamped !== wanted) {
+      // Hit carriageway boundary while sliding sideways — absorb remaining knockback.
+      state.lateralKnockbackMs = 0;
+    }
     state.lateralM = clamped;
   }
+
+  // Decay lateral collision knockback smoothly via tyre lateral grip.
+  if (Math.abs(state.lateralKnockbackMs) > 0.02) {
+    const lateralDampingRate = 5.5 + Math.max(0.2, state.gripCoefficient) * 3.0;
+    state.lateralKnockbackMs = normalizeZero(
+      state.lateralKnockbackMs * Math.exp(-lateralDampingRate * dt),
+    );
+  } else {
+    state.lateralKnockbackMs = 0;
+  }
+
+  state.lateralVelocityMs = normalizeZero((state.lateralM - lateralBefore) / dt);
   // No destination any more, so the two stay level. Kept in the state because leaving a
   // vehicle still puts the avatar down relative to it, and both must agree.
   state.targetLateralM = state.lateralM;
 
   // --- 6. Stall, direction and reporting -----------------------------------
 
-  let stalled = energyStarved;
+  let stalled = energyStarved || damageStalled;
   if (canStall && hasStalled(engine, state.engineRpm, state.engineRunning)) {
-    state.engineRunning = false;
-    state.engineRpm = 0;
-    state.revLimiterLatched = false;
-    state.gearHitRevLimiter = false;
-    state.revLimiterSecondsInGear = 0;
+    killEngineState(state, { keepElectrical: true, zeroRpm: true });
     stalled = true;
   }
 
@@ -1256,6 +1412,7 @@ export function stepVehicle(
     gripStrength: turnaroundGripStrength,
     lateralRoomM,
     lateralRateMs,
+    handlingInstability,
   });
   state.direction = directionResult.state;
   state.facing = directionResult.state.facing;
@@ -1394,11 +1551,24 @@ export function stepVehicle(
 
   const engineDerateSpan = model.thermal.engineDerateFullC - model.thermal.engineDerateStartC;
   const brakeFadeSpan = model.thermal.brakeFadeFullC - model.thermal.brakeFadeStartC;
+  const baseHeatStress =
+    engineDerateSpan > 0
+      ? clamp01((state.engineTemperatureC - model.thermal.engineDerateStartC) / engineDerateSpan)
+      : 0;
+  // Severe boil-over past engineDerateFullC accelerates mechanical wear up to 3x.
+  const severeOverheatBoost =
+    state.engineTemperatureC > model.thermal.engineDerateFullC
+      ? clamp01((state.engineTemperatureC - model.thermal.engineDerateFullC) / 15) * 2
+      : 0;
+  const coldRevStress =
+    coldHighRevWearStress(
+      state.engineTemperatureC,
+      state.engineRpm,
+      engine.redlineRpm,
+      model.thermal,
+    ) * 0.06;
   const wear: WearStress = {
-    engineHeatStress:
-      engineDerateSpan > 0
-        ? clamp01((state.engineTemperatureC - model.thermal.engineDerateStartC) / engineDerateSpan)
-        : 0,
+    engineHeatStress: baseHeatStress + severeOverheatBoost + coldRevStress,
     brakeHeatStress:
       brakeFadeSpan > 0
         ? clamp01((state.brakeTemperatureC - model.thermal.brakeFadeStartC) / brakeFadeSpan)
@@ -1406,6 +1576,7 @@ export function stepVehicle(
     clutchSlipEnergyJ: Math.abs(solution.clutchTorqueNm * solution.slipRad) * dt,
     tyreScrubM: slipSpeedMs * dt,
     overRevRpm: Math.max(0, state.engineRpm - engine.redlineRpm),
+    severeOverRevRpm: Math.max(0, state.engineRpm - engine.maxRpm),
     gearCrunched: gearChangeCrunched,
   };
 
@@ -1430,11 +1601,12 @@ export function stepVehicle(
       gripUtilisation,
       accelerationMs2,
       grip,
-      gearChanged: gearChange.changed,
-      gearChangeRefused: gearChange.refused,
+      gearChanged,
+      gearChangeRefused,
       gearChangeCrunched,
       stalled,
       started,
+      crankAttempted,
       stopped,
       facingFlipped: directionResult.facingFlipped,
       shift,

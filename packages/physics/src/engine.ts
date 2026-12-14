@@ -13,7 +13,7 @@
  */
 
 import type { EngineSpec } from '@carstasy/shared-types';
-import { clamp01, moveTowards, normalizeZero, samplePiecewiseLinear } from '@carstasy/utilities';
+import { clamp01, createRng, moveTowards, normalizeZero, samplePiecewiseLinear } from '@carstasy/utilities';
 
 /** rad/s to rpm. Held as a constant so the conversion is one multiply in the loop. */
 const RPM_PER_RAD_PER_SECOND = 30 / Math.PI;
@@ -78,6 +78,8 @@ export interface EngineTorqueInput {
    * a fuel cut.
    */
   addedTorqueNm?: number;
+  /** True while a damaged engine is mid-misfire, temporarily cutting idle-governor support. */
+  misfiring?: boolean;
 }
 
 export interface EngineTorqueTerms {
@@ -154,10 +156,11 @@ export function computeEngineTorque(
   const proportionalGain = engine.idleGovernorTorqueNm / IDLE_GOVERNOR_SPAN_RPM;
   const governorDemandNm =
     Math.abs(engineBrakingNm) + proportionalGain * (engine.idleRpm - rpm);
-  const idleGovernorNm =
-    clamp01(governorDemandNm / engine.idleGovernorTorqueNm) *
-    engine.idleGovernorTorqueNm *
-    (1 - throttle);
+  const idleGovernorNm = input.misfiring
+    ? 0
+    : clamp01(governorDemandNm / engine.idleGovernorTorqueNm) *
+      engine.idleGovernorTorqueNm *
+      (1 - throttle);
 
   return {
     wideOpenTorqueNm,
@@ -238,6 +241,175 @@ export function canStartEngine(
  */
 export function starterRpm(engine: EngineSpec): number {
   return Math.max(engine.stallRpm * 1.25, engine.idleRpm * 0.55);
+}
+
+// ---------------------------------------------------------------------------
+// Engine condition, cranking & reliability (damage-driven failure modes)
+// ---------------------------------------------------------------------------
+
+/** Condition at or below which an engine is completely malfunctioned and cannot run/catch. */
+export const ENGINE_DEAD_CONDITION_THRESHOLD = 0.01;
+
+/** Condition below which starting requires sustained cranking and may fail to catch. */
+export const ENGINE_HARD_START_THRESHOLD = 0.7;
+
+/** Condition below which a running engine can deterministically misfire/sputter. */
+export const ENGINE_MISFIRE_THRESHOLD = 0.55;
+
+/** Condition below which a misfire can kill a running engine outright. */
+export const ENGINE_RANDOM_STALL_THRESHOLD = 0.3;
+
+/** Fixed tick interval between deterministic misfire checks (~0.25 s at 60 Hz). */
+const MISFIRE_CHECK_INTERVAL_TICKS = 15;
+
+/** Combustion torque multiplier during an active misfire sputter. */
+const MISFIRE_TORQUE_SCALE = 0.25;
+
+/** Resolved mechanical health of the engine, `0..1` (`1` when omitted on stock specs). */
+export function engineCondition(engine: EngineSpec): number {
+  return clamp01(engine.condition ?? 1);
+}
+
+/** True when engine damage has reached total malfunction (cannot sustain or catch ignition). */
+export function isEngineMalfunctioned(engine: EngineSpec): boolean {
+  return engineCondition(engine) <= ENGINE_DEAD_CONDITION_THRESHOLD;
+}
+
+/** Starter-motor turnover speed while cranking before the engine catches, RPM. */
+export function crankRpm(engine: EngineSpec): number {
+  return Math.min(engine.stallRpm * 0.65, 260);
+}
+
+/**
+ * Seconds the starter must crank before a catch attempt is evaluated.
+ *
+ * Healthy engines (`condition >= ENGINE_HARD_START_THRESHOLD`) catch immediately (`0 s`)
+ * so normal driving and existing fixtures keep crisp ignition response; worn engines
+ * take progressively longer to turn over.
+ */
+export function requiredCrankSeconds(engine: EngineSpec): number {
+  const condition = engineCondition(engine);
+  if (condition >= ENGINE_HARD_START_THRESHOLD) return 0;
+  const wear = clamp01(
+    (ENGINE_HARD_START_THRESHOLD - condition) / ENGINE_HARD_START_THRESHOLD,
+  );
+  return 0.35 + wear * 1.45;
+}
+
+/**
+ * Probability (`0..1`) that a completed crank cycle catches.
+ *
+ * Returns `0` when completely malfunctioned (starter turns over without ever firing)
+ * and `1` for healthy engines.
+ */
+export function engineStartCatchChance(engine: EngineSpec): number {
+  const condition = engineCondition(engine);
+  if (condition <= ENGINE_DEAD_CONDITION_THRESHOLD) return 0;
+  if (condition >= ENGINE_HARD_START_THRESHOLD) return 1;
+  const norm =
+    (condition - ENGINE_DEAD_CONDITION_THRESHOLD) /
+    (ENGINE_HARD_START_THRESHOLD - ENGINE_DEAD_CONDITION_THRESHOLD);
+  return 0.22 + norm * 0.78;
+}
+
+/** Deterministic `[0, 1)` roll derived solely from simulation tick and a domain salt. */
+export function deterministicSimRoll(tick: number, salt: number, mix = 0): number {
+  const seed = ((tick | 0) ^ (salt | 0) ^ Math.imul(mix | 0, 0x9e3779b1)) >>> 0;
+  return createRng(seed).nextFloat();
+}
+
+export interface EngineReliabilityInput {
+  engineRunning: boolean;
+  rpm: number;
+  throttle: number;
+  tick: number;
+  misfireRemainingSeconds: number;
+  deltaSeconds: number;
+}
+
+export interface EngineReliabilityResult {
+  misfireRemainingSeconds: number;
+  misfiring: boolean;
+  torqueScale: number;
+  /** True when severe damage caused the running engine to cut out / stall. */
+  stalled: boolean;
+}
+
+/**
+ * Evaluate deterministic misfires and damage-induced stalls for a running engine.
+ *
+ * Pure and deterministic: uses `tick` and engine state via `createRng` rather than
+ * `Math.random()`, so client prediction and server authority agree on every sputter
+ * and stall.
+ */
+export function evaluateEngineReliability(
+  engine: EngineSpec,
+  input: EngineReliabilityInput,
+): EngineReliabilityResult {
+  if (!input.engineRunning) {
+    return {
+      misfireRemainingSeconds: 0,
+      misfiring: false,
+      torqueScale: 1,
+      stalled: false,
+    };
+  }
+
+  const condition = engineCondition(engine);
+  if (condition <= ENGINE_DEAD_CONDITION_THRESHOLD) {
+    return {
+      misfireRemainingSeconds: 0,
+      misfiring: false,
+      torqueScale: 0,
+      stalled: true,
+    };
+  }
+
+  let remaining = Math.max(0, input.misfireRemainingSeconds - input.deltaSeconds);
+
+  if (condition < ENGINE_MISFIRE_THRESHOLD && remaining <= 0 && input.tick % MISFIRE_CHECK_INTERVAL_TICKS === 0) {
+    const severity = clamp01(
+      (ENGINE_MISFIRE_THRESHOLD - condition) /
+        (ENGINE_MISFIRE_THRESHOLD - ENGINE_DEAD_CONDITION_THRESHOLD),
+    );
+    const lowRpmStress = input.rpm < engine.idleRpm * 1.15 ? 1 : 0;
+    const highLoadStress = input.throttle > 0.65 ? (input.throttle - 0.65) / 0.35 : 0;
+    const stress = Math.max(lowRpmStress, highLoadStress);
+
+    const misfireChance = severity * severity * (0.2 + 0.22 * stress);
+    const mix = Math.round(input.rpm) ^ Math.round(input.throttle * 1000);
+    const misfireRoll = deterministicSimRoll(input.tick, 0x4d495346, mix);
+
+    if (misfireRoll < misfireChance) {
+      const durationRoll = deterministicSimRoll(input.tick, 0x4d445552, mix);
+      remaining = 0.12 + durationRoll * 0.14;
+
+      if (condition < ENGINE_RANDOM_STALL_THRESHOLD) {
+        const stallSeverity = clamp01(
+          (ENGINE_RANDOM_STALL_THRESHOLD - condition) /
+            (ENGINE_RANDOM_STALL_THRESHOLD - ENGINE_DEAD_CONDITION_THRESHOLD),
+        );
+        const stallChance = clamp01(stallSeverity * (0.24 + 0.38 * stress));
+        const stallRoll = deterministicSimRoll(input.tick, 0x4d53544c, mix);
+        if (stallRoll < stallChance) {
+          return {
+            misfireRemainingSeconds: 0,
+            misfiring: false,
+            torqueScale: 0,
+            stalled: true,
+          };
+        }
+      }
+    }
+  }
+
+  const misfiring = remaining > 0;
+  return {
+    misfireRemainingSeconds: remaining,
+    misfiring,
+    torqueScale: misfiring ? MISFIRE_TORQUE_SCALE : 1,
+    stalled: false,
+  };
 }
 
 // ---------------------------------------------------------------------------

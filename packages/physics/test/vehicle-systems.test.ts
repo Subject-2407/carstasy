@@ -19,6 +19,7 @@ import {
   deriveVehicleDamageFromParts,
   fitPart,
   getPart,
+  repairPartStates,
   resolveVehicleBuild,
 } from '@carstasy/game-data';
 import type { InductionSpec, InputFrame } from '@carstasy/shared-types';
@@ -41,8 +42,13 @@ import {
   accumulatePartWear,
   accumulateWear,
   applyDamage,
+  computeCurbGrindImpact,
+  overallVehicleHealth,
   repairDamage,
+  shouldImpactStallEngine,
 } from '../src/degradation.js';
+import { ImpactSide } from '../src/collision.js';
+import { isEngineMalfunctioned } from '../src/engine.js';
 import { bestSlipstreamFraction, computeSlipstreamFraction } from '../src/slipstream.js';
 
 const DT = FIXED_TIMESTEP_SECONDS;
@@ -415,6 +421,12 @@ describe('damage', () => {
     expect(derated.transmission.clutchTorqueCapacityNm).toBeLessThan(model.transmission.clutchTorqueCapacityNm);
     expect(derated.tyres.peakFrictionCoefficient).toBeLessThan(model.tyres.peakFrictionCoefficient);
     expect(derated.energy.peakEfficiency).toBeLessThan(model.energy.peakEfficiency);
+    expect(derated.chassis.dragAreaM2).toBeGreaterThan(model.chassis.dragAreaM2);
+    const wingedDamaged = applyDamage(
+      { ...model, chassis: { ...model.chassis, liftCoefficient: 1.0 } },
+      wrecked,
+    );
+    expect(wingedDamaged.chassis.liftCoefficient).toBeLessThan(1.0);
   });
 
   it('actually drives worse, not just reads worse', () => {
@@ -460,6 +472,343 @@ describe('damage', () => {
     const full = repairDamage(wrecked, 1);
     expect(full.engine).toBe(0);
     expect(full.cosmetic).toBe(0);
+  });
+
+  it('prevents a completely malfunctioned (100% damaged) engine from catching on the starter', () => {
+    const deadDamage = { ...wrecked, engine: 1 };
+    const deadModel = applyDamage(model, deadDamage);
+    expect(isEngineMalfunctioned(deadModel.engine)).toBe(true);
+
+    let state = createVehicleSimState(deadModel, { engineRunning: false, engineRpm: 0 });
+    for (let i = 0; i < 240; i++) {
+      const res = stepVehicle(state, frame({ startEngine: true }), deadModel, DRY);
+      state = res.state;
+      expect(res.telemetry.started).toBe(false);
+      // Fires crankAttempted on the key-turn edge so key-on + starter SFX play without catching.
+      expect(res.telemetry.crankAttempted).toBe(i === 0);
+    }
+    expect(state.engineRunning).toBe(false);
+    expect(state.engineRpm).toBeGreaterThan(0); // starter motor turns the crank without catching
+  });
+
+  it('requires sustained cranking to start a worn engine', () => {
+    const wornModel = applyDamage(model, { ...wrecked, engine: 0.65 });
+    let state = createVehicleSimState(wornModel, { engineRunning: false, engineRpm: 0 });
+
+    const first = stepVehicle(state, frame({ startEngine: true }), wornModel, DRY);
+    expect(first.state.engineRunning).toBe(false);
+    expect(first.state.ignitionCrankSeconds).toBeGreaterThan(0);
+
+    state = first.state;
+    let started = false;
+    for (let i = 0; i < 360; i++) {
+      const res = stepVehicle(state, frame({ startEngine: true }), wornModel, DRY);
+      state = res.state;
+      if (res.telemetry.started) {
+        started = true;
+        break;
+      }
+    }
+    expect(started).toBe(true);
+    expect(state.engineRunning).toBe(true);
+  });
+
+  it('deterministically stalls a severely damaged running engine without triggering key-off', () => {
+    const dyingModel = applyDamage(model, { ...wrecked, engine: 0.92 });
+    const runUntilDeath = () => {
+      let state = createVehicleSimState(dyingModel, { engineRunning: true });
+      let sawStall = false;
+      let sawStop = false;
+      for (let i = 0; i < 600; i++) {
+        const res = stepVehicle(state, frame(), dyingModel, DRY);
+        state = res.state;
+        if (res.telemetry.stopped) sawStop = true;
+        if (res.telemetry.stalled) {
+          sawStall = true;
+          break;
+        }
+      }
+      return { state, sawStall, sawStop };
+    };
+
+    const a = runUntilDeath();
+    const b = runUntilDeath();
+    expect(a.sawStall).toBe(true);
+    expect(a.sawStop).toBe(false);
+    expect(a.state.engineRunning).toBe(false);
+    expect(a.state.electricalOn).toBe(true);
+    expect(hashVehicleSimState(a.state)).toBe(hashVehicleSimState(b.state));
+  });
+
+  it('stalls the engine on severe or fatal impacts, but not on gentle healthy nudges', () => {
+    const gentle = { closingSpeedMs: 1.5, severity: 0.04, side: ImpactSide.Rear, spinTurns: 0 };
+    expect(shouldImpactStallEngine(gentle, 0, true, 120)).toBe(false);
+
+    const heavyFront = { closingSpeedMs: 25, severity: 0.7, side: ImpactSide.Front, spinTurns: 0 };
+    expect(shouldImpactStallEngine(heavyFront, 0, true, 120)).toBe(true);
+
+    const fatalDamage = { closingSpeedMs: 5, severity: 0.08, side: ImpactSide.Front, spinTurns: 0 };
+    expect(shouldImpactStallEngine(fatalDamage, 1, true, 120)).toBe(true);
+    expect(shouldImpactStallEngine(fatalDamage, 1, false, 120)).toBe(false);
+  });
+
+  it('computes overall vehicle health across all subsystems', () => {
+    const clean = { cosmetic: 0, engine: 0, transmission: 0, brakes: 0, suspension: 0, tyres: 0, brokenLights: [] };
+    const totalled = { cosmetic: 1, engine: 1, transmission: 1, brakes: 1, suspension: 1, tyres: 1, brokenLights: ['headlight'] };
+    expect(overallVehicleHealth(clean)).toBe(1);
+    expect(overallVehicleHealth(totalled)).toBe(0);
+    expect(overallVehicleHealth(wrecked)).toBeGreaterThan(0);
+    expect(overallVehicleHealth(wrecked)).toBeLessThan(1);
+  });
+
+  it('localises collision damage to the struck end and respects engine placement', () => {
+    const fitted = model.stockParts;
+    const fresh = createInitialPartStates(fitted);
+    const frontHit = { closingSpeedMs: 18, severity: 0.6, side: ImpactSide.Front, spinTurns: 0 };
+    const rearHit = { closingSpeedMs: 18, severity: 0.6, side: ImpactSide.Rear, spinTurns: 0 };
+
+    // Front-engine car hit in the front: front panels, headlight, and engine take damage; rear is untouched.
+    const afterFront = accumulatePartImpactDamage(fitted, fresh, frontHit, 1, 'front');
+    expect(afterFront.front_bumper?.damage ?? 0).toBeGreaterThan(0.3);
+    expect(afterFront.hood?.damage ?? 0).toBeGreaterThan(0.3);
+    expect(afterFront.headlight?.damage ?? 0).toBeGreaterThan(0.3);
+    expect(afterFront.engine?.damage ?? 0).toBeGreaterThan(0.15);
+    expect(afterFront.rear_bumper?.damage ?? 0).toBe(0);
+    expect(afterFront.taillight?.damage ?? 0).toBe(0);
+
+    // Front-engine car hit in the rear: rear panels & taillight take damage; front & engine are untouched.
+    const afterRearFrontEng = accumulatePartImpactDamage(fitted, fresh, rearHit, 1, 'front');
+    expect(afterRearFrontEng.rear_bumper?.damage ?? 0).toBeGreaterThan(0.3);
+    expect(afterRearFrontEng.taillight?.damage ?? 0).toBeGreaterThan(0.3);
+    expect(afterRearFrontEng.front_bumper?.damage ?? 0).toBe(0);
+    expect(afterRearFrontEng.headlight?.damage ?? 0).toBe(0);
+    expect(afterRearFrontEng.engine?.damage ?? 0).toBe(0);
+
+    // Rear-engine car hit in the rear: rear panels, taillight, AND engine take damage; front is untouched.
+    const afterRearRearEng = accumulatePartImpactDamage(fitted, fresh, rearHit, 1, 'rear');
+    expect(afterRearRearEng.engine?.damage ?? 0).toBeGreaterThan(0.15);
+    expect(afterRearRearEng.front_bumper?.damage ?? 0).toBe(0);
+
+    // Mid-engine car: spared on light nose tap, takes reduced ripple on heavy impact.
+    const lightFront = { closingSpeedMs: 7, severity: 0.2, side: ImpactSide.Front, spinTurns: 0 };
+    const afterLightMid = accumulatePartImpactDamage(fitted, fresh, lightFront, 1, 'mid');
+    expect(afterLightMid.engine?.damage ?? 0).toBe(0);
+    expect(afterLightMid.door?.damage ?? 0).toBe(0);
+    const afterHeavyMid = accumulatePartImpactDamage(fitted, fresh, frontHit, 1, 'mid');
+    expect(afterHeavyMid.engine?.damage ?? 0).toBeGreaterThan(0);
+    expect(afterHeavyMid.engine?.damage ?? 0).toBeLessThan(afterFront.engine?.damage ?? 0);
+  });
+
+  it('degrades handling and introduces deterministic steering pull/wander when suspension or tyres are badly damaged', () => {
+    const collapsed = applyDamage(model, { ...wrecked, suspension: 0.9, tyres: 0.85 });
+    expect(collapsed.ratings.handling).toBeLessThan(model.ratings.handling);
+    expect(collapsed.chassis.handlingInstability ?? 0).toBeGreaterThan(0.5);
+
+    const wideRoad = {
+      ...DRY,
+      lane: { currentLaneY: 0, lateralMinY: -5, lateralMaxY: 5 },
+    };
+    const healthyRun = run(
+      createVehicleSimState(model, { gear: 3, clutchEngagement: 1, velocityMs: 20 }),
+      { throttle: 0.2, steer: 0 },
+      120,
+      wideRoad,
+      model,
+    );
+    const damagedRunA = run(
+      createVehicleSimState(collapsed, { gear: 3, clutchEngagement: 1, velocityMs: 20 }),
+      { throttle: 0.2, steer: 0 },
+      120,
+      wideRoad,
+      collapsed,
+    );
+    const damagedRunB = run(
+      createVehicleSimState(collapsed, { gear: 3, clutchEngagement: 1, velocityMs: 20 }),
+      { throttle: 0.2, steer: 0 },
+      120,
+      wideRoad,
+      collapsed,
+    );
+
+    expect(healthyRun.state.lateralM).toBe(0);
+    expect(Math.abs(damagedRunA.state.lateralM)).toBeGreaterThan(0.15);
+    expect(hashVehicleSimState(damagedRunA.state)).toBe(hashVehicleSimState(damagedRunB.state));
+  });
+
+  it('drops blown-tyre grip severely and hydroplanes even worse on wet surfaces', () => {
+    const blown = applyDamage(model, { ...wrecked, suspension: 0, tyres: 1 });
+    expect(blown.tyres.peakFrictionCoefficient).toBeCloseTo(
+      model.tyres.peakFrictionCoefficient * 0.32,
+      4,
+    );
+    expect(blown.tyres.peakSlipRatio).toBeLessThan(model.tyres.peakSlipRatio);
+
+    const wetEnv = { ...DRY, surface: SurfaceType.WetAsphalt };
+    const freshWet = resolveGrip(model.tyres, wetEnv).peakFrictionCoefficient;
+    const blownDry = resolveGrip(blown.tyres, DRY).peakFrictionCoefficient;
+    const blownWet = resolveGrip(blown.tyres, wetEnv).peakFrictionCoefficient;
+
+    // Bald/blown tread loses disproportionately more grip on wet asphalt (hydroplaning).
+    expect(blownWet / blownDry).toBeLessThan(freshWet / model.tyres.peakFrictionCoefficient);
+  });
+
+  it('spins out on a high-speed U-turn when suspension and tyres are badly damaged', () => {
+    const collapsed = applyDamage(model, { ...wrecked, suspension: 0.9, tyres: 0.9 });
+    const wideRoad = { ...DRY, lane: { currentLaneY: 0, lateralMinY: -6, lateralMaxY: 6 } };
+
+    let state = createVehicleSimState(collapsed, { gear: 3, clutchEngagement: 1, velocityMs: 22 });
+    let sawSpin = false;
+    for (let i = 0; i < 180; i++) {
+      state = stepVehicle(
+        state,
+        frame({ steer: -1, turnaroundModifier: true }),
+        collapsed,
+        wideRoad,
+        DT,
+      ).state;
+      if (state.motionState === VehicleMotionState.Spin || state.direction.spinTurns !== 0) {
+        sawSpin = true;
+        break;
+      }
+    }
+    expect(sawSpin).toBe(true);
+  });
+
+  it('severely weakens stopping power and lowers fade thresholds when brakes fail', () => {
+    const failedBrakes = applyDamage(model, { ...wrecked, engine: 0, tyres: 0, suspension: 0, brakes: 1 });
+    expect(failedBrakes.chassis.maxBrakeTorqueNm).toBeCloseTo(model.chassis.maxBrakeTorqueNm * 0.12, 2);
+    expect(failedBrakes.chassis.handbrakeTorqueNm).toBeCloseTo(model.chassis.handbrakeTorqueNm * 0.2, 2);
+    expect(failedBrakes.thermal.brakeFadeStartC).toBeLessThan(model.thermal.brakeFadeStartC * 0.7);
+
+    const healthyStop = run(
+      createVehicleSimState(model, { gear: 0, velocityMs: 25 }),
+      { brake: 1 },
+      90,
+      DRY,
+      model,
+    );
+    const failedStop = run(
+      createVehicleSimState(failedBrakes, { gear: 0, velocityMs: 25 }),
+      { brake: 1 },
+      90,
+      DRY,
+      failedBrakes,
+    );
+    expect(failedStop.state.velocityMs).toBeGreaterThan(healthyStop.state.velocityMs + 8);
+  });
+
+  it('pops a ruined transmission out of gear under load and degrades boost on damaged turbos', () => {
+    const ruinedTx = applyDamage(model, { ...wrecked, engine: 0, transmission: 0.98 });
+    expect(ruinedTx.transmission.clutchTorqueCapacityNm).toBeLessThan(
+      model.transmission.clutchTorqueCapacityNm * 0.2,
+    );
+
+    let state = createVehicleSimState(ruinedTx, { gear: 2, clutchEngagement: 1, velocityMs: 12 });
+    let poppedToNeutral = false;
+    for (let i = 0; i < 300; i++) {
+      const res = stepVehicle(state, frame({ throttle: 0.9 }), ruinedTx, DRY, DT);
+      state = res.state;
+      if (state.gear === 0 && res.telemetry.gearChangeCrunched) {
+        poppedToNeutral = true;
+        break;
+      }
+    }
+    expect(poppedToNeutral).toBe(true);
+
+    const turboModel = {
+      ...model,
+      induction: {
+        ...model.induction,
+        peakBoostBar: 1.2,
+        peakTorqueScale: 1.45,
+        spoolSeconds: 0.8,
+      },
+    };
+    const damagedTurbo = applyDamage(turboModel, { ...wrecked, engine: 0.8 });
+    expect(damagedTurbo.induction.peakBoostBar).toBeLessThan(turboModel.induction.peakBoostBar);
+    expect(damagedTurbo.induction.spoolSeconds).toBeGreaterThan(turboModel.induction.spoolSeconds);
+  });
+
+  it('stalls on severe coolant boil-over and adds cold high-rev wear stress', () => {
+    // Boil-over past engineDerateFullC + 10C deterministically kills the engine.
+    let hotState = createVehicleSimState(model, {
+      engineRunning: true,
+      engineTemperatureC: model.thermal.engineDerateFullC + 15,
+    });
+    let boiledStall = false;
+    for (let i = 0; i < 300; i++) {
+      const res = stepVehicle(hotState, frame(), model, DRY, DT);
+      hotState = { ...res.state, engineTemperatureC: model.thermal.engineDerateFullC + 15 };
+      if (res.telemetry.stalled) {
+        boiledStall = true;
+        expect(res.telemetry.stopped).toBe(false);
+        break;
+      }
+    }
+    expect(boiledStall).toBe(true);
+
+    // Cold high-RPM revving produces wear stress, while warm high-RPM below overheat does not.
+    const coldRev = stepVehicle(
+      createVehicleSimState(model, { engineTemperatureC: 20, engineRpm: model.engine.redlineRpm * 0.92 }),
+      frame({ throttle: 0.8 }),
+      model,
+      DRY,
+      DT,
+    );
+    const warmRev = stepVehicle(
+      createVehicleSimState(model, {
+        engineTemperatureC: model.thermal.engineOperatingC,
+        engineRpm: model.engine.redlineRpm * 0.92,
+      }),
+      frame({ throttle: 0.8 }),
+      model,
+      DRY,
+      DT,
+    );
+    expect(coldRev.telemetry.wear.engineHeatStress).toBeGreaterThan(0);
+    expect(warmRev.telemetry.wear.engineHeatStress).toBe(0);
+  });
+
+  it('inflicts heavy engine/internals damage on mechanical money-shifts and disables ABS/TCS when critically damaged', () => {
+    const fresh = createInitialPartStates(model.stockParts);
+    const afterMoneyShift = accumulatePartWear(
+      model.stockParts,
+      fresh,
+      {
+        engineHeatStress: 0,
+        brakeHeatStress: 0,
+        clutchSlipEnergyJ: 0,
+        tyreScrubM: 0,
+        overRevRpm: 1600,
+        severeOverRevRpm: 1000,
+      },
+      1,
+      0.5,
+    );
+    expect(afterMoneyShift.engine?.damage ?? 0).toBeGreaterThan(0.2);
+    expect(afterMoneyShift.engine_internals?.damage ?? 0).toBeGreaterThan(0.25);
+
+    const brokenBrakes = applyDamage(model, { ...wrecked, engine: 0, tyres: 0, suspension: 0, brakes: 0.75 });
+    expect(brokenBrakes.electronics?.abs).toBe(false);
+    expect(brokenBrakes.electronics?.tractionControl).toBe(true);
+
+    const blownTyres = applyDamage(model, { ...wrecked, engine: 0, brakes: 0, suspension: 0, tyres: 0.85 });
+    expect(blownTyres.electronics?.tractionControl).toBe(false);
+  });
+
+  it('refuses suicidal high-speed downshifts on automatic/DCT gearboxes (TCU over-rev protection)', () => {
+    // Stock Seiran has an 8-speed automatic: downshifting into 1st at 45 m/s (~162 km/h)
+    // would exceed redline, so the TCU refuses the shift cleanly.
+    const fast = createVehicleSimState(model, {
+      gear: 2,
+      clutchEngagement: 1,
+      velocityMs: 45,
+      wheelAngularVelocity: 45 / model.tyres.radiusM,
+    });
+    const res = stepVehicle(fast, frame({ shiftDown: true }), model, DRY, DT);
+    expect(res.state.gear).toBe(2);
+    expect(res.telemetry.gearChangeRefused).toBe(true);
+    expect(res.telemetry.gearChanged).toBe(false);
   });
 });
 
@@ -516,6 +865,8 @@ describe('determinism of the new state', () => {
       'brakeTemperatureC',
       'tyreTemperatureC',
       'nitrousCharge',
+      'ignitionCrankSeconds',
+      'engineMisfireRemainingSeconds',
     ] as const) {
       const moved = { ...base, [field]: (base[field] as number) + 1 };
       expect(hashVehicleSimState(moved), field).not.toBe(hashVehicleSimState(base));
@@ -731,7 +1082,89 @@ describe('realism regressions', () => {
     const dmg = deriveVehicleDamageFromParts(fitted, crashed);
     expect(dmg.engine).toBeGreaterThan(0.2);
     expect(dmg.transmission).toBeGreaterThan(0.05);
-    expect(dmg.cosmetic).toBeGreaterThan(0.4);
+    expect(crashed.front_bumper?.damage ?? 0).toBeGreaterThan(0.4);
+    expect(crashed.rear_bumper?.damage ?? 0).toBe(0);
+    expect(dmg.cosmetic).toBeGreaterThan(0.2);
     expect(dmg.brokenLights).toEqual(['headlight']);
+  });
+
+  it('routes side impacts onto the struck flank only for bilateral parts (doors, windows, mirrors, skirts)', () => {
+    const fitted = model.stockParts;
+    const fresh = createInitialPartStates(fitted);
+
+    const hitLeft = accumulatePartImpactDamage(
+      fitted,
+      fresh,
+      { severity: 0.6, closingSpeedMs: 4.5, side: 'left', spinTurns: 0 },
+      1,
+    );
+
+    // Left flank took heavy damage; right flank is untouched.
+    expect(hitLeft.door?.sideDamage?.left ?? 0).toBeGreaterThan(0.4);
+    expect(hitLeft.door?.sideDamage?.right ?? 0).toBe(0);
+    expect(hitLeft.window?.sideDamage?.left ?? 0).toBeGreaterThan(0.4);
+    expect(hitLeft.window?.sideDamage?.right ?? 0).toBe(0);
+    expect(hitLeft.mirror?.sideDamage?.left ?? 0).toBeGreaterThan(0.4);
+    expect(hitLeft.mirror?.sideDamage?.right ?? 0).toBe(0);
+
+    // Subsequent lighter hit on the right flank damages right independently without altering left.
+    const leftDoorBefore = hitLeft.door!.sideDamage!.left;
+    const hitRight = accumulatePartImpactDamage(
+      fitted,
+      hitLeft,
+      { severity: 0.25, closingSpeedMs: 2.2, side: 'right', spinTurns: 0 },
+      1,
+    );
+    expect(hitRight.door?.sideDamage?.left).toBeCloseTo(leftDoorBefore, 6);
+    expect(hitRight.door?.sideDamage?.right ?? 0).toBeGreaterThan(0.15);
+    expect(hitRight.door?.sideDamage?.right ?? 0).toBeLessThan(leftDoorBefore);
+
+    // Full repair clears bilateral sideDamage.
+    const repaired = repairPartStates(fitted, hitRight, 1);
+    expect(repaired.door?.damage).toBe(0);
+    expect(repaired.door?.sideDamage).toBeUndefined();
+    expect(repaired.window?.damage).toBe(0);
+  });
+
+  it('applies gradual curb-friction damage strictly on the curb-facing flank scaled by speed and push pressure', () => {
+    // Too slow -> no curb grind damage.
+    expect(
+      computeCurbGrindImpact({
+        velocityMs: 1.0,
+        facing: 1,
+        curbDirection: -1,
+        pushForceFactor: 1.0,
+        deltaSeconds: DT,
+      }),
+    ).toBeNull();
+
+    // Facing right (+1) pinned to top/far curb (-1) grinds the LEFT flank; higher pressure wears faster.
+    const lightGrind = computeCurbGrindImpact({
+      velocityMs: 25,
+      facing: 1,
+      curbDirection: -1,
+      pushForceFactor: 0.7,
+      deltaSeconds: 1.0,
+    });
+    const heavyGrind = computeCurbGrindImpact({
+      velocityMs: 25,
+      facing: 1,
+      curbDirection: -1,
+      pushForceFactor: 2.0,
+      deltaSeconds: 1.0,
+    });
+    expect(lightGrind?.impact.side).toBe('left');
+    expect(heavyGrind?.impact.severity ?? 0).toBeGreaterThan(lightGrind?.impact.severity ?? 0);
+    expect(heavyGrind?.dragDecelMs2 ?? 0).toBeGreaterThan(lightGrind?.dragDecelMs2 ?? 0);
+
+    // Facing left (-1) pinned to top/far curb (-1) grinds the RIGHT flank.
+    const leftFacingGrind = computeCurbGrindImpact({
+      velocityMs: -25,
+      facing: -1,
+      curbDirection: -1,
+      pushForceFactor: 1.2,
+      deltaSeconds: 1.0,
+    });
+    expect(leftFacingGrind?.impact.side).toBe('right');
   });
 });
