@@ -391,6 +391,34 @@ export class DrivingSfx {
     }
   }
 
+  private resolveIgnitionStartProfile(
+    enginePitch: number,
+    engineGain: number,
+    sampleKeyOverride?: string,
+  ): {
+    rate: number;
+    gain: number;
+    keyGain: number;
+    startClipKey: string;
+    startDurationS: number;
+    crankBodyS: number;
+  } {
+    const rate =
+      sampleKeyOverride !== undefined
+        ? Math.min(1.15, Math.max(0.85, 0.92 + enginePitch * 0.08))
+        : Math.min(1.25, Math.max(0.76, enginePitch));
+    const gain = Math.min(1.22, Math.max(0.72, engineGain * 0.96));
+    const keyGain = Math.min(0.65, Math.max(0.42, engineGain * 0.53));
+    const startClipKey =
+      sampleKeyOverride !== undefined && getDecodedSfxBuffer(this.scene, sampleKeyOverride) !== null
+        ? sampleKeyOverride
+        : 'engine_start';
+    const startBuf = getDecodedSfxBuffer(this.scene, startClipKey);
+    const startDurationS = startBuf !== null ? startBuf.duration / rate : 1.5;
+    const crankBodyS = Math.min(0.65, startDurationS * 0.38);
+    return { rate, gain, keyGain, startClipKey, startDurationS, crankBodyS };
+  }
+
   /**
    * Play the original ignition key sound (`key_on_01.wav`) first, then the engine-specific
    * ignition crank + fire-up (`start_01.wav` / `engine_start`) right after the key finishes.
@@ -408,29 +436,21 @@ export class DrivingSfx {
     }
     const ctx = this.ctx!;
     const bus = this.masterBus!;
-    const rate = sampleKeyOverride !== undefined
-      ? Math.min(1.15, Math.max(0.85, 0.92 + enginePitch * 0.08))
-      : Math.min(1.25, Math.max(0.76, enginePitch));
-    const gain = Math.min(1.22, Math.max(0.72, engineGain * 0.96));
+    const { rate, gain, keyGain, startClipKey, startDurationS, crankBodyS } =
+      this.resolveIgnitionStartProfile(enginePitch, engineGain, sampleKeyOverride);
 
-    // 1. Ignition key sound right at t = 0
-    const playedKey = this.oneShots.play(ctx, bus, 'key_on', {
-      gain: Math.min(0.65, Math.max(0.42, engineGain * 0.53)),
-      rate: 1.0,
-    });
-    const keyBuf = playedKey ? getDecodedSfxBuffer(this.scene, 'key_on') : null;
-    const crankDelayS = keyBuf !== null ? keyBuf.duration : playedKey ? 0.62 : 0;
+    // 1. Ignition key sound right at t = 0 (skip if a crank attempt just played it)
+    let crankDelayS = 0;
+    if (this.engineStartSampleLockS <= 0.05) {
+      const playedKey = this.oneShots.play(ctx, bus, 'key_on', {
+        gain: keyGain,
+        rate: 1.0,
+      });
+      const keyBuf = playedKey ? getDecodedSfxBuffer(this.scene, 'key_on') : null;
+      crankDelayS = keyBuf !== null ? keyBuf.duration : playedKey ? 0.62 : 0;
+    }
 
     // 2. Engine starter crank + catch immediately after the key sound finishes, then tight handoff
-    const startClipKey =
-      sampleKeyOverride !== undefined && getDecodedSfxBuffer(this.scene, sampleKeyOverride) !== null
-        ? sampleKeyOverride
-        : 'engine_start';
-    const startBuf = getDecodedSfxBuffer(this.scene, startClipKey);
-    const startDurationS = startBuf !== null ? startBuf.duration / rate : 1.5;
-
-    // Crossfade into live engine stems right as the starter catches (~38% into clip, capped at 0.65s)
-    const crankBodyS = Math.min(0.65, startDurationS * 0.38);
     const tailCrossfadeS = Math.min(0.5, Math.max(0.28, startDurationS - crankBodyS));
     const played = this.oneShots.play(ctx, bus, startClipKey, {
       gain,
@@ -449,6 +469,48 @@ export class DrivingSfx {
       fadeInSeconds: tailCrossfadeS,
       totalSeconds: crankDelayS + startDurationS,
     };
+  }
+
+  /**
+   * Play ignition key-on (`key_on_01.wav`) followed by ONLY the starter-crank portion of
+   * `engine_start` (truncated before fire-up) when a damaged/malfunctioned engine cranks
+   * without immediately catching. Returns the total cooldown duration in seconds so rapid
+   * key spam never overlaps the audio.
+   */
+  triggerEngineCrank(
+    enginePitch = 1,
+    engineGain = 1,
+    sampleKeyOverride?: string,
+  ): number {
+    if (this.destroyed || this.masterLevel <= 0.001 || !this.ensureGraph()) {
+      return 0.75;
+    }
+    const ctx = this.ctx!;
+    const bus = this.masterBus!;
+    const { rate, gain, keyGain, startClipKey, crankBodyS } =
+      this.resolveIgnitionStartProfile(enginePitch, engineGain, sampleKeyOverride);
+
+    const playedKey = this.oneShots.play(ctx, bus, 'key_on', {
+      gain: keyGain,
+      rate: 1.0,
+    });
+    const keyBuf = playedKey ? getDecodedSfxBuffer(this.scene, 'key_on') : null;
+    const crankDelayS = keyBuf !== null ? keyBuf.duration : playedKey ? 0.62 : 0;
+
+    // Truncate right before the engine catch so a failed crank sounds like starter turnover only.
+    const crankOnlyS = Math.max(0.45, crankBodyS);
+    const playedCrank = this.oneShots.play(ctx, bus, startClipKey, {
+      gain: gain * 0.92,
+      rate: rate * 0.94,
+      delayS: crankDelayS,
+      maxDurationS: crankOnlyS,
+      fadeOutS: Math.min(0.16, crankOnlyS * 0.35),
+    });
+
+    const lockS = playedCrank ? crankDelayS + crankOnlyS : crankDelayS + 0.45;
+    this.engineStartSampleLockS = Math.max(this.engineStartSampleLockS, lockS);
+    // Add a short cooldown buffer so spamming G waits cleanly for the crank to finish.
+    return lockS + 0.18;
   }
 
   /**
@@ -758,52 +820,59 @@ export class DrivingSfx {
     gain.gain.setValueAtTime(0, now + 0.265);
   }
 
-  /** Play a brief low sputter when the engine stalls (layered with real engine_stop). */
+  /**
+   * Play a low mechanical sputter/cough when the engine stalls or dies from damage/impact.
+   * Deliberately omits `'engine_stop'` (key-off), which is reserved for intentional key shut-off.
+   */
   triggerStall(enginePitch = 1): void {
     if (this.destroyed || this.masterLevel <= 0.001 || !this.ensureGraph()) return;
+    if (this.impactTone === null) return;
     const ctx = this.ctx!;
     const pitch = Math.min(1.3, Math.max(0.7, enginePitch));
-    this.oneShots.play(ctx, this.masterBus!, 'engine_stop', {
-      gain: 0.6,
-      rate: 0.85 * pitch,
-      cutoffHz: 2600,
-    });
-    if (this.impactTone === null) return;
     const now = ctx.currentTime;
     const { osc, filter, gain } = this.impactTone;
 
     osc.type = 'sawtooth';
     osc.frequency.cancelScheduledValues(now);
-    osc.frequency.setValueAtTime(78 * pitch, now);
-    osc.frequency.exponentialRampToValueAtTime(32 * pitch, now + 0.18);
-    filter.frequency.setValueAtTime(200, now);
+    osc.frequency.setValueAtTime(84 * pitch, now);
+    osc.frequency.exponentialRampToValueAtTime(46 * pitch, now + 0.1);
+    osc.frequency.setValueAtTime(58 * pitch, now + 0.12);
+    osc.frequency.exponentialRampToValueAtTime(26 * pitch, now + 0.28);
+    filter.frequency.setValueAtTime(240, now);
 
     gain.gain.cancelScheduledValues(now);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.09, now + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.19);
-    gain.gain.setValueAtTime(0, now + 0.2);
+    gain.gain.linearRampToValueAtTime(0.14, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.025, now + 0.1);
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.13);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.29);
+    gain.gain.setValueAtTime(0, now + 0.3);
   }
 
   /** Play an immediate randomized real car crash impact scaled by severity (`0..1`). */
-  triggerCollision(severity: number): void {
+  triggerCollision(
+    severity: number,
+    options: { isSide?: boolean; scrapeSpeedMs?: number } = {},
+  ): void {
     if (this.destroyed || this.masterLevel <= 0.001 || !this.ensureGraph()) return;
     const ctx = this.ctx!;
     const now = ctx.currentTime;
     const mag = clamp01(severity);
     if (mag < 0.04) return;
+    const isSide = options.isSide === true;
+    const scrapeFactor = isSide ? clamp01((options.scrapeSpeedMs ?? 0) / 18) : 0;
 
     const playedRealCrash = this.oneShots.playRandom(ctx, this.masterBus!, 'crash', CRASH_CLIPS, {
-      gain: Math.min(1.42, 0.54 + mag * 0.82),
-      rate: 0.94 + mag * 0.14,
-      pitchJitter: 0.05,
-      ...(mag < 0.45 ? { cutoffHz: 4800 + mag * 9000 } : {}),
+      gain: Math.min(1.42, (isSide ? 0.48 : 0.54) + mag * (isSide ? 0.72 : 0.82)),
+      rate: (isSide ? 1.04 : 0.94) + mag * 0.14,
+      pitchJitter: 0.06,
+      ...(mag < 0.45 ? { cutoffHz: (isSide ? 5400 : 4800) + mag * 9000 } : {}),
     });
 
     if (!playedRealCrash) {
       this.oneShots.play(ctx, this.masterBus!, 'shift_clunk', {
         gain: (0.4 + mag * 0.6) * 0.85,
-        rate: 0.65 + mag * 0.2,
+        rate: (isSide ? 0.8 : 0.65) + mag * 0.2,
         cutoffHz: 2200 + mag * 3500,
       });
     }
@@ -814,9 +883,9 @@ export class DrivingSfx {
       const thumpScale = playedRealCrash ? 0.55 : 1.0;
       osc.type = 'triangle';
       osc.frequency.cancelScheduledValues(now);
-      osc.frequency.setValueAtTime(110 + mag * 32, now);
-      osc.frequency.exponentialRampToValueAtTime(34, now + 0.15);
-      filter.frequency.setValueAtTime(280, now);
+      osc.frequency.setValueAtTime((isSide ? 128 : 110) + mag * 32, now);
+      osc.frequency.exponentialRampToValueAtTime(isSide ? 46 : 34, now + 0.15);
+      filter.frequency.setValueAtTime(isSide ? 360 : 280, now);
       gain.gain.cancelScheduledValues(now);
       gain.gain.setValueAtTime(0.0001, now);
       gain.gain.linearRampToValueAtTime((0.14 + mag * 0.2) * thumpScale, now + 0.006);
@@ -824,14 +893,24 @@ export class DrivingSfx {
       gain.gain.setValueAtTime(0, now + 0.17);
     }
 
-    if (!playedRealCrash && this.impactNoise !== null) {
+    // Metallic sheet-metal scrape burst on side-swipes (or noise fallback when no crash sample loaded).
+    if ((isSide || !playedRealCrash) && this.impactNoise !== null) {
       const { filter, gain } = this.impactNoise;
-      filter.frequency.setValueAtTime(780 + mag * 600, now);
+      const scrapeHz = isSide ? 1650 + scrapeFactor * 1850 + mag * 650 : 780 + mag * 600;
+      const scrapeDur = isSide ? 0.18 + scrapeFactor * 0.24 + mag * 0.08 : 0.14 + mag * 0.08;
+      const scrapeGain = isSide
+        ? 0.08 + mag * 0.16 + scrapeFactor * 0.14
+        : 0.09 + mag * 0.2;
+      filter.frequency.cancelScheduledValues(now);
+      filter.frequency.setValueAtTime(scrapeHz, now);
+      if (isSide) {
+        filter.frequency.exponentialRampToValueAtTime(Math.max(600, scrapeHz * 0.55), now + scrapeDur);
+      }
       gain.gain.cancelScheduledValues(now);
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(0.09 + mag * 0.2, now + 0.006);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14 + mag * 0.08);
-      gain.gain.setValueAtTime(0, now + 0.23);
+      gain.gain.linearRampToValueAtTime(scrapeGain, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + scrapeDur);
+      gain.gain.setValueAtTime(0, now + scrapeDur + 0.01);
     }
   }
 

@@ -114,6 +114,10 @@ export interface VehicleLightState {
   brakeLights: boolean;
   /** Underglow, which is on whenever it is fitted and the player wants it. */
   underglow: boolean;
+  /** Optical output multiplier `0..1` for the headlight lens/beam (reduced by headlight damage). */
+  headlightIntensity?: number;
+  /** Optical output multiplier `0..1` for the taillight/brake lens (reduced by taillight damage). */
+  taillightIntensity?: number;
 }
 
 /**
@@ -270,15 +274,6 @@ export class VehicleView {
     brakeLights: false,
     underglow: true,
   };
-  /**
-   * How sooty the car is, `0..1`.
-   *
-   * The whole of cosmetic damage. There are no dent or scratch sprites, deliberately:
-   * every one of them would have to be authored again for every body kit and every
-   * future car, and a scuffed, darkened, smoking car reads as "that went badly" from
-   * across the screen in a way a two-pixel dent never would.
-   */
-  private soot = 0;
   private visible = true;
   private headlightBeam: HeadlightBeamProfile | null = null;
   private headlightHighBeam: HeadlightBeamProfile | null = null;
@@ -629,52 +624,38 @@ export class VehicleView {
   }
 
   /**
-   * Apply the world's ambient light, and how battered the car is.
+   * Apply the world's ambient light to the vehicle.
    *
-   * Vehicles were not ambient-lit at all before this: a car drove through midnight at
-   * full daylight brightness while every building around it darkened. Paint and ambient
-   * are pre-multiplied into one tint per layer rather than fighting over the single
-   * tint channel Phaser gives an `Image` — which is why the two arrive together here
-   * instead of through separate setters that would each overwrite the other.
+   * Paint and ambient are pre-multiplied into one tint per layer rather than fighting
+   * over the single tint channel Phaser gives an `Image`.
    */
-  setLighting(ambientTint: number, soot: number): void {
-    const clampedSoot = soot < 0 ? 0 : soot > 1 ? 1 : soot;
-    if (ambientTint === this.ambientTint && clampedSoot === this.soot) return;
-    const lightChanged = ambientTint !== this.ambientTint;
+  setLighting(ambientTint: number): void {
+    if (ambientTint === this.ambientTint) return;
     this.ambientTint = ambientTint;
-    this.soot = clampedSoot;
     this.applyTints();
-    // The hour decides how hard a lit lens may be pushed, so moving it re-runs the
-    // lamps as well. Guarded on the light alone: soot does not dim a headlight.
-    if (lightChanged) this.applyLights();
+    // The hour decides how hard a lit lens may be pushed, so moving it re-runs the lamps.
+    this.applyLights();
   }
 
   setLights(lights: VehicleLightState): void {
     const highBeams = lights.headlights && lights.highBeams === true;
+    const headlightIntensity = lights.headlightIntensity ?? 1;
+    const taillightIntensity = lights.taillightIntensity ?? 1;
     if (
       lights.headlights === this.lights.headlights &&
       highBeams === (this.lights.highBeams === true) &&
       lights.brakeLights === this.lights.brakeLights &&
-      lights.underglow === this.lights.underglow
+      lights.underglow === this.lights.underglow &&
+      headlightIntensity === (this.lights.headlightIntensity ?? 1) &&
+      taillightIntensity === (this.lights.taillightIntensity ?? 1)
     ) {
       return;
     }
-    this.lights = { ...lights, highBeams };
+    this.lights = { ...lights, highBeams, headlightIntensity, taillightIntensity };
     this.applyLights();
   }
 
   private applyTints(): void {
-    /*
-     * Soot darkens toward the deepest ink step rather than toward black, for the same
-     * reason the palette's own outline ramp never reaches black: a true black hole in a
-     * pixel-art frame reads as a missing sprite, not as a dirty car.
-     */
-    const sootFloor = paletteTint('ink_02');
-    const sootTint = multiplyTint(
-      NO_TINT,
-      lerpTint(NO_TINT, sootFloor, this.soot * SOOT_MAX_DARKENING),
-    );
-
     this.applyShadowAlpha();
     /*
      * The backdrop and the cabin take the ambient light like everything else. They are
@@ -685,12 +666,10 @@ export class VehicleView {
     this.cabin?.setTint(multiplyTint(NO_TINT, this.ambientTint));
     for (const occupant of this.occupants) occupant.setTint(multiplyTint(NO_TINT, this.ambientTint));
     /*
-     * The rims take exactly what an untinted panel takes: the world's light and the soot
-     * on the car, and no paint — a wheel has its own finish and is never the body colour.
-     * They are tinted here rather than in `WheelView` so there is one expression of "what
-     * colour is this car right now" instead of two that can drift apart.
+     * The rims take exactly what an untinted panel takes: the world's light and no paint
+     * — a wheel has its own finish and is never the body colour.
      */
-    this.wheels?.setTint(multiplyTint(multiplyTint(NO_TINT, this.ambientTint), sootTint));
+    this.wheels?.setTint(multiplyTint(NO_TINT, this.ambientTint));
 
     for (const layer of this.layers) {
       /*
@@ -724,7 +703,7 @@ export class VehicleView {
           : layer.tintable
             ? this.paintTint
             : NO_TINT;
-      layer.image.setTint(multiplyTint(multiplyTint(base, this.ambientTint), sootTint));
+      layer.image.setTint(multiplyTint(base, this.ambientTint));
     }
   }
 
@@ -768,15 +747,19 @@ export class VehicleView {
     }
   }
 
-  /** How brightly the lens in this slot is glowing, `0` when it is not lit at all. */
+  /** How brightly the lens in this slot is glowing, `0` when it is not lit or smashed. */
   private lampGlow(slot: PartSlot | null): number {
     if (slot === 'headlight') {
       if (!this.lights.headlights) return 0;
-      return this.lights.highBeams === true ? LAMP_GLOW.headlightHigh : LAMP_GLOW.headlight;
+      const intensity = this.lights.headlightIntensity ?? 1;
+      if (intensity <= 0.001) return 0;
+      return (this.lights.highBeams === true ? LAMP_GLOW.headlightHigh : LAMP_GLOW.headlight) * intensity;
     }
     if (slot === 'taillight') {
-      if (this.lights.brakeLights) return LAMP_GLOW.taillightBrake;
-      return this.lights.headlights ? LAMP_GLOW.taillightMarker : 0;
+      const intensity = this.lights.taillightIntensity ?? 1;
+      if (intensity <= 0.001) return 0;
+      if (this.lights.brakeLights) return LAMP_GLOW.taillightBrake * intensity;
+      return this.lights.headlights ? LAMP_GLOW.taillightMarker * intensity : 0;
     }
     return 0;
   }
@@ -921,6 +904,11 @@ export class VehicleView {
     return this.build.spriteLayers;
   }
 
+  /** Adjust overall visual opacity (used for temporary collision-test ghost vehicles). */
+  setAlpha(alpha: number): void {
+    this.container.setAlpha(alpha);
+  }
+
   destroy(): void {
     for (const layer of this.layers) {
       layer.image.destroy();
@@ -934,25 +922,6 @@ export class VehicleView {
     this.shadow?.destroy();
     this.container.destroy();
   }
-}
-
-/**
- * How far soot is allowed to darken a car at total cosmetic ruin.
- *
- * Short of the ink step it is heading for. A completely black car would lose its
- * silhouette against a night street, and the point of the effect is that the car still
- * reads as *your* car, only in a worse state.
- */
-const SOOT_MAX_DARKENING = 0.55;
-
-/** Blend two packed RGB tints. Used only for soot, which is a darkening, not a light. */
-function lerpTint(from: number, to: number, t: number): number {
-  const mix = (shift: number): number => {
-    const a = (from >> shift) & 0xff;
-    const b = (to >> shift) & 0xff;
-    return Math.round(a + (b - a) * t) & 0xff;
-  };
-  return (mix(16) << 16) | (mix(8) << 8) | mix(0);
 }
 
 /** The asset id of one part's artwork on one vehicle. Re-exported for `preload`. */

@@ -45,6 +45,7 @@ import { StemBankPlayer } from './stem-bank-player.js';
 /** Discrete one-shot audio events accumulated across fixed physics ticks for this frame. */
 export interface VehicleAudioEvents {
   engineStarted?: boolean;
+  engineCrankAttempted?: boolean;
   engineStopped?: boolean;
   carstasyLanded?: boolean;
   shiftGrade?: ShiftGrade | null;
@@ -55,6 +56,8 @@ export interface VehicleAudioEvents {
   blowOff?: boolean;
   stalled?: boolean;
   collisionSeverity?: number;
+  collisionIsSide?: boolean;
+  collisionScrapeSpeedMs?: number;
 }
 
 /** Everything the director reads. One object, so each family takes the slice it needs. */
@@ -374,6 +377,17 @@ export class VehicleAudio {
           this.shutdownTailTotalS = stopDurationS;
           this.ignitionBusyRemainingS = Math.max(this.ignitionBusyRemainingS, stopDurationS);
         }
+      } else if (sources.events?.engineCrankAttempted) {
+        const activeBank =
+          this.activeBankId !== null ? this.catalog.banks[this.activeBankId] : undefined;
+        const startKey =
+          activeBank?.startFile !== undefined ? bankStartCacheKey(activeBank.bankId) : undefined;
+        const crankBusyS = this.sfx.triggerEngineCrank(
+          engineFam.pitchScale,
+          engineFam.gain,
+          startKey,
+        );
+        this.ignitionBusyRemainingS = Math.max(this.ignitionBusyRemainingS, Math.max(crankBusyS, 0.85));
       }
     }
 
@@ -579,7 +593,12 @@ export class VehicleAudio {
         this.sfx.triggerStall(engineFam.pitchScale);
       }
       if ((events.collisionSeverity ?? 0) > 0.04) {
-        this.sfx.triggerCollision(events.collisionSeverity ?? 0);
+        this.sfx.triggerCollision(events.collisionSeverity ?? 0, {
+          ...(events.collisionIsSide === true ? { isSide: true } : {}),
+          ...(events.collisionScrapeSpeedMs !== undefined
+            ? { scrapeSpeedMs: events.collisionScrapeSpeedMs }
+            : {}),
+        });
       }
     }
 
