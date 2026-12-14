@@ -604,7 +604,8 @@ export const REFERENCE_AIR_TEMPERATURE_C = 20;
 export const ABSOLUTE_ZERO_C = -273.15;
 
 /**
- * The most drag a vehicle can shed by sitting directly in another's wake (§38).
+ * The most drag a vehicle can shed by sitting directly in one same-size vehicle's
+ * wake (§38).
  *
  * Real slipstreaming is worth rather more than this at racing speeds, but a large
  * number turns every race into a rubber band: the car behind always closes, and
@@ -614,30 +615,74 @@ export const ABSOLUTE_ZERO_C = -273.15;
 export const SLIPSTREAM_MAX_DRAG_REDUCTION = 0.4;
 
 /**
- * How far back a wake reaches, in leading-vehicle body lengths.
+ * Hard ceiling on drag reduction in a multi-car drafting train or behind a much
+ * larger vehicle (e.g. a sedan tucked into a truck's wake).
+ */
+export const SLIPSTREAM_CHAIN_MAX_DRAG_REDUCTION = 0.52;
+
+/**
+ * Diminishing weight applied to each additional aligned wake in a drafting train
+ * (second-strongest wake counts at `w`, third at `w^2`, etc.).
+ */
+export const SLIPSTREAM_CHAIN_SECONDARY_WEIGHT = 0.25;
+
+/**
+ * Maximum drag reduction a leading vehicle gains when a follower sits tightly behind
+ * its rear bumper, filling its low-pressure rear wake ("wake fill" / tandem draft).
+ */
+export const SLIPSTREAM_WAKE_FILL_MAX_DRAG_REDUCTION = 0.12;
+
+/**
+ * Bumper-to-bumper reach behind a leader where a trailing car can fill its rear wake,
+ * in leading-vehicle body lengths. Only triggers when a follower is tucked tightly
+ * behind the bumper (~1 car length).
+ */
+export const SLIPSTREAM_WAKE_FILL_RANGE_BODY_LENGTHS = 1.0;
+
+/**
+ * How far back a wake reaches bumper-to-bumper, in leading-vehicle body lengths.
  *
  * Expressed in body lengths rather than metres because a truck leaves a far bigger
  * hole in the air than a hatchback, and a fixed distance would have made drafting
  * behind an articulated lorry worth exactly as much as drafting behind a Kei car.
  */
-export const SLIPSTREAM_RANGE_BODY_LENGTHS = 5;
+export const SLIPSTREAM_RANGE_BODY_LENGTHS = 4.5;
 
 /**
  * How close two vehicles must be across the road to count as in line, metres.
  *
- * A wake is a tube of still air behind a car, not a field. Two cars in adjacent lanes
- * are side by side, and neither is in the other's.
+ * Matched to `VEHICLE_LATERAL_EXTENT_M` (0.62 m) with a tiny wake-edge margin so
+ * pulling out to overtake drops the car cleanly into fresh air rather than drafting
+ * from nearly a full lane over.
  */
-export const SLIPSTREAM_LATERAL_TOLERANCE_M = 1.1;
+export const SLIPSTREAM_LATERAL_TOLERANCE_M = 0.65;
 
 /**
  * Speed below which slipstream stops mattering, m/s.
  *
  * Drag scales with the square of speed, so at town pace there is almost nothing to
- * save. The floor exists so that a queue of cars crawling in traffic does not quietly
- * hand the back of it a physics advantage.
+ * save. Applied to both leader and follower so a crawling car cannot project a
+ * highway-speed wake.
  */
 export const SLIPSTREAM_MIN_SPEED_MS = 12;
+
+/**
+ * Bounds on the `leader.dragAreaM2 / follower.dragAreaM2` wake-strength multiplier.
+ *
+ * A boxy truck shelters a sleek sedan more than a compact shelters a truck, while
+ * clamping prevents extreme ratios from breaking balance.
+ */
+export const SLIPSTREAM_DRAG_AREA_SCALE_MIN = 0.7;
+export const SLIPSTREAM_DRAG_AREA_SCALE_MAX = 1.3;
+
+/**
+ * Fraction of ram-air cooling lost per unit of slipstream drag reduction ("dirty air").
+ *
+ * Sitting tight in another car's hot wake trims radiator and brake duct airflow
+ * (~14% less ram-air cooling at 0.40 drag cut), so prolonged drafting warms the
+ * engine and brakes faster.
+ */
+export const SLIPSTREAM_COOLING_LOSS_RATIO = 0.35;
 
 // ---------------------------------------------------------------------------
 // Vehicle sprite contract

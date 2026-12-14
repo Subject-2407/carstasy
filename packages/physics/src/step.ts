@@ -31,6 +31,7 @@ import {
   FIXED_TIMESTEP_SECONDS,
   GRAVITY_MS2,
   REFERENCE_AIR_TEMPERATURE_C,
+  SLIPSTREAM_COOLING_LOSS_RATIO,
   airDensityTorqueFactor,
 } from '@carstasy/game-data';
 import { clamp01, normalizeZero } from '@carstasy/utilities';
@@ -1502,11 +1503,16 @@ export function stepVehicle(
     boostHeatW(model.induction, state.boostBar),
     nitrous.heatW,
   );
+  // Dirty air in a leader's wake trims ram-air cooling to the radiator and brake ducts.
+  const coolingAirflowMs =
+    Math.abs(state.velocityMs) *
+    Math.max(0, 1 - clamp01(slipstreamFraction) * SLIPSTREAM_COOLING_LOSS_RATIO);
+
   state.engineTemperatureC = stepEngineTemperature(model.thermal, {
     temperatureC: state.engineTemperatureC,
     heatW: engineHeatWatts,
     ambientC: ambientTemperatureC,
-    speedMs: state.velocityMs,
+    speedMs: coolingAirflowMs,
     deltaSeconds: dt,
   });
 
@@ -1521,7 +1527,7 @@ export function stepVehicle(
     state.brakeTemperatureC,
     brakeHeatWatts,
     ambientTemperatureC,
-    state.velocityMs,
+    coolingAirflowMs,
     dt,
   );
 

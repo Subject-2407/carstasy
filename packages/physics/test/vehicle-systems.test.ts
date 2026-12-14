@@ -14,6 +14,9 @@ import {
   FIXED_TIMESTEP_SECONDS,
   PART_CATALOGUE,
   REFERENCE_AIR_TEMPERATURE_C,
+  SLIPSTREAM_CHAIN_MAX_DRAG_REDUCTION,
+  SLIPSTREAM_LATERAL_TOLERANCE_M,
+  SLIPSTREAM_MAX_DRAG_REDUCTION,
   VEHICLE_SEDAN_001 as model,
   createInitialPartStates,
   deriveVehicleDamageFromParts,
@@ -49,7 +52,11 @@ import {
 } from '../src/degradation.js';
 import { ImpactSide } from '../src/collision.js';
 import { isEngineMalfunctioned } from '../src/engine.js';
-import { bestSlipstreamFraction, computeSlipstreamFraction } from '../src/slipstream.js';
+import {
+  bestSlipstreamFraction,
+  computeSlipstreamFraction,
+  computeWakeFillFraction,
+} from '../src/slipstream.js';
 
 const DT = FIXED_TIMESTEP_SECONDS;
 const DRY = { ...DRY_ASPHALT_ENVIRONMENT };
@@ -817,39 +824,117 @@ describe('damage', () => {
 describe('slipstream', () => {
   const follower = { positionM: 0, lateralM: 0, velocityMs: 40, bodyLengthM: 4.88 };
 
-  it('shelters a car tucked in directly behind another', () => {
-    const fraction = computeSlipstreamFraction(follower, { positionM: 8, lateralM: 0, velocityMs: 40, bodyLengthM: 4.88 });
-    expect(fraction).toBeGreaterThan(0);
+  it('shelters a car tucked in directly behind another, reaching max drag cut bumper-to-bumper', () => {
+    const close = computeSlipstreamFraction(follower, {
+      positionM: 4.88,
+      lateralM: 0,
+      velocityMs: 40,
+      bodyLengthM: 4.88,
+    });
+    expect(close).toBeCloseTo(SLIPSTREAM_MAX_DRAG_REDUCTION, 6);
+
+    const mid = computeSlipstreamFraction(follower, {
+      positionM: 12,
+      lateralM: 0,
+      velocityMs: 40,
+      bodyLengthM: 4.88,
+    });
+    expect(mid).toBeGreaterThan(0);
+    expect(mid).toBeLessThan(close);
   });
 
-  it('gives nothing to a car in the next lane, or too far back, or too slow', () => {
-    expect(computeSlipstreamFraction(follower, { positionM: 8, lateralM: 2, velocityMs: 40, bodyLengthM: 4.88 })).toBe(0);
-    expect(computeSlipstreamFraction(follower, { positionM: 200, lateralM: 0, velocityMs: 40, bodyLengthM: 4.88 })).toBe(0);
-    expect(computeSlipstreamFraction({ ...follower, velocityMs: 5 }, { positionM: 8, lateralM: 0, velocityMs: 5, bodyLengthM: 4.88 })).toBe(0);
+  it('gives nothing when side-by-side, outside lateral tolerance, too far back, or too slow', () => {
+    // Side-by-side (centre slightly ahead, but bumpers overlap laterally/longitudinally)
+    expect(
+      computeSlipstreamFraction(follower, { positionM: 2, lateralM: 0.4, velocityMs: 40, bodyLengthM: 4.88 }),
+    ).toBe(0);
+    // Just outside tight lateral tolerance (pulling out to pass drops into clean air)
+    expect(
+      computeSlipstreamFraction(follower, {
+        positionM: 8,
+        lateralM: SLIPSTREAM_LATERAL_TOLERANCE_M + 0.05,
+        velocityMs: 40,
+        bodyLengthM: 4.88,
+      }),
+    ).toBe(0);
+    // Too far back
+    expect(
+      computeSlipstreamFraction(follower, { positionM: 200, lateralM: 0, velocityMs: 40, bodyLengthM: 4.88 }),
+    ).toBe(0);
+    // Follower too slow
+    expect(
+      computeSlipstreamFraction(
+        { ...follower, velocityMs: 5 },
+        { positionM: 8, lateralM: 0, velocityMs: 40, bodyLengthM: 4.88 },
+      ),
+    ).toBe(0);
+    // Leader crawling — cannot project a highway-speed wake
+    expect(
+      computeSlipstreamFraction(follower, { positionM: 8, lateralM: 0, velocityMs: 2, bodyLengthM: 4.88 }),
+    ).toBe(0);
   });
 
   it('gives nothing behind a car coming the other way', () => {
-    expect(computeSlipstreamFraction(follower, { positionM: 8, lateralM: 0, velocityMs: -40, bodyLengthM: 4.88 })).toBe(0);
+    expect(
+      computeSlipstreamFraction(follower, { positionM: 8, lateralM: 0, velocityMs: -40, bodyLengthM: 4.88 }),
+    ).toBe(0);
   });
 
-  it('takes the best wake, never the sum of them', () => {
-    // Wakes do not stack: a car in a train of three is in one hole in the air, and adding
-    // them would make a queue of traffic accelerate itself.
-    const leaders = [
-      { positionM: 8, lateralM: 0, velocityMs: 40, bodyLengthM: 4.88 },
-      { positionM: 14, lateralM: 0, velocityMs: 40, bodyLengthM: 4.88 },
-    ];
-    const best = bestSlipstreamFraction(follower, leaders);
-    expect(best).toBe(Math.max(...leaders.map((l) => computeSlipstreamFraction(follower, l))));
+  it('scales wake strength by leader vs follower dragAreaM2 when provided', () => {
+    const behindSedan = computeSlipstreamFraction(
+      { ...follower, dragAreaM2: 0.65 },
+      { positionM: 10, lateralM: 0, velocityMs: 40, bodyLengthM: 4.88, dragAreaM2: 0.65 },
+    );
+    const behindTruck = computeSlipstreamFraction(
+      { ...follower, dragAreaM2: 0.65 },
+      { positionM: 10, lateralM: 0, velocityMs: 40, bodyLengthM: 4.88, dragAreaM2: 1.5 },
+    );
+    const truckBehindCompact = computeSlipstreamFraction(
+      { ...follower, dragAreaM2: 1.5 },
+      { positionM: 10, lateralM: 0, velocityMs: 40, bodyLengthM: 4.88, dragAreaM2: 0.55 },
+    );
+    expect(behindTruck).toBeGreaterThan(behindSedan);
+    expect(truckBehindCompact).toBeLessThan(behindSedan);
   });
 
-  it('actually makes the sheltered car quicker', () => {
-    const alone = run(createVehicleSimState(model, { gear: 6, clutchEngagement: 1, velocityMs: 45 }), { throttle: 1 }, 300);
-    const drafting = run(createVehicleSimState(model, { gear: 6, clutchEngagement: 1, velocityMs: 45 }), { throttle: 1 }, 300, {
+  it('chains wakes with diminishing returns in a multi-car train, strictly below linear sum and capped', () => {
+    const car2 = { positionM: 8, lateralM: 0, velocityMs: 40, bodyLengthM: 4.88 };
+    const car1 = { positionM: 15, lateralM: 0, velocityMs: 40, bodyLengthM: 4.88 };
+    const w2 = computeSlipstreamFraction(follower, car2);
+    const w1 = computeSlipstreamFraction(follower, car1);
+    const chained = bestSlipstreamFraction(follower, [car2, car1]);
+
+    expect(chained).toBeGreaterThan(Math.max(w1, w2));
+    expect(chained).toBeLessThan(w1 + w2);
+    expect(chained).toBeLessThanOrEqual(SLIPSTREAM_CHAIN_MAX_DRAG_REDUCTION);
+  });
+
+  it('gives a leading car modest rear wake-fill when a follower tucks in closely behind', () => {
+    const leader = { positionM: 10, lateralM: 0, velocityMs: 40, bodyLengthM: 4.88 };
+    const closeTail = { positionM: 3, lateralM: 0, velocityMs: 40, bodyLengthM: 4.88 };
+    const farTail = { positionM: -20, lateralM: 0, velocityMs: 40, bodyLengthM: 4.88 };
+
+    const fill = computeWakeFillFraction(leader, closeTail);
+    expect(fill).toBeGreaterThan(0);
+    expect(fill).toBeLessThan(0.15);
+    expect(computeWakeFillFraction(leader, farTail)).toBe(0);
+    expect(bestSlipstreamFraction(leader, [closeTail])).toBeCloseTo(fill, 6);
+  });
+
+  it('actually makes the sheltered car quicker and warms the engine slightly faster in dirty air', () => {
+    const start = createVehicleSimState(model, {
+      gear: 6,
+      clutchEngagement: 1,
+      velocityMs: 45,
+      engineTemperatureC: model.thermal.engineOperatingC,
+    });
+    const alone = run(start, { throttle: 1 }, 300);
+    const drafting = run(start, { throttle: 1 }, 300, {
       ...DRY,
       slipstreamFraction: 0.4,
     });
     expect(drafting.state.velocityMs).toBeGreaterThan(alone.state.velocityMs);
+    expect(drafting.state.engineTemperatureC).toBeGreaterThan(alone.state.engineTemperatureC);
   });
 });
 

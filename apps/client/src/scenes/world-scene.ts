@@ -2056,6 +2056,7 @@ export class WorldScene extends Phaser.Scene {
       lateralM: instance.owned.state.lateralM,
       velocityMs: instance.owned.state.velocityMs,
       bodyLengthM: instance.owned.simModel.chassis.bodyLengthM,
+      dragAreaM2: instance.owned.simModel.chassis.dragAreaM2,
     };
     const others = this.vehicles
       .filter((other) => other !== instance)
@@ -2064,6 +2065,7 @@ export class WorldScene extends Phaser.Scene {
         lateralM: other.owned.state.lateralM,
         velocityMs: other.owned.state.velocityMs,
         bodyLengthM: other.owned.simModel.chassis.bodyLengthM,
+        dragAreaM2: other.owned.simModel.chassis.dragAreaM2,
       }));
     return bestSlipstreamFraction(follower, others);
   }
