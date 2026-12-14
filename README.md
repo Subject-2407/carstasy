@@ -18,7 +18,16 @@
 A 2D side-view pixel-art open-world driving game built with TypeScript, Phaser 3, and Web Audio. Drive, walk, own and customize modular vehicles, and explore stylized real-world regions running on their real local time and weather with manual transmission and clutch control as a core skill mechanic.
 
 ## Preview
-![Preview](preview/demo.png)
+
+<p align="center">
+  <img src="preview/venice_1.png" alt="Venice, Los Angeles" width="100%" />
+  <br />
+  <sub><b>Venice, Los Angeles</b></sub>
+</p>
+
+| <img src="preview/venice_3.png" alt="Venice, Los Angeles" width="100%" /> | <img src="preview/los_angeles_2.png" alt="Hollywood, Los Angeles" width="100%" /> |
+| :---: | :---: |
+| <sub><b>Venice, Los Angeles</b></sub> | <sub><b>Hollywood, Los Angeles</b></sub> |
 
 ## Workspace Layout
 
