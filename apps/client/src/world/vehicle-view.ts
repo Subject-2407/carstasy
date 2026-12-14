@@ -303,6 +303,14 @@ export class VehicleView {
     this.assemble();
   }
 
+  /**
+   * The car's own root display container (panels, cabin, occupant, wheels, lamp glows —
+   * excluding the ground shadow, which remains on the road).
+   */
+  get displayContainer(): Phaser.GameObjects.Container {
+    return this.container;
+  }
+
   /** Build the layer stack. Called on construction and whenever the parts change. */
   private assemble(): void {
     for (const layer of this.layers) {

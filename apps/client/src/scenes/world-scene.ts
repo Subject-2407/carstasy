@@ -3417,36 +3417,6 @@ export class WorldScene extends Phaser.Scene {
     this.vignette.setVisible(settings.vignette);
     this.vignette.update(screenView, floorY, inside ? 0 : view.wind, deltaSeconds);
 
-    const ridden = this.riddenVehicle();
-    const surface = renderSurface();
-    const focusCamera: CameraSnapshot = inside
-      ? { targetX: scrollX, targetY: 0, scrollX, scrollY: 0 }
-      : { targetX: view.targetX, targetY: 0, scrollX: view.scrollX, scrollY: 0 };
-    const carFocusPos = localPositionOnCamera(
-      { xM: target.positionM, lateralM: 0, altitudeM: target.altitudeM },
-      focusCamera,
-    );
-    this.cameraPostFx.update({
-      view: screenView,
-      surfaceW: surface.width,
-      surfaceH: surface.height,
-      presentationScale: computePresentationScale(
-        surface.displayWidth,
-        surface.width,
-        typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
-      ),
-      hudTopPx: floorY,
-      horizonY: this.skyHorizonPx(),
-      groundY: this.groundY,
-      velocityMs: target.velocityMs,
-      carFocusX: carFocusPos.x - scrollX,
-      carFocusY: target.screenYPx ?? floorY * 0.75,
-      motionBlur: settings.motionBlur,
-      edgeSmoothing: settings.edgeSmoothing,
-      carstasyActive:
-        ridden !== null && this.shiftCoaching.isCarstasyActive(ridden.owned.state.carstasyRewardSeconds),
-      inside,
-    });
     if (this.vehicleFoley !== null) {
       this.vehicleFoley.setMasterLevel(effectiveSfxGain(getPlayerSettings()));
       const shakeFactor = inside ? 0 : Math.min(1, Math.hypot(view.shakeX, view.shakeY) / 10);
@@ -3550,6 +3520,48 @@ export class WorldScene extends Phaser.Scene {
     this.renderWorldItems(view, deltaSeconds);
     this.updateVehicleAudio(deltaSeconds);
     this.renderPrompt(deltaSeconds);
+
+    // Run camera PostFX last so `gameplay.container` and `focusCar` are in their final
+    // frame positions for the pixel-exact occlusion-aware car mask.
+    const ridden = isRiding(this.avatar.state) ? this.riddenVehicle() : null;
+    const surface = renderSurface();
+    const carFocusPos = localPositionOnCamera(
+      { xM: target.positionM, lateralM: 0, altitudeM: target.altitudeM },
+      entityCamera,
+    );
+    const focusCarSprite = ridden?.owned.build.model.sprite ?? null;
+    this.cameraPostFx.update({
+      view: screenView,
+      surfaceW: surface.width,
+      surfaceH: surface.height,
+      presentationScale: computePresentationScale(
+        surface.displayWidth,
+        surface.width,
+        typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+      ),
+      hudTopPx: floorY,
+      horizonY: this.skyHorizonPx(),
+      groundY: this.groundY,
+      velocityMs: target.velocityMs,
+      carFocusX: carFocusPos.x - scrollX,
+      carFocusY: target.screenYPx ?? floorY * 0.75,
+      motionBlur: settings.motionBlur,
+      edgeSmoothing: settings.edgeSmoothing,
+      carstasyActive:
+        ridden !== null && this.shiftCoaching.isCarstasyActive(ridden.owned.state.carstasyRewardSeconds),
+      inside,
+      gameplayContainer: inside ? null : (this.parallax.view('gameplay')?.container ?? null),
+      focusCar:
+        ridden !== null && focusCarSprite !== null
+          ? {
+              container: ridden.view.displayContainer,
+              canvasWidth: focusCarSprite.canvasWidth,
+              canvasHeight: focusCarSprite.canvasHeight,
+              originX: focusCarSprite.origin.x,
+              originY: focusCarSprite.origin.y,
+            }
+          : null,
+    });
   }
 
   /**

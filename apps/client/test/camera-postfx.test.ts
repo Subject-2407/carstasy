@@ -6,13 +6,16 @@ import {
   MOTION_BLUR_CARSTASY_BOOST,
   MOTION_BLUR_FULL_SPEED_MS,
   MOTION_BLUR_MAX_PX,
+  MOTION_BLUR_MASK_MIN_PX,
   MOTION_BLUR_MIN_SPEED_MS,
+  computeCarMaskRectUv,
   computeEdgeSmoothingStrength,
   computeFocusUv,
   computeMotionBlurPx,
   computePresentationScale,
   isFractionalPresentationScale,
   layoutYToGlV,
+  shouldUpdateCarMask,
   shouldUseSmoothMinification,
 } from '../src/world/camera-postfx-math.js';
 
@@ -92,5 +95,50 @@ describe('camera-postfx-math', () => {
     const horizonV = layoutYToGlV(240, { zoom: 1, viewX: 0, viewY: 0 }, 1080);
     const groundV = layoutYToGlV(700, { zoom: 1, viewX: 0, viewY: 0 }, 1080);
     expect(horizonV).toBeGreaterThan(groundV);
+  });
+
+  it('updates the pixel-exact car mask only outdoors, in a car, and above the blur threshold', () => {
+    expect(shouldUpdateCarMask(0, false, true)).toBe(false);
+    expect(shouldUpdateCarMask(MOTION_BLUR_MASK_MIN_PX, false, true)).toBe(false);
+    expect(shouldUpdateCarMask(5, true, true)).toBe(false);
+    expect(shouldUpdateCarMask(5, false, false)).toBe(false);
+    expect(shouldUpdateCarMask(MOTION_BLUR_MASK_MIN_PX + 0.1, false, true)).toBe(true);
+    expect(shouldUpdateCarMask(-8, false, true)).toBe(true);
+  });
+
+  it('maps the car sprite canvas rect into WebGL bottom-up UVs across zoom and pan', () => {
+    // 512x256 sedan canvas with origin (256, 224) placed at layout (960, 724) at 1x zoom.
+    const rect1x = computeCarMaskRectUv(
+      960,
+      724,
+      512,
+      256,
+      256,
+      224,
+      { zoom: 1, viewX: 0, viewY: 0 },
+      1920,
+      1080,
+    );
+    // left = 704, right = 1216; top = 500, bottom = 756.
+    expect(rect1x.uMin).toBeCloseTo(704 / 1920, 5);
+    expect(rect1x.uMax).toBeCloseTo(1216 / 1920, 5);
+    expect(rect1x.vTop).toBeCloseTo(1 - 500 / 1080, 5);
+    expect(rect1x.vBottom).toBeCloseTo(1 - 756 / 1080, 5);
+    expect(rect1x.vTop).toBeGreaterThan(rect1x.vBottom);
+
+    // At 2x zoom, the rect covers twice the UV span.
+    const rect2x = computeCarMaskRectUv(
+      960,
+      724,
+      512,
+      256,
+      256,
+      224,
+      { zoom: 2, viewX: 480, viewY: 270 },
+      1920,
+      1080,
+    );
+    expect(rect2x.uMax - rect2x.uMin).toBeCloseTo((rect1x.uMax - rect1x.uMin) * 2, 5);
+    expect(rect2x.vTop - rect2x.vBottom).toBeCloseTo((rect1x.vTop - rect1x.vBottom) * 2, 5);
   });
 });
