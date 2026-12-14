@@ -487,3 +487,117 @@ describe('resolveGroundPlaneCollision (avatar vs vehicle)', () => {
     expect(resolveGroundPlaneCollision(avatar, parked).collided).toBe(false);
   });
 });
+
+describe('side-to-side vehicle collisions', () => {
+  it('separates laterally without teleporting horizontally and imparts lateral knockback', () => {
+    const a = car({ positionM: 10, lateralM: 0, velocityMs: 25, lateralVelocityMs: 3.5, facing: Facing.Right });
+    const b = car({ positionM: 10.2, lateralM: 0.55, velocityMs: 18, lateralVelocityMs: 0, facing: Facing.Right });
+
+    const res = resolveVehicleCollision(a, b);
+    expect(res.collided).toBe(true);
+    expect(res.isSideCollision).toBe(true);
+    // Zero horizontal teleport!
+    expect(res.separationA).toBe(0);
+    expect(res.separationB).toBe(0);
+    // Separated purely along lateralM.
+    expect(res.separationLateralA).toBeLessThan(0);
+    expect(res.separationLateralB).toBeGreaterThan(0);
+    // Lateral shove bounces A back and shoves B away.
+    expect(res.lateralVelocityA).toBeLessThan(3.5);
+    expect(res.lateralVelocityB).toBeGreaterThan(1.0);
+    // Scrape friction slows the faster car and nudges the slower one.
+    expect(res.velocityA).toBeLessThan(25);
+    expect(res.velocityB).toBeGreaterThan(18);
+    // Facing right: B is at larger lateralM (near/right side of A), A is on far/left side of B.
+    expect(res.impactA?.side).toBe(ImpactSide.Right);
+    expect(res.impactB?.side).toBe(ImpactSide.Left);
+    expect(res.impactA?.severity ?? 0).toBeGreaterThan(0.1);
+  });
+
+  it('flips left/right impact side accurately when a vehicle faces left', () => {
+    const a = car({ positionM: 10, lateralM: 0, velocityMs: -20, lateralVelocityMs: 3.0, facing: Facing.Left });
+    const b = car({ positionM: 10, lateralM: 0.55, velocityMs: -20, lateralVelocityMs: 0, facing: Facing.Left });
+
+    const res = resolveVehicleCollision(a, b);
+    expect(res.isSideCollision).toBe(true);
+    // Facing left: near side (+lateralM) is the vehicle's LEFT flank; far side (-lateralM) is RIGHT.
+    expect(res.impactA?.side).toBe(ImpactSide.Left);
+    expect(res.impactB?.side).toBe(ImpactSide.Right);
+  });
+
+  it('accounts for vehicle weight and planted-tyre grip so an idle car is not easily pushed sideways', () => {
+    const moving = car({ positionM: 10, lateralM: 0, velocityMs: 18, lateralVelocityMs: 2.2, massKg: 1500 });
+    const parked = car({ positionM: 10, lateralM: 0.55, velocityMs: 0, lateralVelocityMs: 0, massKg: 1500 });
+
+    const vsParked = resolveVehicleCollision(moving, parked);
+    expect(vsParked.isSideCollision).toBe(true);
+    // Parked car stays anchored on its planted tyres; moving car takes the separation and stays gentle in severity.
+    expect(vsParked.separationLateralB).toBe(0);
+    expect(vsParked.separationLateralA).toBeLessThan(0);
+    expect(vsParked.lateralVelocityB).toBe(0);
+    expect(vsParked.velocityB).toBe(0);
+    expect(vsParked.impactA?.severity ?? 0).toBeLessThan(0.2);
+
+    // Heavier moving vehicle shoves a lighter moving vehicle much harder than the reverse.
+    const heavy = car({ positionM: 10, lateralM: 0, velocityMs: 20, lateralVelocityMs: 3.5, massKg: 3500 });
+    const light = car({ positionM: 10, lateralM: 0.55, velocityMs: 20, lateralVelocityMs: 0, massKg: 1100 });
+    const heavyHitsLight = resolveVehicleCollision(heavy, light);
+    expect(heavyHitsLight.lateralVelocityB).toBeGreaterThan(1.5);
+    expect(heavyHitsLight.lateralVelocityB).toBeLessThanOrEqual(3.2);
+    expect(Math.abs(heavyHitsLight.separationLateralB)).toBeGreaterThan(
+      Math.abs(heavyHitsLight.separationLateralA) * 2.5,
+    );
+    expect(heavyHitsLight.impactB?.severity ?? 0).toBeGreaterThan(heavyHitsLight.impactA?.severity ?? 0);
+
+    // At equal mass, the car pulling harder with more drive traction & speed wins the side shove.
+    const strong = car({
+      positionM: 10,
+      lateralM: 0,
+      velocityMs: 35,
+      lateralVelocityMs: 2.5,
+      tractionForceN: 8000,
+      massKg: 1500,
+    });
+    const weak = car({
+      positionM: 10,
+      lateralM: 0.55,
+      velocityMs: 12,
+      lateralVelocityMs: -2.5,
+      tractionForceN: 0,
+      massKg: 1500,
+    });
+    const powerBattle = resolveVehicleCollision(strong, weak);
+    expect(Math.abs(powerBattle.separationLateralB)).toBeGreaterThan(
+      Math.abs(powerBattle.separationLateralA),
+    );
+    expect(powerBattle.lateralVelocityB).toBeGreaterThan(Math.abs(powerBattle.lateralVelocityA));
+
+    // Better tyre/surface grip, lower CG, and aero downforce help hold the lane against a bald/tall rival.
+    const planted = car({
+      positionM: 10,
+      lateralM: 0,
+      velocityMs: 35,
+      lateralVelocityMs: 2.0,
+      gripCoefficient: 1.4,
+      cgHeightM: 0.42,
+      aeroDownforceN: 3500,
+      massKg: 1500,
+    });
+    const slippery = car({
+      positionM: 10,
+      lateralM: 0.55,
+      velocityMs: 35,
+      lateralVelocityMs: -2.0,
+      gripCoefficient: 0.45,
+      cgHeightM: 0.72,
+      aeroDownforceN: 0,
+      massKg: 1500,
+    });
+    const gripBattle = resolveVehicleCollision(planted, slippery);
+    expect(Math.abs(gripBattle.separationLateralB)).toBeGreaterThan(
+      Math.abs(gripBattle.separationLateralA) * 2.5,
+    );
+    expect(gripBattle.lateralVelocityA).toBeGreaterThan(0);
+    expect(gripBattle.lateralVelocityB).toBeGreaterThan(gripBattle.lateralVelocityA);
+  });
+});
