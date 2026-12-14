@@ -502,9 +502,9 @@ describe('side-to-side vehicle collisions', () => {
     // Separated purely along lateralM.
     expect(res.separationLateralA).toBeLessThan(0);
     expect(res.separationLateralB).toBeGreaterThan(0);
-    // Lateral shove bounces A back and shoves B away.
+    // Lateral shove bounces A back and shoves B away (resisted by B's straight-line tyre tracking).
     expect(res.lateralVelocityA).toBeLessThan(3.5);
-    expect(res.lateralVelocityB).toBeGreaterThan(1.0);
+    expect(res.lateralVelocityB).toBeGreaterThan(0.3);
     // Scrape friction slows the faster car and nudges the slower one.
     expect(res.velocityA).toBeLessThan(25);
     expect(res.velocityB).toBeGreaterThan(18);
@@ -538,14 +538,14 @@ describe('side-to-side vehicle collisions', () => {
     expect(vsParked.velocityB).toBe(0);
     expect(vsParked.impactA?.severity ?? 0).toBeLessThan(0.2);
 
-    // Heavier moving vehicle shoves a lighter moving vehicle much harder than the reverse.
+    // Heavier moving vehicle shoves a lighter straight-tracking vehicle much harder than the reverse.
     const heavy = car({ positionM: 10, lateralM: 0, velocityMs: 20, lateralVelocityMs: 3.5, massKg: 3500 });
     const light = car({ positionM: 10, lateralM: 0.55, velocityMs: 20, lateralVelocityMs: 0, massKg: 1100 });
     const heavyHitsLight = resolveVehicleCollision(heavy, light);
-    expect(heavyHitsLight.lateralVelocityB).toBeGreaterThan(1.5);
-    expect(heavyHitsLight.lateralVelocityB).toBeLessThanOrEqual(3.2);
+    expect(heavyHitsLight.lateralVelocityB).toBeGreaterThan(1.0);
+    expect(heavyHitsLight.lateralVelocityB).toBeLessThanOrEqual(2.6);
     expect(Math.abs(heavyHitsLight.separationLateralB)).toBeGreaterThan(
-      Math.abs(heavyHitsLight.separationLateralA) * 2.5,
+      Math.abs(heavyHitsLight.separationLateralA) * 1.8,
     );
     expect(heavyHitsLight.impactB?.severity ?? 0).toBeGreaterThan(heavyHitsLight.impactA?.severity ?? 0);
 

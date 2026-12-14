@@ -458,7 +458,10 @@ export function resolveVehicleCollision(
       const slowGrip = Math.max(0, 1 - absV / 8);
       const speedStability = Math.min(0.35, absV / 40);
       const powerAuthority = Math.min(0.4, Math.abs(body.tractionForceN ?? 0) / 12000);
-      return (1 + slowGrip * slowGrip * 9 + speedStability + powerAuthority) * grip * cg;
+      // A car tracking straight down its lane has rolling tyre cornering stiffness
+      // resisting sideways displacement (heavier than a car already sliding, lighter than parked).
+      const trackingBoost = Math.abs(body.lateralVelocityMs ?? 0) < 0.35 ? 1.55 : 1.0;
+      return (1 + slowGrip * slowGrip * 9 + speedStability + powerAuthority) * grip * cg * trackingBoost;
     };
     const effMassA = effectivePlantedMass(a) * lateralResistanceFactor(a);
     const effMassB = effectivePlantedMass(b) * lateralResistanceFactor(b);
@@ -507,14 +510,27 @@ export function resolveVehicleCollision(
       const rawDeltaA = latImpulse * invEffMassA * latDir;
       const rawDeltaB = -latImpulse * invEffMassB * latDir;
       if (bothMoving) {
-        const tyreScrubDamping = 0.62;
+        const tyreScrubDamping = 0.58;
         const maxSlideMs = 2.6;
-        nextLatVelA = normalizeZero(
-          Math.max(-maxSlideMs, Math.min(maxSlideMs, (latVelA + rawDeltaA) * tyreScrubDamping)),
-        );
-        nextLatVelB = normalizeZero(
-          Math.max(-maxSlideMs, Math.min(maxSlideMs, (latVelB + rawDeltaB) * tyreScrubDamping)),
-        );
+        // Rolling tyre cornering-stiffness threshold resists gentle rubs on a car
+        // tracking straight in its lane, so pushing it sideways takes real shove force.
+        const applyRollingTrackingResistance = (
+          initialLatVel: number,
+          rawPostLatVel: number,
+          body: CollisionBody,
+        ): number => {
+          const damped = rawPostLatVel * tyreScrubDamping;
+          if (Math.abs(initialLatVel) >= 0.35) {
+            return normalizeZero(Math.max(-maxSlideMs, Math.min(maxSlideMs, damped)));
+          }
+          const trackThreshold = 0.65 * gripFactorOf(body);
+          const mag = Math.abs(damped);
+          if (mag <= trackThreshold) return 0;
+          const reduced = Math.sign(damped) * (mag - trackThreshold * 0.65);
+          return normalizeZero(Math.max(-maxSlideMs, Math.min(maxSlideMs, reduced)));
+        };
+        nextLatVelA = applyRollingTrackingResistance(latVelA, latVelA + rawDeltaA, a);
+        nextLatVelB = applyRollingTrackingResistance(latVelB, latVelB + rawDeltaB, b);
       } else {
         // One car is parked: the moving striker rebounds while the parked target resists via grip.
         nextLatVelA = aParked
