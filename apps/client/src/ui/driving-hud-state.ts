@@ -96,6 +96,10 @@ export interface DrivingHudSnapshot {
   peakSlipRatio: number;
   /** Active vehicle headlight mode (`off`, `low`, `high`). */
   headlightMode: HeadlightMode;
+  /** Engine mechanical health (`0..1`, `1` = healthy, `0` = completely malfunctioned). */
+  engineHealth: number;
+  /** True when engine damage has reached total malfunction (cannot catch on starter). */
+  engineMalfunctioned: boolean;
   /** Active animated shift-grade popup above the HUD bar, or `null` when idle. */
   shiftFeedback: ShiftFeedbackPopup | null;
   banner: HudBanner;
@@ -303,6 +307,9 @@ export class ShiftCoachingTracker {
   }
 }
 
+/** Engine health below which the HUD indicator and banner warn of critical engine condition. */
+export const ENGINE_CRITICAL_HEALTH_THRESHOLD = 0.3;
+
 export interface BannerInputs {
   revLimiterLatched: boolean;
   engineRunning: boolean;
@@ -312,12 +319,22 @@ export interface BannerInputs {
   overheatStartC: number;
   brakeTemperatureC: number;
   brakeFadeStartC: number;
+  engineHealth?: number;
+  engineMalfunctioned?: boolean;
 }
 
 /** Pick the single highest-priority vehicle status alert for the bottom HUD line. */
 export function resolveDrivingBanner(input: BannerInputs): HudBanner {
+  if (input.engineMalfunctioned === true) {
+    return { text: 'ENGINE MALFUNCTION!', tone: 'bad' };
+  }
+
   if (input.engineRunning && input.revLimiterLatched) {
     return { text: '!! REDLINE !!', tone: 'bad' };
+  }
+
+  if (input.engineHealth !== undefined && input.engineHealth < ENGINE_CRITICAL_HEALTH_THRESHOLD) {
+    return { text: 'ENGINE CRITICAL!', tone: 'bad' };
   }
 
   if (input.engineTemperatureC >= input.overheatStartC) {

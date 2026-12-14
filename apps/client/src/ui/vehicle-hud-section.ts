@@ -15,6 +15,8 @@
 import { getVehicleBrand } from '@carstasy/game-data';
 import type { PlayerState, VehicleId, VehicleModel } from '@carstasy/shared-types';
 import {
+  engineCondition,
+  isEngineMalfunctioned,
   powerbandShiftWindow,
   transmissionHasClutchPedal,
   type StepTelemetry,
@@ -87,6 +89,9 @@ function computeSnapshot(sources: VehicleHudSources): DrivingHudSnapshot | null 
       ? buildShiftFeedbackPopup(heldFeedback)
       : null;
 
+  const engineHealth = engineCondition(model.engine);
+  const engineMalfunctioned = isEngineMalfunctioned(model.engine);
+
   const revLimiterActive = state.revLimiterLatched || state.gearHitRevLimiter;
   const banner: HudBanner = resolveDrivingBanner({
     revLimiterLatched: revLimiterActive,
@@ -97,6 +102,8 @@ function computeSnapshot(sources: VehicleHudSources): DrivingHudSnapshot | null 
     overheatStartC: model.thermal.engineDerateStartC,
     brakeTemperatureC: state.brakeTemperatureC,
     brakeFadeStartC: model.thermal.brakeFadeStartC,
+    engineHealth,
+    engineMalfunctioned,
   });
 
   return {
@@ -147,6 +154,8 @@ function computeSnapshot(sources: VehicleHudSources): DrivingHudSnapshot | null 
     slipRatio: state.slipRatio,
     peakSlipRatio: model.tyres.peakSlipRatio,
     headlightMode: sources.getHeadlightMode?.() ?? 'off',
+    engineHealth,
+    engineMalfunctioned,
     shiftFeedback,
     banner,
   };
@@ -177,7 +186,6 @@ function buildLines(sources: VehicleHudSources): string[] {
     const vitals: string[] = [
       formatSpeed(state.velocityMs, settings.speedUnit),
       `${Math.round(state.engineRpm).toString().padStart(4, ' ')} RPM`,
-      `FUEL ${Math.round(snapshot.fuelFraction * 100).toString().padStart(3, ' ')}%`,
       `${Math.round(state.engineTemperatureC).toString().padStart(3, ' ')}C`,
     ];
     if (snapshot.peakBoostBar > 0) {

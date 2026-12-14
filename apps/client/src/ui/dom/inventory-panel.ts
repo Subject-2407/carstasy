@@ -28,8 +28,10 @@ import {
   getPartKit,
   getPartSlotInfo,
   hasPart,
+  partConditionLabel,
   partConditionOf,
   resolvePartDisplayName,
+  resolvePartSideDamage,
 } from '@carstasy/game-data';
 import type { PartSlot, PartState, VehicleSetup } from '@carstasy/shared-types';
 import { Meter, Panel, el } from './overlay.js';
@@ -491,20 +493,30 @@ export class InventoryPanel {
     const wrap = el('div', 'cst-part-status');
 
     if (info.damageSubsystem !== undefined) {
-      const damage = Math.max(0, Math.min(1, state?.damage ?? 0));
-      const healthPct = Math.round((1 - damage) * 100);
-      const condition = partConditionOf(damage);
-      const tone =
-        condition === 'healthy'
-          ? 'cst-chip--good'
-          : condition === 'worn'
-            ? 'cst-chip--warn'
-            : 'cst-chip--bad';
-      const label =
-        damage <= 0.005
-          ? '100% healthy'
-          : `${healthPct}% (${Math.round(damage * 100)}% dmg · ${condition})`;
-      wrap.append(el('span', `cst-chip ${tone}`, label));
+      const makeDamageChip = (dmgValue: number, prefix = ''): HTMLSpanElement => {
+        const damage = Math.max(0, Math.min(1, dmgValue));
+        const healthPct = Math.round((1 - damage) * 100);
+        const condition = partConditionOf(damage);
+        const conditionText = partConditionLabel(slot, damage);
+        const tone =
+          condition === 'healthy'
+            ? 'cst-chip--good'
+            : condition === 'worn'
+              ? 'cst-chip--warn'
+              : 'cst-chip--bad';
+        const label =
+          damage <= 0.005
+            ? `${prefix}100% ${conditionText}`
+            : `${prefix}${healthPct}% (${Math.round(damage * 100)}% dmg · ${conditionText})`;
+        return el('span', `cst-chip ${tone}`, label);
+      };
+
+      if (info.bilateral === true) {
+        const sides = resolvePartSideDamage(state);
+        wrap.append(makeDamageChip(sides.left, 'L: '), makeDamageChip(sides.right, 'R: '));
+      } else {
+        wrap.append(makeDamageChip(state?.damage ?? 0));
+      }
     }
 
     if (info.thermalSubsystem !== undefined) {

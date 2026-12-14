@@ -76,7 +76,18 @@ export function engineStartPrompt(
   gear: GearIndex,
   transmissionMode: TransmissionMode,
   canStall: boolean,
+  engineMalfunctioned = false,
+  exitBinding?: string,
 ): PromptContent {
+  if (engineMalfunctioned) {
+    return {
+      kind: 'vehicle',
+      binding: exitBinding ?? binding,
+      action: exitBinding !== undefined ? 'GET OUT' : 'ENGINE DEAD',
+      subject: exitBinding !== undefined ? '- ENGINE MALFUNCTIONED (REPAIR NEEDED)' : '- REPAIR NEEDED',
+      urgent: true,
+    };
+  }
   if (transmissionMode === 'auto' || !canStall) {
     return { kind: 'vehicle', binding, action: 'START', subject: 'ENGINE', urgent: true };
   }
