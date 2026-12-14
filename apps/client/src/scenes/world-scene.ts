@@ -2661,7 +2661,7 @@ export class WorldScene extends Phaser.Scene {
       } else if (isCruiseGhost) {
         const cruiseRaw: InputFrame = {
           ...NEUTRAL_INPUT_FRAME,
-          throttle: 0.72,
+          throttle: 1.0,
           startEngine: !vehicle.owned.state.engineRunning,
         };
         vehicleFrame = this.ghostAutoTransmission.apply(
