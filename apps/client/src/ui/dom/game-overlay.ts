@@ -14,7 +14,7 @@
  * uses and one only its author knows about — the request was for a menu, and a menu is
  * a thing you can find by looking.
  *
- * The keyboard bindings that do exist are `C`, `I`, `P`, `T` and `M` (camera mode), and all are deliberately not
+ * The keyboard bindings that do exist are `M`, `I`, `P`, `T` and `C` (camera mode), and all are deliberately not
  * `InputManager` actions: they are not rebindable player controls, they are the same
  * kind of developer affordance as the time keys, and routing them through the binding
  * system would have put them in the controls menu as though they were driving inputs.
@@ -46,14 +46,13 @@ const CAMERA_MODE_HINTS: Readonly<Record<CameraMode, string>> = Object.freeze({
 const FREE_LOOK_HINT = 'Free look: the view leans toward the mouse, wheel zooms. Hold right mouse to look.';
 
 /** Cycles the camera mode, like the toolbar button. */
-const CAMERA_KEY = 'KeyM';
+const CAMERA_KEY = 'KeyC';
 
 /** Keys the overlay claims for itself. Not rebindable, and deliberately so. */
 type PanelName = 'avatar' | 'inventory' | 'spawn' | 'teleport' | 'settings' | 'controls' | 'debug';
 
 const TOGGLE_KEYS: Readonly<Record<string, PanelName>> = Object.freeze({
-  // C for character: what the player looks like.
-  KeyC: 'avatar',
+  KeyM: 'avatar',
   KeyI: 'inventory',
   KeyP: 'spawn',
   KeyT: 'teleport',
@@ -184,7 +183,7 @@ export class GameOverlay {
   private showCameraMode(): void {
     const mode = this.context.cameraMode();
     this.cameraButton.textContent = `Camera: ${CAMERA_MODE_LABELS[mode]}`;
-    this.cameraButton.title = `${CAMERA_MODE_HINTS[mode]} (M to cycle)`;
+    this.cameraButton.title = `${CAMERA_MODE_HINTS[mode]} (C to cycle)`;
   }
 
   /** Say something briefly. Routed through here so panels do not each own a toast. */
