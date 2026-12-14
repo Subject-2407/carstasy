@@ -3,8 +3,10 @@ import { LANE_SPACING_M, NATIVE_HEIGHT, PIXELS_PER_METER } from '@carstasy/game-
 import {
   DEPTH_BIAS,
   GROUND_SCREEN_Y,
+  ROAD_LIGHT_POOL_DEPTH,
   depthFor,
   groundScreenYFor,
+  groundSurfaceDepthFor,
   interpolatePose,
   localPosition,
   localPositionOnCamera,
@@ -117,6 +119,21 @@ describe('depth is lateral position', () => {
     expect(depthFor(laneY, DEPTH_BIAS.entity)).toBeGreaterThan(
       depthFor(laneY, DEPTH_BIAS.marking),
     );
+  });
+
+  it('places road light pools above all kerbs/lanes and below standing objects', () => {
+    // Even the nearest lane/kerb/sidewalk sorts under road light reflections so kerbs never block them.
+    for (const surfaceM of [-3, 0, LANE_SPACING_M, LANE_SPACING_M * 6, 8.5]) {
+      expect(groundSurfaceDepthFor(surfaceM, DEPTH_BIAS.surface)).toBeGreaterThan(0);
+      expect(ROAD_LIGHT_POOL_DEPTH).toBeGreaterThan(
+        groundSurfaceDepthFor(surfaceM, DEPTH_BIAS.kerb + 2),
+      );
+    }
+    // Standing objects (buildings, streetlights, car shadows, cars) always draw above road reflections.
+    expect(depthFor(-4, DEPTH_BIAS.building)).toBeGreaterThan(ROAD_LIGHT_POOL_DEPTH);
+    expect(depthFor(-2, DEPTH_BIAS.prop)).toBeGreaterThan(ROAD_LIGHT_POOL_DEPTH);
+    expect(depthFor(0, DEPTH_BIAS.shadow)).toBeGreaterThan(ROAD_LIGHT_POOL_DEPTH);
+    expect(depthFor(0, DEPTH_BIAS.entity)).toBeGreaterThan(ROAD_LIGHT_POOL_DEPTH);
   });
 });
 

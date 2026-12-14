@@ -22,6 +22,7 @@ import {
 } from '@carstasy/physics';
 import { metresPerSecondToKph, metresPerSecondToMph } from '@carstasy/utilities';
 import { getPlayerSettings, type SpeedUnit } from '../game/player-settings.js';
+import type { HeadlightMode } from '../world/headlight-state.js';
 import { labelled, registerDebugSection } from './debug-hud.js';
 import {
   buildShiftFeedbackPopup,
@@ -56,6 +57,8 @@ export interface VehicleHudSources {
   getHeldShiftFeedback?: () => HeldShiftFeedback | null;
   /** True only while a true hidden Carstasy surge is active. */
   isCarstasyActive?: () => boolean;
+  /** Effective headlight mode for the currently described vehicle (`off`, `low`, `high`). */
+  getHeadlightMode?: () => HeadlightMode;
 }
 
 function formatSpeed(speedMs: number, unit: SpeedUnit): string {
@@ -143,6 +146,7 @@ function computeSnapshot(sources: VehicleHudSources): DrivingHudSnapshot | null 
       state.slipRatio > model.tyres.peakSlipRatio * 1.15,
     slipRatio: state.slipRatio,
     peakSlipRatio: model.tyres.peakSlipRatio,
+    headlightMode: sources.getHeadlightMode?.() ?? 'off',
     shiftFeedback,
     banner,
   };

@@ -109,6 +109,8 @@ function multiplyTint(a: number, b: number): number {
 /** Which of a vehicle's lamps are lit right now. */
 export interface VehicleLightState {
   headlights: boolean;
+  /** True when high-beam headlights are active (implies `headlights` is on). */
+  highBeams?: boolean;
   brakeLights: boolean;
   /** Underglow, which is on whenever it is fitted and the player wants it. */
   underglow: boolean;
@@ -174,7 +176,8 @@ const LAMP_SLOTS: ReadonlySet<PartSlot> = new Set<PartSlot>(['headlight', 'taill
  * car in front is slowing down, and they have to be told apart at a glance.
  */
 const LAMP_GLOW = Object.freeze({
-  headlight: 0.9,
+  headlight: 0.82,
+  headlightHigh: 1,
   /** Tail lamps as running lights: lit, but not shouting. */
   taillightMarker: 0.35,
   taillightBrake: 1,
@@ -263,6 +266,7 @@ export class VehicleView {
   private ambientTint = NO_TINT;
   private lights: VehicleLightState = {
     headlights: false,
+    highBeams: false,
     brakeLights: false,
     underglow: true,
   };
@@ -277,6 +281,7 @@ export class VehicleView {
   private soot = 0;
   private visible = true;
   private headlightBeam: HeadlightBeamProfile | null = null;
+  private headlightHighBeam: HeadlightBeamProfile | null = null;
   private turnTransition: TurnTransitionState | null = null;
   private pendingTurnApexBurst = false;
   private appliedBodyOffsetY = 0;
@@ -447,14 +452,23 @@ export class VehicleView {
     }
 
     const headlightLayer = this.layers.find((layer) => layer.slot === 'headlight');
+    const headlightFallback = {
+      x: this.headlightOffsetPx.x,
+      y: this.headlightOffsetPx.y - this.bodyDropPx,
+    };
     this.headlightBeam = ensureHeadlightBeamForTexture(
       this.scene,
       headlightLayer?.textureKey ?? null,
       sprite.origin,
-      {
-        x: this.headlightOffsetPx.x,
-        y: this.headlightOffsetPx.y - this.bodyDropPx,
-      },
+      headlightFallback,
+      'low',
+    );
+    this.headlightHighBeam = ensureHeadlightBeamForTexture(
+      this.scene,
+      headlightLayer?.textureKey ?? null,
+      sprite.origin,
+      headlightFallback,
+      'high',
     );
 
     this.applyTints();
@@ -628,14 +642,16 @@ export class VehicleView {
   }
 
   setLights(lights: VehicleLightState): void {
+    const highBeams = lights.headlights && lights.highBeams === true;
     if (
       lights.headlights === this.lights.headlights &&
+      highBeams === (this.lights.highBeams === true) &&
       lights.brakeLights === this.lights.brakeLights &&
       lights.underglow === this.lights.underglow
     ) {
       return;
     }
-    this.lights = { ...lights };
+    this.lights = { ...lights, highBeams };
     this.applyLights();
   }
 
@@ -675,7 +691,15 @@ export class VehicleView {
        * never by a condition someone has to remember to update when a new glowing thing
        * is added to the catalogue.
        */
-      layer.glow?.clearTint();
+      // Emissive artwork and a lamp's additive glow are exempt from ambient darkening.
+      // Custom aftermarket/factory headlight colours tint the headlight's additive lens glow.
+      if (layer.glow !== null) {
+        if (layer.slot === 'headlight' && this.build.headlightColourPaletteId !== 'light_head_03') {
+          layer.glow.setTint(this.headlightTint);
+        } else {
+          layer.glow.clearTint();
+        }
+      }
       if (layer.emissive) {
         layer.image.clearTint();
         continue;
@@ -738,7 +762,10 @@ export class VehicleView {
 
   /** How brightly the lens in this slot is glowing, `0` when it is not lit at all. */
   private lampGlow(slot: PartSlot | null): number {
-    if (slot === 'headlight') return this.lights.headlights ? LAMP_GLOW.headlight : 0;
+    if (slot === 'headlight') {
+      if (!this.lights.headlights) return 0;
+      return this.lights.highBeams === true ? LAMP_GLOW.headlightHigh : LAMP_GLOW.headlight;
+    }
     if (slot === 'taillight') {
       if (this.lights.brakeLights) return LAMP_GLOW.taillightBrake;
       return this.lights.headlights ? LAMP_GLOW.taillightMarker : 0;
@@ -776,19 +803,34 @@ export class VehicleView {
     return { x: Math.round(sprite.canvasWidth * 0.3), y: -Math.round(sprite.canvasHeight * 0.24) + this.bodyDropPx };
   }
 
-  /** Sprite-derived headlight beam texture and anchor adjusted for current ride height. */
+  /** Sprite-derived headlight beam texture and anchor adjusted for current ride height & beam mode. */
   get headlightBeamProfile(): HeadlightBeamProfile {
+    const high = this.lights.highBeams === true;
+    const cached = high ? this.headlightHighBeam : this.headlightBeam;
     const base =
-      this.headlightBeam ??
-      ensureHeadlightBeamForTexture(this.scene, null, this.build.model.sprite.origin, {
-        x: this.headlightOffsetPx.x,
-        y: this.headlightOffsetPx.y - this.bodyDropPx,
-      });
+      cached ??
+      ensureHeadlightBeamForTexture(
+        this.scene,
+        null,
+        this.build.model.sprite.origin,
+        {
+          x: this.headlightOffsetPx.x,
+          y: this.headlightOffsetPx.y - this.bodyDropPx,
+        },
+        high ? 'high' : 'low',
+      );
     return {
       ...base,
       anchorOffsetPx: {
         x: base.anchorOffsetPx.x,
         y: base.anchorOffsetPx.y + this.bodyDropPx,
+      },
+      lensGlow: {
+        ...base.lensGlow,
+        offsetPx: {
+          x: base.lensGlow.offsetPx.x,
+          y: base.lensGlow.offsetPx.y + this.bodyDropPx,
+        },
       },
     };
   }
@@ -814,6 +856,14 @@ export class VehicleView {
   /** Current lamp state, read by `DrivingVfx` to drive headlamp cones and brake road glow. */
   get lightState(): Readonly<VehicleLightState> {
     return this.lights;
+  }
+
+  /**
+   * Resolved 0xRRGGBB tint for this vehicle's headlights (from fitted headlight part or
+   * factory model spec), used by `DrivingVfx` so beam, lens halo, and road reflection match.
+   */
+  get headlightTint(): number {
+    return Number.parseInt(getPaletteColour(this.build.headlightColourPaletteId).hex.slice(1), 16);
   }
 
   /** Whether the current build carries an aftermarket underglow layer. */

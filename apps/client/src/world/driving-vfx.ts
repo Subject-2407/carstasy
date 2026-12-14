@@ -13,9 +13,11 @@ import Phaser from 'phaser';
 import { getPaletteColour } from '@carstasy/game-data';
 import type { Facing } from '@carstasy/shared-types';
 import { roadLightAlphaFor } from './ambient-light.js';
+import { deriveHeadlightTints } from './headlight-state.js';
 import { VFX_TEXTURES } from './light-textures.js';
 import type { HeadlightBeamProfile } from './light-textures.js';
 import type { VehicleLightState } from './vehicle-view.js';
+import { ROAD_LIGHT_POOL_DEPTH } from './world-geometry.js';
 
 function paletteHexInt(id: string): number {
   return Number.parseInt(getPaletteColour(id).hex.slice(1), 16);
@@ -63,6 +65,7 @@ interface AfterimageGhost {
 
 interface VehicleLightRig {
   headBeam: Phaser.GameObjects.Image;
+  headGlow: Phaser.GameObjects.Image;
   headPool: Phaser.GameObjects.Image;
   tailGlow: Phaser.GameObjects.Image;
   tailPool: Phaser.GameObjects.Image;
@@ -78,6 +81,8 @@ export interface VehicleLightInput {
   groundDepth: number;
   facing: Facing;
   headlightBeam: HeadlightBeamProfile;
+  /** Resolved 0xRRGGBB headlight colour from vehicle spec / fitted headlight mod (optional). */
+  headlightTint?: number;
   taillightOffsetPx: { x: number; y: number };
   lights: Readonly<VehicleLightState>;
   hasUnderglow: boolean;
@@ -101,7 +106,6 @@ export class DrivingVfx {
   private readonly afterimages: AfterimageGhost[] = [];
   private readonly rigs = new Map<string, VehicleLightRig>();
   private readonly colHeadBeam: number;
-  private readonly colHeadPool: number;
   private readonly colTail: number;
   private readonly colBrake: number;
   private readonly colUnderglow: number;
@@ -118,7 +122,6 @@ export class DrivingVfx {
     private readonly container: Phaser.GameObjects.Container,
   ) {
     this.colHeadBeam = paletteHexInt('light_head_03');
-    this.colHeadPool = paletteHexInt('light_head_02');
     this.colTail = paletteHexInt('light_tail_03');
     this.colBrake = paletteHexInt('light_brake_02');
     this.colUnderglow = paletteHexInt('accent_blue_02');
@@ -303,6 +306,7 @@ export class DrivingVfx {
 
     if (!input.lightingEnabled) {
       rig.headBeam.setVisible(false);
+      rig.headGlow.setVisible(false);
       rig.headPool.setVisible(false);
       rig.tailGlow.setVisible(false);
       rig.tailPool.setVisible(false);
@@ -314,9 +318,11 @@ export class DrivingVfx {
     const yawLight = input.yawLightFactor ?? 1;
     const yawScaleX = input.yawScaleX ?? 1;
 
-    // Headlights: sprite-shaped forward beam cone + illuminated road patch ahead of the bumper.
+    // Headlights: sprite-shaped forward beam cone + compact lens halo + ray-aligned road reflection.
     if (input.lights.headlights && yawLight > 0.04) {
+      const highBeam = input.lights.highBeams === true;
       const beam = input.headlightBeam;
+      const tints = deriveHeadlightTints(input.headlightTint ?? this.colHeadBeam);
       if (rig.headBeam.texture.key !== beam.textureKey) {
         rig.headBeam.setTexture(beam.textureKey);
       }
@@ -326,24 +332,40 @@ export class DrivingVfx {
         .setPosition(hlX, hlY)
         .setOrigin(flipped ? 1 - beam.originX : beam.originX, beam.originY)
         .setFlipX(flipped)
+        .setTint(tints.beamTint)
         .setScale(yawScaleX, 1)
         .setDepth(input.carDepth + 2)
-        .setAlpha(0.46 * strength * yawLight)
+        .setAlpha((highBeam ? 0.58 : 0.42) * strength * yawLight)
+        .setVisible(true);
+
+      const glow = beam.lensGlow;
+      const glowX = Math.round(input.x + glow.offsetPx.x * yawScaleX * dir);
+      const glowY = Math.round(input.y + glow.offsetPx.y);
+      const headGlowStrength = Math.max(highBeam ? 0.34 : 0.24, strength) * yawLight;
+      const glowBoost = highBeam ? 1.12 : 1;
+      rig.headGlow
+        .setPosition(glowX, glowY)
+        .setTint(tints.glowTint)
+        .setScale(glow.scaleX * glowBoost * yawScaleX, glow.scaleY * glowBoost)
+        .setDepth(input.carDepth + 2)
+        .setAlpha(Math.min(0.62, glow.alpha * (highBeam ? 1.28 : 1)) * headGlowStrength)
         .setVisible(true);
 
       const poolX = Math.round(hlX + dir * beam.roadPoolAheadPx * yawScaleX);
       rig.headPool
-        .setPosition(poolX, Math.round(input.groundY + 2))
-        .setScale(1.35 * yawScaleX, 0.72)
-        .setDepth(input.groundDepth + 0.5)
-        .setAlpha(0.54 * strength * yawLight)
+        .setPosition(poolX, Math.round(input.groundY - 8))
+        .setTint(tints.poolTint)
+        .setScale(beam.roadPoolScaleX * 1.16 * yawScaleX, beam.roadPoolScaleY * 1.18)
+        .setDepth(ROAD_LIGHT_POOL_DEPTH + 1)
+        .setAlpha((highBeam ? 0.56 : 0.44) * strength * yawLight)
         .setVisible(true);
     } else {
       rig.headBeam.setVisible(false);
+      rig.headGlow.setVisible(false);
       rig.headPool.setVisible(false);
     }
 
-    // Taillights / Brake lights: red lens halo + asphalt reflection behind the rear bumper.
+    // Taillights / Brake lights: red lens halo + compact asphalt reflection behind the rear bumper.
     const braking = input.lights.brakeLights;
     const tailOn = (braking || input.lights.headlights) && yawLight > 0.04;
     if (tailOn) {
@@ -353,19 +375,19 @@ export class DrivingVfx {
       // Brake lights remain clearly noticeable even at dusk/late afternoon.
       const brakeStrength = Math.max(0.28, strength) * yawLight;
       rig.tailGlow
-        .setPosition(tlX - dir * Math.round(6 * yawScaleX), tlY)
+        .setPosition(tlX - dir * Math.round(5 * yawScaleX), tlY)
         .setTint(tint)
-        .setScale((braking ? 0.38 : 0.22) * yawScaleX, braking ? 0.65 : 0.38)
+        .setScale((braking ? 0.35 : 0.2) * yawScaleX, braking ? 0.48 : 0.36)
         .setDepth(input.carDepth + 2)
-        .setAlpha((braking ? 0.65 : 0.35) * brakeStrength)
+        .setAlpha((braking ? 0.38 : 0.32) * brakeStrength)
         .setVisible(true);
 
       rig.tailPool
-        .setPosition(Math.round(tlX - dir * 34 * yawScaleX), Math.round(input.groundY + 2))
+        .setPosition(Math.round(tlX - dir * 35 * yawScaleX), Math.round(input.groundY - 7))
         .setTint(tint)
-        .setScale((braking ? 0.68 : 0.42) * yawScaleX, braking ? 0.55 : 0.36)
-        .setDepth(input.groundDepth + 0.5)
-        .setAlpha((braking ? 0.5 : 0.25) * strength * yawLight)
+        .setScale((braking ? 0.4 : 0.3) * yawScaleX, braking ? 0.4 : 0.28)
+        .setDepth(ROAD_LIGHT_POOL_DEPTH + 1)
+        .setAlpha((braking ? 0.32 : 0.24) * strength * yawLight)
         .setVisible(true);
     } else {
       rig.tailGlow.setVisible(false);
@@ -376,8 +398,8 @@ export class DrivingVfx {
     if (input.hasUnderglow && input.lights.underglow) {
       rig.underglowPool
         .setPosition(Math.round(input.x), Math.round(input.groundY + 2))
-        .setScale(0.95 * yawScaleX, 0.45)
-        .setDepth(input.groundDepth + 0.4)
+        .setScale(0.96 * yawScaleX, 0.46)
+        .setDepth(ROAD_LIGHT_POOL_DEPTH + 0.5)
         .setAlpha(0.42 * strength)
         .setVisible(true);
     } else {
@@ -515,6 +537,7 @@ export class DrivingVfx {
     const rig = this.rigs.get(id);
     if (rig === undefined) return;
     rig.headBeam.destroy();
+    rig.headGlow.destroy();
     rig.headPool.destroy();
     rig.tailGlow.destroy();
     rig.tailPool.destroy();
@@ -544,9 +567,11 @@ export class DrivingVfx {
       return img;
     };
 
+    const defaultHeadTints = deriveHeadlightTints(this.colHeadBeam);
     const rig: VehicleLightRig = {
-      headBeam: makeLight(VFX_TEXTURES.headlightBeam, this.colHeadBeam),
-      headPool: makeLight(VFX_TEXTURES.roadPool, this.colHeadPool),
+      headBeam: makeLight(VFX_TEXTURES.headlightBeam, defaultHeadTints.beamTint),
+      headGlow: makeLight(VFX_TEXTURES.roadPool, defaultHeadTints.glowTint),
+      headPool: makeLight(VFX_TEXTURES.roadPool, defaultHeadTints.poolTint),
       tailGlow: makeLight(VFX_TEXTURES.roadPool, this.colTail),
       tailPool: makeLight(VFX_TEXTURES.roadPool, this.colTail),
       underglowPool: makeLight(VFX_TEXTURES.roadPool, this.colUnderglow),

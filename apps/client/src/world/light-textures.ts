@@ -7,10 +7,37 @@
  */
 
 import Phaser from 'phaser';
-import { extractHeadlightAperture } from './headlight-aperture.js';
+import {
+  computeHeadlightLensGlow,
+  computeHeadlightRoadPool,
+  extractHeadlightAperture,
+  extractLampEmitterOffset,
+} from './headlight-aperture.js';
+import type {
+  HeadlightRoadPoolMetrics,
+  LampEmitterOffset,
+  LensGlowProfile,
+} from './headlight-aperture.js';
 import { VIGNETTE_TEXTURE_KEY } from './screen-vignette.js';
-export type { HeadlightAperture, HeadlightContourRow } from './headlight-aperture.js';
-export { extractHeadlightAperture } from './headlight-aperture.js';
+import { rasterizeSoftHeadlightBeam, rasterizeSoftLampCone } from './soft-light-raster.js';
+export type {
+  HeadlightAperture,
+  HeadlightContourRow,
+  HeadlightRoadPoolMetrics,
+  LampEmitterOffset,
+  LensGlowProfile,
+} from './headlight-aperture.js';
+export {
+  computeHeadlightLensGlow,
+  computeHeadlightRoadPool,
+  extractHeadlightAperture,
+  extractLampEmitterOffset,
+} from './headlight-aperture.js';
+export {
+  rasterizeSoftHeadlightBeam,
+  rasterizeSoftLampCone,
+  softConeTransverseWeight,
+} from './soft-light-raster.js';
 
 export interface HeadlightBeamProfile {
   textureKey: string;
@@ -19,8 +46,28 @@ export interface HeadlightBeamProfile {
   /** Normalized Phaser sprite origin (0..1) for right-facing placement. */
   originX: number;
   originY: number;
-  /** Horizontal distance ahead of the lens where the road pool centres, native px. */
+  /** Horizontal distance ahead of the lens where the ray meets the road, native px. */
   roadPoolAheadPx: number;
+  /** Horizontal scale for the headlight's road reflection pool (`VFX_TEXTURES.roadPool`). */
+  roadPoolScaleX: number;
+  /** Vertical scale for the headlight's road reflection pool (`VFX_TEXTURES.roadPool`). */
+  roadPoolScaleY: number;
+  /** Compact lens halo shaped to this headlight sprite's aperture. */
+  lensGlow: LensGlowProfile;
+}
+
+/** Write a pure RGBA buffer into a Phaser CanvasTexture and refresh it. */
+function blitRgbaToCanvasTexture(
+  canvasTex: Phaser.Textures.CanvasTexture,
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+): void {
+  const ctx = canvasTex.getContext();
+  const imgData = ctx.createImageData(width, height);
+  imgData.data.set(rgba);
+  ctx.putImageData(imgData, 0, 0);
+  canvasTex.refresh();
 }
 
 const HEADLIGHT_BEAM_CACHE = new WeakMap<
@@ -28,22 +75,93 @@ const HEADLIGHT_BEAM_CACHE = new WeakMap<
   Map<string, HeadlightBeamProfile>
 >();
 
+const LAMP_EMITTER_CACHE = new WeakMap<
+  Phaser.Textures.TextureManager,
+  Map<string, LampEmitterOffset | null>
+>();
+
+/** Read raw RGBA pixel data from a loaded Phaser texture (shared by aperture & lamp scanners). */
+function readTextureRgba(
+  scene: Phaser.Scene,
+  textureKey: string,
+): { rgba: Uint8ClampedArray; width: number; height: number } | null {
+  if (!scene.textures.exists(textureKey) || typeof document === 'undefined') return null;
+  const source = scene.textures.get(textureKey).getSourceImage() as
+    | HTMLImageElement
+    | HTMLCanvasElement
+    | ImageBitmap
+    | undefined;
+  const width = source && 'width' in source ? source.width : 0;
+  const height = source && 'height' in source ? source.height : 0;
+  if (source === undefined || width <= 0 || height <= 0) return null;
+
+  const probe = document.createElement('canvas');
+  probe.width = width;
+  probe.height = height;
+  const probeCtx = probe.getContext('2d');
+  if (probeCtx === null) return null;
+  probeCtx.drawImage(source, 0, 0);
+  return { rgba: probeCtx.getImageData(0, 0, width, height).data, width, height };
+}
+
+/**
+ * Measure (and cache) the exact luminaire bulb offset inside a streetlamp `_glow_` sprite
+ * so cantilevered arms and centred globes alike cast cones from their real bulb position.
+ */
+export function ensureLampEmitterOffset(
+  scene: Phaser.Scene,
+  glowTextureKey: string | null,
+  fallbackHeightPx: number,
+): LampEmitterOffset {
+  const dropFallback = Math.max(48, Math.round(fallbackHeightPx * 0.86));
+  const fallback: LampEmitterOffset = {
+    offsetX: 0,
+    offsetY: -dropFallback,
+    dropHeightPx: dropFallback,
+  };
+  if (glowTextureKey === null || !scene.textures.exists(glowTextureKey)) return fallback;
+
+  let cache = LAMP_EMITTER_CACHE.get(scene.textures);
+  if (cache === undefined) {
+    cache = new Map();
+    LAMP_EMITTER_CACHE.set(scene.textures, cache);
+  }
+  if (cache.has(glowTextureKey)) {
+    return cache.get(glowTextureKey) ?? fallback;
+  }
+
+  const pixels = readTextureRgba(scene, glowTextureKey);
+  const measured =
+    pixels !== null ? extractLampEmitterOffset(pixels.rgba, pixels.width, pixels.height) : null;
+  cache.set(glowTextureKey, measured);
+  return measured ?? fallback;
+}
+
 /**
  * Build (or return cached) a procedural headlight beam texture tailored to a specific
- * headlight sprite texture's lens shape, mounting height, and front contour.
+ * headlight sprite texture's lens shape, mounting height, front contour, and beam variant
+ * (`'low'` dipped beam vs `'high'` long-range high beam).
  */
 export function ensureHeadlightBeamForTexture(
   scene: Phaser.Scene,
   headlightTextureKey: string | null,
   vehicleOrigin: { x: number; y: number },
   fallbackOffsetPx: { x: number; y: number },
+  variant: 'low' | 'high' = 'low',
 ): HeadlightBeamProfile {
+  const isHigh = variant === 'high';
+  const fallbackMountH = Math.max(16, -fallbackOffsetPx.y);
+  const fallbackReach = isHigh ? 740 : 450;
+  const fallbackPool = computeHeadlightRoadPool(fallbackMountH, fallbackReach, variant);
   const fallback: HeadlightBeamProfile = {
-    textureKey: VFX_TEXTURES.headlightBeam,
+    textureKey: isHigh ? VFX_TEXTURES.headlightHighBeam : VFX_TEXTURES.headlightBeam,
     anchorOffsetPx: fallbackOffsetPx,
-    originX: 0,
-    originY: 0.36,
-    roadPoolAheadPx: 155,
+    originX: 0.04,
+    originY: isHigh ? 0.42 : 0.24,
+    roadPoolAheadPx: fallbackPool.aheadPx,
+    roadPoolScaleX: fallbackPool.scaleX,
+    roadPoolScaleY: fallbackPool.scaleY,
+    lensGlow: computeHeadlightLensGlow(null, vehicleOrigin, fallbackOffsetPx),
   };
 
   if (headlightTextureKey === null || !scene.textures.exists(headlightTextureKey)) {
@@ -55,113 +173,62 @@ export function ensureHeadlightBeamForTexture(
     cache = new Map();
     HEADLIGHT_BEAM_CACHE.set(scene.textures, cache);
   }
-  const cacheKey = `${headlightTextureKey}@${vehicleOrigin.x},${vehicleOrigin.y}`;
+  const cacheKey = `${headlightTextureKey}@${vehicleOrigin.x},${vehicleOrigin.y}:${variant}`;
   const cached = cache.get(cacheKey);
   if (cached !== undefined) return cached;
 
-  const source = scene.textures.get(headlightTextureKey).getSourceImage() as
-    | HTMLImageElement
-    | HTMLCanvasElement
-    | ImageBitmap
-    | undefined;
-  const srcW = source && 'width' in source ? source.width : 0;
-  const srcH = source && 'height' in source ? source.height : 0;
-  if (source === undefined || srcW <= 0 || srcH <= 0 || typeof document === 'undefined') {
-    return fallback;
-  }
+  const pixels = readTextureRgba(scene, headlightTextureKey);
+  if (pixels === null) return fallback;
 
-  const probe = document.createElement('canvas');
-  probe.width = srcW;
-  probe.height = srcH;
-  const probeCtx = probe.getContext('2d');
-  if (probeCtx === null) return fallback;
-  probeCtx.drawImage(source, 0, 0);
-  const rgba = probeCtx.getImageData(0, 0, srcW, srcH).data;
-
-  const aperture = extractHeadlightAperture(rgba, srcW, srcH);
+  const aperture = extractHeadlightAperture(pixels.rgba, pixels.width, pixels.height);
   if (aperture === null) {
     cache.set(cacheKey, fallback);
     return fallback;
   }
 
-  const beamKey = `${VFX_TEXTURES.headlightBeam}_${headlightTextureKey}`;
+  const baseKey = isHigh ? VFX_TEXTURES.headlightHighBeam : VFX_TEXTURES.headlightBeam;
+  const beamKey = `${baseKey}_${headlightTextureKey}`;
   const mountHeightPx = Math.max(16, vehicleOrigin.y - aperture.centerY);
-  const contourPadPx = Math.min(28, Math.max(2, Math.ceil(aperture.frontX - aperture.minFrontX) + 2));
-  const beamReachPx = Math.round(Math.min(440, Math.max(320, 290 + mountHeightPx * 1.8)));
-  const topScatterPx = Math.round(14 + aperture.heightPx * 0.45);
-  const bottomDropPx = Math.round(mountHeightPx + 12);
+  const contourPadPx = Math.min(28, Math.max(8, Math.ceil(aperture.frontX - aperture.minFrontX) + 6));
+  const beamReachPx = isHigh
+    ? Math.round(Math.min(840, Math.max(660, 580 + mountHeightPx * 3.4)))
+    : Math.round(Math.min(500, Math.max(390, 340 + mountHeightPx * 2.3)));
+  const topScatterPx = isHigh
+    ? Math.round(64 + aperture.heightPx * 1.1 + mountHeightPx * 0.55)
+    : Math.round(32 + aperture.heightPx * 0.7);
+  // Extend bottom scatter well past `mountHeightPx` so the soft cone envelopes the road reflection.
+  const bottomDropPx = Math.round(mountHeightPx + (isHigh ? 92 : 92));
 
   const canvasW = contourPadPx + beamReachPx;
   const canvasH = topScatterPx + Math.ceil(aperture.heightPx / 2) + bottomDropPx;
   const lensCenterY = topScatterPx + aperture.heightPx / 2;
-  const farTopY = Math.max(2, lensCenterY - aperture.heightPx * 0.65 - 12);
-  const farBottomY = canvasH - 2;
+  // Low beam stays dipped near/just below lens height while fanning generously onto the asphalt;
+  // high beam spreads much wider vertically and throws far down the road.
+  const farTopY = isHigh
+    ? 6
+    : Math.max(6, lensCenterY - Math.round(aperture.heightPx * 0.8) - 8);
+  const farBottomY = canvasH - 6;
 
   if (!scene.textures.exists(beamKey)) {
     const canvasTex = scene.textures.createCanvas(beamKey, canvasW, canvasH);
     if (canvasTex !== null) {
-      const ctx = canvasTex.getContext();
-      ctx.save();
-      ctx.beginPath();
-
-      // Trace down the exact front contour of the car's headlight lens.
-      const firstRow = aperture.contour[0]!;
-      const startX = Math.max(0, contourPadPx + (firstRow.frontX - aperture.frontX));
-      const startY = lensCenterY + (firstRow.y - aperture.centerY);
-      ctx.moveTo(startX, startY);
-      for (let i = 1; i < aperture.contour.length; i++) {
-        const row = aperture.contour[i]!;
-        const rx = Math.max(0, contourPadPx + (row.frontX - aperture.frontX));
-        const ry = lensCenterY + (row.y - aperture.centerY);
-        ctx.lineTo(rx, ry);
-      }
-
-      // Fan outward to the road surface (bottom) and low-beam cutoff (top).
-      ctx.lineTo(canvasW, farBottomY);
-      ctx.lineTo(canvasW, farTopY);
-      ctx.closePath();
-      ctx.clip();
-
-      // Primary smooth low-beam cone radiating from the lens aperture.
-      const grad = ctx.createRadialGradient(
-        contourPadPx + 4,
-        lensCenterY,
-        Math.max(2, aperture.heightPx * 0.25),
-        contourPadPx + 18,
-        lensCenterY + mountHeightPx * 0.22,
+      const rgba = rasterizeSoftHeadlightBeam({
+        width: canvasW,
+        height: canvasH,
+        contourPadPx,
         beamReachPx,
-      );
-      grad.addColorStop(0, 'rgba(255,255,255,0.92)');
-      grad.addColorStop(0.18, 'rgba(255,255,255,0.52)');
-      grad.addColorStop(0.55, 'rgba(255,255,255,0.18)');
-      grad.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, canvasW, canvasH);
-
-      // Near-field aperture shaping: subtle rays emitted from each lit row of the lens
-      // so narrow, tall, swept, or split-stack headlights visibly carry their own shape.
-      const nearReach = Math.round(beamReachPx * 0.42);
-      for (const row of aperture.contour) {
-        const rx = Math.max(0, contourPadPx + (row.frontX - aperture.frontX));
-        const ry = lensCenterY + (row.y - aperture.centerY);
-        const rayGrad = ctx.createLinearGradient(rx, ry, rx + nearReach, ry + mountHeightPx * 0.12);
-        const alpha = 0.22 * Math.max(0.35, row.intensity);
-        rayGrad.addColorStop(0, `rgba(255,255,255,${alpha.toFixed(3)})`);
-        rayGrad.addColorStop(0.55, `rgba(255,255,255,${(alpha * 0.3).toFixed(3)})`);
-        rayGrad.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.strokeStyle = rayGrad;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(rx, ry);
-        ctx.lineTo(rx + nearReach, ry + mountHeightPx * 0.14);
-        ctx.stroke();
-      }
-
-      ctx.restore();
-      canvasTex.refresh();
+        lensCenterY,
+        lensHalfHeightPx: Math.max(2, aperture.heightPx / 2),
+        farTopY,
+        farBottomY,
+        mountHeightPx,
+        aperture,
+      });
+      blitRgbaToCanvasTexture(canvasTex, rgba, canvasW, canvasH);
     }
   }
 
+  const roadPool = computeHeadlightRoadPool(mountHeightPx, beamReachPx, variant);
   const profile: HeadlightBeamProfile = {
     textureKey: beamKey,
     anchorOffsetPx: {
@@ -170,7 +237,10 @@ export function ensureHeadlightBeamForTexture(
     },
     originX: contourPadPx / canvasW,
     originY: lensCenterY / canvasH,
-    roadPoolAheadPx: Math.round(beamReachPx * 0.42),
+    roadPoolAheadPx: roadPool.aheadPx,
+    roadPoolScaleX: roadPool.scaleX,
+    roadPoolScaleY: roadPool.scaleY,
+    lensGlow: computeHeadlightLensGlow(aperture, vehicleOrigin, fallbackOffsetPx),
   };
   cache.set(cacheKey, profile);
   return profile;
@@ -178,6 +248,7 @@ export function ensureHeadlightBeamForTexture(
 
 export const VFX_TEXTURES = Object.freeze({
   headlightBeam: 'vfx_headlight_beam',
+  headlightHighBeam: 'vfx_headlight_high_beam',
   roadPool: 'vfx_road_pool',
   lampCone: 'vfx_lamp_cone',
   smokePuff: 'vfx_smoke_puff',
@@ -188,7 +259,8 @@ export const VFX_TEXTURES = Object.freeze({
 
 /** Idempotently build all procedural VFX and light textures on the scene's TextureManager. */
 export function ensureLightTextures(scene: Phaser.Scene): void {
-  buildHeadlightBeam(scene);
+  buildHeadlightBeam(scene, VFX_TEXTURES.headlightBeam, 'low');
+  buildHeadlightBeam(scene, VFX_TEXTURES.headlightHighBeam, 'high');
   buildRoadPool(scene);
   buildLampCone(scene);
   buildSmokePuff(scene);
@@ -197,34 +269,32 @@ export function ensureLightTextures(scene: Phaser.Scene): void {
   buildVignette(scene);
 }
 
-function buildHeadlightBeam(scene: Phaser.Scene): void {
-  if (scene.textures.exists(VFX_TEXTURES.headlightBeam)) return;
-  const width = 384;
-  const height = 112;
-  const canvasTex = scene.textures.createCanvas(VFX_TEXTURES.headlightBeam, width, height);
+function buildHeadlightBeam(
+  scene: Phaser.Scene,
+  textureKey: string,
+  variant: 'low' | 'high',
+): void {
+  if (scene.textures.exists(textureKey)) return;
+  const isHigh = variant === 'high';
+  const width = isHigh ? 760 : 460;
+  const height = isHigh ? 228 : 156;
+  const canvasTex = scene.textures.createCanvas(textureKey, width, height);
   if (canvasTex === null) return;
-  const ctx = canvasTex.getContext();
 
-  // Right-facing headlamp beam: narrow at lens (left-mid), widens downward onto the road.
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(0, height * 0.28);
-  ctx.lineTo(width, height * 0.04);
-  ctx.lineTo(width, height * 0.96);
-  ctx.lineTo(0, height * 0.44);
-  ctx.closePath();
-  ctx.clip();
-
-  const grad = ctx.createRadialGradient(8, height * 0.36, 4, 18, height * 0.46, width);
-  grad.addColorStop(0, 'rgba(255,255,255,0.92)');
-  grad.addColorStop(0.18, 'rgba(255,255,255,0.52)');
-  grad.addColorStop(0.55, 'rgba(255,255,255,0.18)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, width, height);
-  ctx.restore();
-
-  canvasTex.refresh();
+  const contourPadPx = 16;
+  const lensCenterY = height * (isHigh ? 0.42 : 0.24);
+  const rgba = rasterizeSoftHeadlightBeam({
+    width,
+    height,
+    contourPadPx,
+    beamReachPx: width - contourPadPx,
+    lensCenterY,
+    lensHalfHeightPx: 6,
+    farTopY: isHigh ? 6 : Math.max(6, lensCenterY - 14),
+    farBottomY: height - 6,
+    mountHeightPx: 48,
+  });
+  blitRgbaToCanvasTexture(canvasTex, rgba, width, height);
 }
 
 function buildRoadPool(scene: Phaser.Scene): void {
@@ -239,10 +309,14 @@ function buildRoadPool(scene: Phaser.Scene): void {
   ctx.translate(width / 2, height / 2);
   ctx.scale(1, height / width);
   const radius = width / 2;
-  const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, radius);
-  grad.addColorStop(0, 'rgba(255,255,255,0.82)');
-  grad.addColorStop(0.38, 'rgba(255,255,255,0.38)');
-  grad.addColorStop(0.75, 'rgba(255,255,255,0.1)');
+  const grad = ctx.createRadialGradient(0, 0, 1, 0, 0, radius);
+  // Smooth Gaussian-like radial falloff: compact bright core with a long, gradual outer feather.
+  grad.addColorStop(0, 'rgba(255,255,255,0.74)');
+  grad.addColorStop(0.16, 'rgba(255,255,255,0.56)');
+  grad.addColorStop(0.34, 'rgba(255,255,255,0.33)');
+  grad.addColorStop(0.54, 'rgba(255,255,255,0.15)');
+  grad.addColorStop(0.74, 'rgba(255,255,255,0.05)');
+  grad.addColorStop(0.9, 'rgba(255,255,255,0.012)');
   grad.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = grad;
   ctx.beginPath();
@@ -255,31 +329,13 @@ function buildRoadPool(scene: Phaser.Scene): void {
 
 function buildLampCone(scene: Phaser.Scene): void {
   if (scene.textures.exists(VFX_TEXTURES.lampCone)) return;
-  const width = 180;
+  const width = 240;
   const height = 224;
   const canvasTex = scene.textures.createCanvas(VFX_TEXTURES.lampCone, width, height);
   if (canvasTex === null) return;
-  const ctx = canvasTex.getContext();
 
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(width * 0.44, 0);
-  ctx.lineTo(width * 0.56, 0);
-  ctx.lineTo(width * 0.98, height);
-  ctx.lineTo(width * 0.02, height);
-  ctx.closePath();
-  ctx.clip();
-
-  const grad = ctx.createLinearGradient(0, 0, 0, height);
-  grad.addColorStop(0, 'rgba(255,255,255,0.68)');
-  grad.addColorStop(0.25, 'rgba(255,255,255,0.28)');
-  grad.addColorStop(0.75, 'rgba(255,255,255,0.1)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, width, height);
-  ctx.restore();
-
-  canvasTex.refresh();
+  const rgba = rasterizeSoftLampCone({ width, height });
+  blitRgbaToCanvasTexture(canvasTex, rgba, width, height);
 }
 
 function buildSmokePuff(scene: Phaser.Scene): void {

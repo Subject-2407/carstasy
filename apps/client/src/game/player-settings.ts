@@ -7,7 +7,9 @@
  */
 
 export type SpeedUnit = 'kph' | 'mph';
-export type LightingQuality = 'off' | 'low' | 'high';
+export type EffectQuality = 'off' | 'low' | 'high';
+export type LightingQuality = EffectQuality;
+export type MotionBlurQuality = EffectQuality;
 export type TransmissionMode = 'manual' | 'auto';
 export type DrivingLayout = 'pedals' | 'side_view';
 
@@ -29,6 +31,10 @@ export interface PlayerSettings {
   speedStreaks: boolean;
   /** Subtle edge darkening around the game viewport (never covers the HUD). */
   vignette: boolean;
+  /** Car-focused directional motion blur at speed: `off`, `low`, or `high`. */
+  motionBlur: MotionBlurQuality;
+  /** Zoom-out adaptive edge & texture smoothing when camera zoom is below 1.0x. */
+  edgeSmoothing: boolean;
 
   // HUD
   /** Displayed speed unit in the driving HUD. */
@@ -57,6 +63,8 @@ export const DEFAULT_PLAYER_SETTINGS: Readonly<PlayerSettings> = Object.freeze({
   cameraEffects: true,
   speedStreaks: true,
   vignette: true,
+  motionBlur: 'low',
+  edgeSmoothing: true,
   speedUnit: 'kph',
   showControlsHint: true,
   debugTelemetry: false,
@@ -70,7 +78,7 @@ const STORAGE_KEY = 'carstasy.settings.v1';
 
 const TRANSMISSION_MODES: readonly TransmissionMode[] = ['manual', 'auto'];
 const DRIVING_LAYOUTS: readonly DrivingLayout[] = ['pedals', 'side_view'];
-const LIGHTING_QUALITIES: readonly LightingQuality[] = ['off', 'low', 'high'];
+const EFFECT_QUALITIES: readonly EffectQuality[] = ['off', 'low', 'high'];
 const SPEED_UNITS: readonly SpeedUnit[] = ['kph', 'mph'];
 
 type Listener = (settings: Readonly<PlayerSettings>) => void;
@@ -90,7 +98,8 @@ function bool(value: unknown, fallback: boolean): boolean {
 function sanitise(raw: Partial<Record<keyof PlayerSettings, unknown>>): PlayerSettings {
   const txMode = TRANSMISSION_MODES.find((m) => m === raw.transmissionMode);
   const layout = DRIVING_LAYOUTS.find((l) => l === raw.drivingLayout);
-  const lighting = LIGHTING_QUALITIES.find((q) => q === raw.dynamicLighting);
+  const lighting = EFFECT_QUALITIES.find((q) => q === raw.dynamicLighting);
+  const blur = EFFECT_QUALITIES.find((q) => q === raw.motionBlur);
   const unit = SPEED_UNITS.find((u) => u === raw.speedUnit);
   return {
     transmissionMode: txMode ?? DEFAULT_PLAYER_SETTINGS.transmissionMode,
@@ -100,6 +109,8 @@ function sanitise(raw: Partial<Record<keyof PlayerSettings, unknown>>): PlayerSe
     cameraEffects: bool(raw.cameraEffects, DEFAULT_PLAYER_SETTINGS.cameraEffects),
     speedStreaks: bool(raw.speedStreaks, DEFAULT_PLAYER_SETTINGS.speedStreaks),
     vignette: bool(raw.vignette, DEFAULT_PLAYER_SETTINGS.vignette),
+    motionBlur: blur ?? DEFAULT_PLAYER_SETTINGS.motionBlur,
+    edgeSmoothing: bool(raw.edgeSmoothing, DEFAULT_PLAYER_SETTINGS.edgeSmoothing),
     speedUnit: unit ?? DEFAULT_PLAYER_SETTINGS.speedUnit,
     showControlsHint: bool(raw.showControlsHint, DEFAULT_PLAYER_SETTINGS.showControlsHint),
     debugTelemetry: bool(raw.debugTelemetry, DEFAULT_PLAYER_SETTINGS.debugTelemetry),
